@@ -128,6 +128,17 @@ class QuestV2ProtocolTest {
     }
 
     @Test
+    void journalAcceptsFiftyRunsAndRefusesFiftyOneWithoutTruncating() {
+        JsonObject journal = journal();
+        JsonArray runs = journal.getAsJsonArray("runs");
+        fillTo(runs, QuestV2Models.MAX_RUNS_PER_PAGE);
+        assertEquals(QuestV2Models.MAX_RUNS_PER_PAGE,
+                QuestV2Protocol.parseJournal(bytes(journal)).runs().size());
+        runs.add(runs.get(0).deepCopy());
+        assertJournalRefused(journal);
+    }
+
+    @Test
     void journalChoiceKeyLimitCountsUtf8Bytes() {
         JsonObject journal = journal();
         JsonObject choice = position(journal).getAsJsonArray("choices").get(0).getAsJsonObject();
@@ -150,6 +161,77 @@ class QuestV2ProtocolTest {
         assertGroupAccepted(group);
     }
 
+    @Test
+    void contractIntegerFieldsRejectFractionalNumbers() {
+        JsonObject version = journal();
+        version.addProperty("contract_version", 2.1);
+        assertJournalRefused(version);
+
+        JsonObject revision = journal();
+        revision.getAsJsonArray("runs").get(0).getAsJsonObject().getAsJsonObject("run")
+                .addProperty("revision", 4.1);
+        assertJournalRefused(revision);
+
+        JsonObject progress = journal();
+        objective(progress).addProperty("progress", 1.9);
+        assertJournalRefused(progress);
+
+        JsonObject target = journal();
+        objective(target).addProperty("target", 2.9);
+        assertJournalRefused(target);
+
+        JsonObject requiredCount = journal();
+        JsonObject group = position(requiredCount).getAsJsonArray("objective_groups").get(0).getAsJsonObject();
+        group.addProperty("composition", "count");
+        group.addProperty("required_count", 1.9);
+        assertJournalRefused(requiredCount);
+
+        JsonObject quantity = requirements(false);
+        quantity.getAsJsonArray("objectives").get(0).getAsJsonObject().addProperty("quantity", 2.1);
+        assertRequirementsRefused(quantity);
+
+        JsonObject runRevision = requirements(false);
+        runRevision.addProperty("run_revision", 4.1);
+        assertRequirementsRefused(runRevision);
+    }
+
+    @Test
+    void contractIntegerFieldsAcceptTheirBoundariesAndRejectOverflow() {
+        JsonObject boundaries = journal();
+        boundaries.getAsJsonArray("runs").get(0).getAsJsonObject().getAsJsonObject("run")
+                .addProperty("revision", Long.MAX_VALUE);
+        objective(boundaries).addProperty("progress", 0);
+        objective(boundaries).addProperty("target", Integer.MAX_VALUE);
+        JsonObject group = position(boundaries).getAsJsonArray("objective_groups").get(0).getAsJsonObject();
+        group.addProperty("composition", "count");
+        group.addProperty("required_count", Integer.MAX_VALUE);
+        assertJournalAccepted(boundaries);
+
+        JsonObject requirementBoundaries = requirements(false);
+        requirementBoundaries.addProperty("run_revision", Long.MAX_VALUE);
+        requirementBoundaries.getAsJsonArray("objectives").get(0).getAsJsonObject()
+                .addProperty("quantity", Integer.MAX_VALUE);
+        assertDoesNotThrow(() -> QuestV2Protocol.parseRequirements(bytes(requirementBoundaries)));
+
+        JsonObject intOverflow = journal();
+        objective(intOverflow).addProperty("progress", 2_147_483_648L);
+        assertJournalRefused(intOverflow);
+
+        JsonObject longOverflow = journal();
+        longOverflow.getAsJsonArray("runs").get(0).getAsJsonObject().getAsJsonObject("run")
+                .add("revision", JsonParser.parseString("9223372036854775808"));
+        assertJournalRefused(longOverflow);
+
+        JsonObject quantityOverflow = requirements(false);
+        quantityOverflow.getAsJsonArray("objectives").get(0).getAsJsonObject()
+                .addProperty("quantity", 2_147_483_648L);
+        assertRequirementsRefused(quantityOverflow);
+
+        JsonObject runRevisionOverflow = requirements(false);
+        runRevisionOverflow.add("run_revision", JsonParser.parseString("9223372036854775808"));
+        assertRequirementsRefused(runRevisionOverflow);
+    }
+
     private static JsonObject journal() {
         return JsonParser.parseString(QuestV2TestJson.journal(null, false)).getAsJsonObject();
     }
@@ -158,18 +240,30 @@ class QuestV2ProtocolTest {
         return journal.getAsJsonArray("runs").get(0).getAsJsonObject().getAsJsonObject("current_position");
     }
 
+    private static JsonObject objective(JsonObject journal) {
+        return position(journal).getAsJsonArray("objective_groups").get(0).getAsJsonObject()
+                .getAsJsonArray("objectives").get(0).getAsJsonObject();
+    }
+
+    private static JsonObject requirements(boolean terminal) {
+        return JsonParser.parseString(QuestV2TestJson.requirements(terminal)).getAsJsonObject();
+    }
+
     private static void fillTo(JsonArray values, int size) {
         JsonObject prototype = values.get(0).getAsJsonObject().deepCopy();
         while (values.size() < size) values.add(prototype.deepCopy());
     }
 
     private static void assertJournalAccepted(JsonObject journal) {
-        assertDoesNotThrow(() -> QuestV2Protocol.parseJournal(journal.toString().getBytes(StandardCharsets.UTF_8)));
+        assertDoesNotThrow(() -> QuestV2Protocol.parseJournal(bytes(journal)));
     }
 
     private static void assertJournalRefused(JsonObject journal) {
-        assertThrows(IllegalArgumentException.class,
-                () -> QuestV2Protocol.parseJournal(journal.toString().getBytes(StandardCharsets.UTF_8)));
+        assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.parseJournal(bytes(journal)));
+    }
+
+    private static void assertRequirementsRefused(JsonObject requirements) {
+        assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.parseRequirements(bytes(requirements)));
     }
 
     private static void assertGroupAccepted(JsonObject group) {
@@ -182,6 +276,10 @@ class QuestV2ProtocolTest {
         JsonObject journal = journal();
         position(journal).getAsJsonArray("objective_groups").set(0, group);
         assertJournalRefused(journal);
+    }
+
+    private static byte[] bytes(JsonObject json) {
+        return json.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private static String text(byte[] bytes) { return new String(bytes, StandardCharsets.UTF_8); }

@@ -1,5 +1,6 @@
 package com.seggellion.britannia_mod.quest.v2;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver;
@@ -54,6 +55,25 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void failedQueuePersistenceNeverMakesTheAcceptanceSendable() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        QuestV2Loader loader = loader(http, sink);
+        assertEquals(1, loader.offers(null, player).join().size());
+        Files.createDirectory(temp.resolve("queue").resolve("pending.json.tmp"));
+
+        assertThrows(java.io.IOException.class, () -> loader.accept(null, player, definition));
+        assertTrue(loader.queue().all().isEmpty());
+        assertFalse(loader.hasPendingRequests(player));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+
+        loader.maintain(null, player);
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES),
+                "a later maintenance pass must not send an identity whose save failed");
+    }
+
+    @Test
     void correlatedAcceptanceActivatesOnlyThatPlayerAndReadsRequirementsThenJournal() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
@@ -85,6 +105,25 @@ class QuestV2LoaderTest {
         assertFalse(loader.refresh(null, player).join());
         assertEquals(installed, loader.journal(player));
         assertEquals(1, sink.journals.size(), "a partial page set must never be sent to the client");
+    }
+
+    @Test
+    void oversizedJournalPageLeavesThePreviousSnapshotInstalled() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        initial(http);
+        QuestV2Loader loader = loader(http, sink);
+        assertTrue(loader.refresh(null, player).join());
+        List<QuestV2Models.Projection> installed = loader.journal(player);
+
+        JsonObject oversized = JsonParser.parseString(QuestV2TestJson.journal(null, false)).getAsJsonObject();
+        JsonArray runs = oversized.getAsJsonArray("runs");
+        JsonObject prototype = runs.get(0).getAsJsonObject().deepCopy();
+        while (runs.size() <= QuestV2Models.MAX_RUNS_PER_PAGE) runs.add(prototype.deepCopy());
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, oversized.toString());
+
+        assertFalse(loader.refresh(null, player).join());
+        assertEquals(installed, loader.journal(player));
+        assertEquals(1, sink.journals.size(), "a rejected page must not partially replace the client journal");
     }
 
     @Test

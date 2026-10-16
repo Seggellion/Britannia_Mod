@@ -25,6 +25,9 @@ public final class QuestV2Protocol {
         exact(root, Set.of("contract_version", "runs", "next_cursor"), "journal");
         version(root);
         JsonArray runs = array(root, "runs");
+        if (runs.size() > QuestV2Models.MAX_RUNS_PER_PAGE) {
+            throw new IllegalArgumentException("too many runs in journal page");
+        }
         List<QuestV2Models.Projection> parsed = new ArrayList<>();
         for (JsonElement element : runs) parsed.add(parseProjection(element.getAsJsonObject()));
         String cursor = root.get("next_cursor").isJsonNull() ? null : string(root, "next_cursor");
@@ -330,8 +333,24 @@ public final class QuestV2Protocol {
     private static JsonArray array(JsonObject o, String k) { if (!o.has(k) || !o.get(k).isJsonArray()) throw new IllegalArgumentException(k); return o.getAsJsonArray(k); }
     private static String string(JsonObject o, String k) { if (!o.has(k) || !o.get(k).isJsonPrimitive() || !o.get(k).getAsJsonPrimitive().isString()) throw new IllegalArgumentException(k); return o.get(k).getAsString(); }
     private static String nullableString(JsonObject o, String k) { return o.has(k) && !o.get(k).isJsonNull() ? string(o, k) : null; }
-    private static int integer(JsonObject o, String k) { JsonPrimitive p=primitive(o,k); if(!p.isNumber()) throw new IllegalArgumentException(k); return p.getAsInt(); }
-    private static long longValue(JsonObject o, String k) { JsonPrimitive p=primitive(o,k); if(!p.isNumber()) throw new IllegalArgumentException(k); return p.getAsLong(); }
+    private static int integer(JsonObject o, String k) {
+        JsonPrimitive primitive = primitive(o, k);
+        if (!primitive.isNumber()) throw new IllegalArgumentException(k);
+        try {
+            return primitive.getAsBigDecimal().intValueExact();
+        } catch (ArithmeticException | NumberFormatException malformed) {
+            throw new IllegalArgumentException(k, malformed);
+        }
+    }
+    private static long longValue(JsonObject o, String k) {
+        JsonPrimitive primitive = primitive(o, k);
+        if (!primitive.isNumber()) throw new IllegalArgumentException(k);
+        try {
+            return primitive.getAsBigDecimal().longValueExact();
+        } catch (ArithmeticException | NumberFormatException malformed) {
+            throw new IllegalArgumentException(k, malformed);
+        }
+    }
     private static boolean bool(JsonObject o, String k) { JsonPrimitive p=primitive(o,k); if(!p.isBoolean()) throw new IllegalArgumentException(k); return p.getAsBoolean(); }
     private static JsonPrimitive primitive(JsonObject o,String k){if(!o.has(k)||!o.get(k).isJsonPrimitive())throw new IllegalArgumentException(k);return o.getAsJsonPrimitive(k);}
     private static UUID uuid(JsonObject o,String k){return UUID.fromString(string(o,k));}

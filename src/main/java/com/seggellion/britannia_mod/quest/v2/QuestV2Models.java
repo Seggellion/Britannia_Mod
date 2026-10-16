@@ -10,6 +10,7 @@ public final class QuestV2Models {
     public static final int MAX_OBJECTIVE_GROUPS = 16;
     public static final int MAX_OBJECTIVES_PER_GROUP = 32;
     public static final int MAX_CHOICES = 16;
+    public static final int MAX_RUNS_PER_PAGE = 50;
     public static final int MAX_FREE_TEXT_BYTES = 256;
 
     private QuestV2Models() {}

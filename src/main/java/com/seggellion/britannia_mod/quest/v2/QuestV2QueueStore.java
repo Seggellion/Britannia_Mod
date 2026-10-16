@@ -54,7 +54,11 @@ public final class QuestV2QueueStore {
         long count = pending.stream().filter(item -> item.playerUuid().equals(entry.playerUuid())).count();
         if (count >= MAX_PENDING_PER_PLAYER) return false;
         if (pending.stream().anyMatch(item -> item.localId().equals(entry.localId()))) return true;
-        pending.add(entry); persist(); return true;
+        List<Pending> replacement = new ArrayList<>(pending);
+        replacement.add(entry);
+        persist(replacement);
+        pending.add(entry);
+        return true;
     }
 
     public synchronized List<Pending> due(UUID player, long now) {
@@ -70,14 +74,24 @@ public final class QuestV2QueueStore {
 
     public synchronized void retryLater(UUID localId, long now) throws IOException {
         for (int i = 0; i < pending.size(); i++) if (pending.get(i).localId().equals(localId)) {
-            pending.set(i, pending.get(i).afterFailure(now)); persist(); return;
+            Pending retried = pending.get(i).afterFailure(now);
+            List<Pending> replacement = new ArrayList<>(pending);
+            replacement.set(i, retried);
+            persist(replacement);
+            pending.set(i, retried);
+            return;
         }
     }
 
     public synchronized boolean retire(UUID localId) throws IOException {
-        boolean removed = pending.removeIf(item -> item.localId().equals(localId));
-        if (removed) persist();
-        return removed;
+        for (int i = 0; i < pending.size(); i++) if (pending.get(i).localId().equals(localId)) {
+            List<Pending> replacement = new ArrayList<>(pending);
+            replacement.remove(i);
+            persist(replacement);
+            pending.remove(i);
+            return true;
+        }
+        return false;
     }
 
     private void load() throws IOException {
@@ -94,9 +108,9 @@ public final class QuestV2QueueStore {
         }
     }
 
-    private void persist() throws IOException {
+    private void persist(List<Pending> entries) throws IOException {
         JsonArray root = new JsonArray();
-        for (Pending entry : pending) {
+        for (Pending entry : entries) {
             JsonObject item = new JsonObject(); item.addProperty("local_id", entry.localId().toString());
             item.addProperty("player_uuid", entry.playerUuid().toString()); item.addProperty("kind", entry.kind().name());
             item.addProperty("replay_identity", entry.replayIdentity().toString());
