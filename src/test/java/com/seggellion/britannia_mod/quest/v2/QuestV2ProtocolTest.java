@@ -39,6 +39,40 @@ class QuestV2ProtocolTest {
     }
 
     @Test
+    void terminalNoticeMustMatchItsRequirementsEnvelope() {
+        JsonObject root = JsonParser.parseString(QuestV2TestJson.requirements(true)).getAsJsonObject();
+        JsonObject run = root.getAsJsonObject("terminal_notice").getAsJsonObject("run");
+        for (String field : List.of("public_id", "revision", "status", "outcome")) {
+            JsonObject mismatched = root.deepCopy();
+            JsonObject changed = mismatched.getAsJsonObject("terminal_notice").getAsJsonObject("run");
+            switch (field) {
+                case "public_id" -> changed.addProperty(field, UUID.randomUUID().toString());
+                case "revision" -> changed.addProperty(field, 5);
+                case "status" -> changed.addProperty(field, "active");
+                case "outcome" -> changed.addProperty(field, "failure");
+                default -> throw new AssertionError(field);
+            }
+            assertThrows(IllegalArgumentException.class,
+                    () -> QuestV2Protocol.parseRequirements(mismatched.toString().getBytes(StandardCharsets.UTF_8)), field);
+        }
+        assertEquals("success", run.get("outcome").getAsString());
+    }
+
+    @Test
+    void terminalAndOpenRequirementsCannotUseTheOtherEnvelopeShape() {
+        JsonObject terminalWithoutNotice = JsonParser.parseString(QuestV2TestJson.requirements(true)).getAsJsonObject();
+        terminalWithoutNotice.add("terminal_notice", com.google.gson.JsonNull.INSTANCE);
+        assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.parseRequirements(
+                terminalWithoutNotice.toString().getBytes(StandardCharsets.UTF_8)));
+
+        JsonObject openWithNotice = JsonParser.parseString(QuestV2TestJson.requirements(true)).getAsJsonObject();
+        openWithNotice.addProperty("run_status", "active");
+        openWithNotice.add("run_outcome", com.google.gson.JsonNull.INSTANCE);
+        assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.parseRequirements(
+                openWithNotice.toString().getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
     void unknownProjectionFieldIsRejectedInsteadOfLeaked() {
         JsonObject root = JsonParser.parseString(QuestV2TestJson.journal(null, false)).getAsJsonObject();
         root.getAsJsonArray("runs").get(0).getAsJsonObject().addProperty("recipient_key", "secret");

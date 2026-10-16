@@ -41,6 +41,7 @@ public class QuestJournalScreen extends Screen {
 
     private QuestJournalLayout layout;
     private int scrollOffset;
+    private int v2ScrollOffset;
     private int confirmingIndex = -1;
     private List<ClientQuestEntry> quests = List.of();
     private String lastSignature = "";
@@ -65,7 +66,7 @@ public class QuestJournalScreen extends Screen {
 
     private void refreshWidgets() {
         this.clearWidgets();
-        if (QuestV2ClientJournal.runs() != null) {
+        if (QuestV2ClientJournal.mode() != QuestV2ClientJournal.Mode.LEGACY) {
             refreshV2Widgets();
             return;
         }
@@ -119,17 +120,21 @@ public class QuestJournalScreen extends Screen {
         this.layout = null;
         this.quests = List.of();
         this.lastSignature = currentSignature();
-        int y = 22;
+        QuestV2JournalPresentation.Page page = v2Page();
+        this.v2ScrollOffset = page.firstLine();
+        int y = 10;
         boolean hasUnlockedChoice = false;
-        for (QuestV2JournalPresentation.Choice choice : QuestV2JournalPresentation.choices()) {
-            if (choice.locked()) continue;
-            hasUnlockedChoice = true;
-            addRenderableWidget(Button.builder(Component.literal("Choose " + choice.key()), button ->
+        for (QuestV2JournalPresentation.Line line : page.lines()) {
+            QuestV2JournalPresentation.Choice choice = line.choice();
+            if (choice != null && !choice.locked()) {
+                hasUnlockedChoice = true;
+                addRenderableWidget(Button.builder(Component.literal("Choose " + choice.key()), button ->
                             NetworkHandler.sendToServer(new ServerboundQuestV2ChoosePayload(
                                     choice.runPublicId(), choice.key())))
                     .bounds(Math.max(8, this.width - 158), y, 150, 20)
                     .build());
-            y += 24;
+            }
+            y += this.font.lineHeight + 2;
         }
         Button close = Button.builder(QuestScreenDraw.text(QuestScreenText.JOURNAL_CLOSE), button -> onClose())
                 .bounds(Math.max(8, this.width - 88), Math.max(8, this.height - 28), 80, 20)
@@ -140,8 +145,11 @@ public class QuestJournalScreen extends Screen {
 
     private String currentSignature() {
         List<com.google.gson.JsonObject> v2 = QuestV2ClientJournal.runs();
-        return v2 == null ? signature(ClientQuestTable.snapshot())
-                : "v2:" + v2 + ":" + QuestV2ClientJournal.lastOutcome();
+        return switch (QuestV2ClientJournal.mode()) {
+            case LEGACY -> "legacy:" + signature(ClientQuestTable.snapshot());
+            case UNKNOWN -> "unknown";
+            case V2 -> "v2:" + v2 + ":" + QuestV2ClientJournal.lastOutcome();
+        };
     }
 
     private void addConfirmationWidgets() {
@@ -201,7 +209,7 @@ public class QuestJournalScreen extends Screen {
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (layout == null) {
-            if (QuestV2ClientJournal.runs() != null) drawV2Journal(graphics);
+            drawV2Journal(graphics);
             return;
         }
 
@@ -218,12 +226,23 @@ public class QuestJournalScreen extends Screen {
         graphics.fill(4, 4, this.width - 4, this.height - 4, 0xE6E8DCC8);
         int y = 10;
         int maxWidth = Math.max(1, this.width - 180);
-        for (String line : QuestV2JournalPresentation.lines()) {
-            graphics.drawString(this.font, QuestScreenDraw.fit(this.font, Component.literal(line), maxWidth),
+        QuestV2JournalPresentation.Page page = v2Page();
+        for (QuestV2JournalPresentation.Line line : page.lines()) {
+            graphics.drawString(this.font, QuestScreenDraw.fit(this.font, Component.literal(line.text()), maxWidth),
                     10, y, QuestScreenDraw.TEXT_COLOR, false);
             y += this.font.lineHeight + 2;
-            if (y >= this.height - 32) break;
         }
+        if (page.scrolls()) {
+            String position = (page.firstLine() + 1) + "-" + page.lastLineExclusive() + " / " + page.totalLines();
+            graphics.drawString(this.font, Component.literal(position), 10, Math.max(8, this.height - 24),
+                    QuestScreenDraw.MUTED_COLOR, false);
+        }
+    }
+
+    private QuestV2JournalPresentation.Page v2Page() {
+        int lineHeight = Math.max(1, this.font.lineHeight + 2);
+        int capacity = Math.max(1, (Math.max(62, this.height) - 62) / lineHeight + 1);
+        return QuestV2JournalPresentation.page(v2ScrollOffset, capacity);
     }
 
     private void drawHeader(GuiGraphics graphics) {
@@ -349,7 +368,15 @@ public class QuestJournalScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (layout == null || layout.confirmation().active() || !isInsidePanel(mouseX, mouseY)) {
+        if (layout == null) {
+            QuestV2JournalPresentation.Page page = v2Page();
+            int next = v2ScrollOffset - (int) Math.signum(scrollY);
+            v2ScrollOffset = Math.max(0,
+                    Math.min(Math.max(0, page.totalLines() - page.lines().size()), next));
+            refreshWidgets();
+            return true;
+        }
+        if (layout.confirmation().active() || !isInsidePanel(mouseX, mouseY)) {
             return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
         }
         int next = scrollOffset - (int) Math.signum(scrollY);
@@ -373,6 +400,15 @@ public class QuestJournalScreen extends Screen {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE && layout != null && layout.confirmation().active()) {
             // Escape cancels the confirmation instead of closing the journal: the safe answer.
             confirmingIndex = -1;
+            refreshWidgets();
+            return true;
+        }
+        if (layout == null && (keyCode == GLFW.GLFW_KEY_PAGE_DOWN || keyCode == GLFW.GLFW_KEY_PAGE_UP)) {
+            QuestV2JournalPresentation.Page page = v2Page();
+            int amount = Math.max(1, page.lines().size());
+            int next = keyCode == GLFW.GLFW_KEY_PAGE_DOWN ? v2ScrollOffset + amount : v2ScrollOffset - amount;
+            v2ScrollOffset = Math.max(0,
+                    Math.min(Math.max(0, page.totalLines() - page.lines().size()), next));
             refreshWidgets();
             return true;
         }

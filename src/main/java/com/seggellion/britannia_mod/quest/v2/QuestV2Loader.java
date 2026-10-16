@@ -28,7 +28,9 @@ import java.util.concurrent.Executor;
 public final class QuestV2Loader {
     private static final Logger LOGGER = LogUtils.getLogger();
     public interface ClientSink {
+        default void v2Mode(UUID playerUuid) {}
         void journal(UUID playerUuid, byte[] allowlistedProjection);
+        /** Returns true only when the client has acknowledged applying this notice. */
         boolean terminalNotice(UUID playerUuid, byte[] fiveFieldNotice);
         void message(UUID playerUuid, String message);
     }
@@ -43,6 +45,7 @@ public final class QuestV2Loader {
 
     private final QuestV2Client client;
     private final QuestV2QueueStore queue;
+    private final QuestV2FollowupStore followups;
     private final QuestV2NoticeStore notices;
     private final QuestV2ModeStore modes;
     private final ClientSink sink;
@@ -79,6 +82,7 @@ public final class QuestV2Loader {
         this.client = Objects.requireNonNull(client); this.sink = Objects.requireNonNull(sink);
         this.clock = Objects.requireNonNull(clock); this.removalLogger = Objects.requireNonNull(removalLogger);
         this.queue = new QuestV2QueueStore(durableDirectory.resolve("queue"));
+        this.followups = new QuestV2FollowupStore(durableDirectory.resolve("followups"));
         this.notices = new QuestV2NoticeStore(durableDirectory.resolve("notices"));
         this.modes = new QuestV2ModeStore(durableDirectory.resolve("modes"));
     }
@@ -91,7 +95,18 @@ public final class QuestV2Loader {
 
     public boolean isV2Player(UUID playerUuid) { return modes.contains(playerUuid); }
 
-    public boolean hasPendingRequests(UUID playerUuid) { return queue.hasPending(playerUuid); }
+    public boolean hasPendingRequests(UUID playerUuid) {
+        return queue.hasPending(playerUuid) || followups.hasPending(playerUuid);
+    }
+
+    /** Announces the durable cohort before any fallible refresh, then resumes all durable work. */
+    public void login(MinecraftServer server, UUID playerUuid) {
+        retryDue(server, playerUuid);
+        if (!modes.contains(playerUuid)) return;
+        sink.v2Mode(playerUuid);
+        retryRequirements(server, playerUuid);
+        refresh(server, playerUuid);
+    }
 
     public CompletableFuture<List<Offer>> offers(MinecraftServer server, UUID playerUuid) {
         return client.offers(server, playerUuid).thenApplyAsync(response -> {
@@ -182,7 +197,10 @@ public final class QuestV2Loader {
         CompletableFuture<Boolean> attempt = readPage(server, playerUuid, null, assembled).thenComposeAsync(complete -> {
             if (!complete) return CompletableFuture.completedFuture(false);
             try {
-                if (!assembled.isEmpty()) modes.activate(playerUuid);
+                if (!assembled.isEmpty()) {
+                    modes.activate(playerUuid);
+                    sink.v2Mode(playerUuid);
+                }
             } catch (IOException durableFailure) {
                 return CompletableFuture.failedFuture(durableFailure);
             }
@@ -278,6 +296,7 @@ public final class QuestV2Loader {
                                 .filter(run -> !run.runPublicId().equals(runPublicId)).toList());
                     }
                 }
+                followups.complete(playerUuid, runPublicId);
                 clearRequirementRetry(playerUuid, runPublicId);
                 return true;
             } catch (IOException durableFailure) {
@@ -335,7 +354,9 @@ public final class QuestV2Loader {
             String reason = answer.reason();
             if (answer.success() && pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE) {
                 modes.activate(pending.playerUuid());
+                sink.v2Mode(pending.playerUuid());
             }
+            if (answer.success()) followups.add(pending.playerUuid(), answer.runPublicId());
             boolean removed = queue.retire(pending.localId());
             if (removed) removalLogger.removed(pending, response.status(), reason);
             if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && "choice_unavailable".equals(reason)) {
@@ -359,15 +380,42 @@ public final class QuestV2Loader {
     }
 
     private void retryRequirements(MinecraftServer server, UUID playerUuid) {
-        List<UUID> due;
+        Set<UUID> due = new HashSet<>();
         synchronized (this) {
-            due = requirementRefreshDue.getOrDefault(playerUuid, Map.of()).entrySet().stream()
-                    .filter(entry -> entry.getValue() <= clock.millis()).map(Map.Entry::getKey).toList();
+            Map<UUID, Long> scheduled = requirementRefreshDue.getOrDefault(playerUuid, Map.of());
+            scheduled.entrySet().stream().filter(entry -> entry.getValue() <= clock.millis())
+                    .map(Map.Entry::getKey).forEach(due::add);
+            followups.runs(playerUuid).stream().filter(run -> !scheduled.containsKey(run)).forEach(due::add);
         }
         for (UUID runPublicId : due) {
             readRequirements(server, playerUuid, runPublicId).thenAcceptAsync(success -> {
                 if (success) refresh(server, playerUuid);
             }, completionExecutor(server));
+        }
+    }
+
+    /** Correlates a client receipt before making terminal delivery proof durable. */
+    public void acknowledgeTerminalNotice(MinecraftServer server, UUID playerUuid, UUID runPublicId,
+                                          long revision, String outcome) {
+        QuestV2Models.Requirements known;
+        synchronized (this) {
+            known = requirements.getOrDefault(playerUuid, Map.of()).get(runPublicId);
+        }
+        if (known == null || known.terminalNotice() == null
+                || known.revision() != revision || !Objects.equals(known.outcome(), outcome)) {
+            LOGGER.warn("Quest v2 terminal notice acknowledgement rejected player={} run={} reason=uncorrelated",
+                    playerUuid, runPublicId);
+            return;
+        }
+        try {
+            notices.markDelivered(playerUuid, runPublicId);
+            followups.complete(playerUuid, runPublicId);
+            clearRequirementRetry(playerUuid, runPublicId);
+            refresh(server, playerUuid);
+        } catch (IOException durableFailure) {
+            LOGGER.error("Quest v2 terminal notice acknowledgement was not persisted player={} run={}",
+                    playerUuid, runPublicId, durableFailure);
+            scheduleRequirementRetry(playerUuid, runPublicId);
         }
     }
 

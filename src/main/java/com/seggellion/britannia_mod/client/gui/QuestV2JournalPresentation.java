@@ -3,59 +3,71 @@ package com.seggellion.britannia_mod.client.gui;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.seggellion.britannia_mod.quest.v2.QuestV2ClientJournal;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Pure layout text used by the journal screen: node, groups, progress, completion and one choice. */
+/** Pure layout text used by the journal screen: node, groups, progress, completion and choices. */
 public final class QuestV2JournalPresentation {
     public record Choice(UUID runPublicId, String key, boolean locked) {}
+    public record Line(String text, Choice choice) {}
+    public record Page(int firstLine, int totalLines, List<Line> lines) {
+        public boolean scrolls() { return lines.size() < totalLines; }
+        public int lastLineExclusive() { return firstLine + lines.size(); }
+    }
 
     private QuestV2JournalPresentation() {}
+
     public static List<String> lines() {
+        return entries().stream().map(Line::text).toList();
+    }
+
+    public static List<Line> entries() {
         List<JsonObject> runs = QuestV2ClientJournal.runs();
-        if (runs == null) return List.of("Refreshing quests...");
-        List<String> lines = new ArrayList<>();
+        if (runs == null) return List.of(new Line("Refreshing quests...", null));
+        List<Line> lines = new ArrayList<>();
         if (QuestV2ClientJournal.lastOutcome() != null) {
-            lines.add("Outcome: " + QuestV2ClientJournal.lastOutcome());
+            lines.add(new Line("Outcome: " + QuestV2ClientJournal.lastOutcome(), null));
         }
         for (JsonObject projection : runs) {
             JsonObject run = projection.getAsJsonObject("run");
             JsonObject position = projection.getAsJsonObject("current_position");
-            lines.add("Run " + run.get("public_id").getAsString() + " · revision " + run.get("revision").getAsLong());
-            lines.add("Node " + position.get("node_public_id").getAsString());
+            UUID runId = UUID.fromString(run.get("public_id").getAsString());
+            lines.add(new Line("Run " + runId + " - revision " + run.get("revision").getAsLong(), null));
+            lines.add(new Line("Node " + position.get("node_public_id").getAsString(), null));
             for (JsonElement groupValue : position.getAsJsonArray("objective_groups")) {
                 JsonObject group = groupValue.getAsJsonObject();
                 String suffix = group.has("required_count") ? " " + group.get("required_count").getAsInt() : "";
-                lines.add("  " + group.get("composition").getAsString() + suffix);
+                lines.add(new Line("  " + group.get("composition").getAsString() + suffix, null));
                 objectives(lines, group.getAsJsonArray("objectives"));
             }
             for (JsonElement choiceValue : position.getAsJsonArray("choices")) {
                 JsonObject choice = choiceValue.getAsJsonObject();
-                lines.add("Choice " + choice.get("key").getAsString() + (choice.get("locked").getAsBoolean() ? " [locked]" : ""));
+                Choice presented = new Choice(runId, choice.get("key").getAsString(),
+                        choice.get("locked").getAsBoolean());
+                lines.add(new Line("Choice " + presented.key() + (presented.locked() ? " [locked]" : ""), presented));
             }
         }
         return List.copyOf(lines);
     }
 
-    public static List<Choice> choices() {
-        List<JsonObject> runs = QuestV2ClientJournal.runs();
-        if (runs == null) return List.of();
-        List<Choice> choices = new ArrayList<>();
-        for (JsonObject projection : runs) {
-            UUID runId = UUID.fromString(projection.getAsJsonObject("run").get("public_id").getAsString());
-            for (JsonElement value : projection.getAsJsonObject("current_position").getAsJsonArray("choices")) {
-                JsonObject choice = value.getAsJsonObject();
-                choices.add(new Choice(runId, choice.get("key").getAsString(), choice.get("locked").getAsBoolean()));
-            }
-        }
-        return List.copyOf(choices);
+    public static Page page(int requestedFirstLine, int capacity) {
+        List<Line> all = entries();
+        int safeCapacity = Math.max(1, capacity);
+        int first = Math.max(0, Math.min(requestedFirstLine, Math.max(0, all.size() - safeCapacity)));
+        return new Page(first, all.size(), List.copyOf(all.subList(first, Math.min(all.size(), first + safeCapacity))));
     }
-    private static void objectives(List<String> lines, com.google.gson.JsonArray objectives) {
+
+    public static List<Choice> choices() {
+        return entries().stream().map(Line::choice).filter(java.util.Objects::nonNull).toList();
+    }
+
+    private static void objectives(List<Line> lines, com.google.gson.JsonArray objectives) {
         for (JsonElement value : objectives) {
             JsonObject objective = value.getAsJsonObject();
-            lines.add("    " + objective.get("progress").getAsInt() + "/" + objective.get("target").getAsInt()
-                    + (objective.get("complete").getAsBoolean() ? " complete" : ""));
+            lines.add(new Line("    " + objective.get("progress").getAsInt() + "/" + objective.get("target").getAsInt()
+                    + (objective.get("complete").getAsBoolean() ? " complete" : ""), null));
         }
     }
 }

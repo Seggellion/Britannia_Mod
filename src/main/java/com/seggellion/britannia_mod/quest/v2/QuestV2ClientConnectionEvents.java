@@ -1,6 +1,7 @@
 package com.seggellion.britannia_mod.quest.v2;
 
 import com.seggellion.britannia_mod.BritanniaMod;
+import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -13,6 +14,7 @@ public final class QuestV2ClientConnectionEvents {
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        ClientboundQuestV2Payload.resetIncompleteTransfers();
         QuestV2ClientJournal.unknown();
     }
 }

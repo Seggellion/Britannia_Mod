@@ -47,6 +47,7 @@ import com.seggellion.britannia_mod.network.payload.ClientboundSyncQuestsPayload
 import com.seggellion.britannia_mod.network.payload.ServerboundQuitQuestPayload;
 import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2ChoosePayload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2NoticeAckPayload;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import com.seggellion.britannia_mod.skill.crafting.CraftableDef;
 import com.seggellion.britannia_mod.skill.crafting.CraftableRegistry;
@@ -565,8 +566,21 @@ registrar.playToClient(
         ClientboundQuestV2Payload.TYPE,
         ClientboundQuestV2Payload.STREAM_CODEC,
         FMLLoader.getDist().isClient()
-            ? (payload, ctx) -> ctx.enqueueWork(() -> ClientboundQuestV2Payload.handle(payload))
+            ? (payload, ctx) -> ctx.enqueueWork(() -> {
+                ServerboundQuestV2NoticeAckPayload acknowledgement = ClientboundQuestV2Payload.handle(payload);
+                if (acknowledgement != null) sendToServer(acknowledgement);
+            })
             : (p, c) -> {});
+
+    registrar.playToServer(
+        ServerboundQuestV2NoticeAckPayload.TYPE,
+        ServerboundQuestV2NoticeAckPayload.STREAM_CODEC,
+        (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            var loader = QuestV2Runtime.get(player.getServer());
+            if (loader != null) loader.acknowledgeTerminalNotice(player.getServer(), player.getUUID(),
+                    payload.runPublicId(), payload.revision(), payload.outcome());
+        }));
 
     registrar.playToServer(
         ServerboundQuestV2ChoosePayload.TYPE,

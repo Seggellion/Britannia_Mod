@@ -52,10 +52,28 @@ public final class QuestV2Protocol {
                     nullableUuid(item, "activation_public_id"), bool(item, "complete"),
                     deliver ? string(item, "recipient_key") : null));
         }
+        UUID runPublicId = uuid(root, "run_public_id");
+        long revision = longValue(root, "run_revision");
+        String status = string(root, "run_status");
+        String outcome = nullableString(root, "run_outcome");
+        if (revision < 0 || !Set.of("accepted", "active", "terminal").contains(status)) {
+            throw new IllegalArgumentException("requirements run state");
+        }
+        if (outcome != null && !Set.of("success", "failure", "abandoned").contains(outcome)) {
+            throw new IllegalArgumentException("requirements outcome");
+        }
         QuestV2Models.TerminalNotice notice = null;
-        if (!root.get("terminal_notice").isJsonNull()) notice = parseTerminalNotice(root.getAsJsonObject("terminal_notice"));
-        return new QuestV2Models.Requirements(uuid(root, "run_public_id"), longValue(root, "run_revision"),
-                string(root, "run_status"), nullableString(root, "run_outcome"),
+        if (!root.get("terminal_notice").isJsonNull()) {
+            notice = parseTerminalNotice(root.getAsJsonObject("terminal_notice"));
+            if (!runPublicId.equals(notice.runPublicId()) || revision != notice.revision()
+                    || !status.equals(notice.status()) || !java.util.Objects.equals(outcome, notice.outcome())) {
+                throw new IllegalArgumentException("terminal notice does not match requirements envelope");
+            }
+        }
+        if (status.equals("terminal") != (notice != null) || status.equals("terminal") != (outcome != null)) {
+            throw new IllegalArgumentException("requirements terminal state mismatch");
+        }
+        return new QuestV2Models.Requirements(runPublicId, revision, status, outcome,
                 uuid(root, "node_public_id"), requirements, notice);
     }
 

@@ -47,18 +47,18 @@ class QuestPlatformContractV2Revision2FixturesTest {
                     .collect(Collectors.toCollection(TreeSet::new));
         }
         assertEquals(new TreeSet<>(FILES), actual);
-        assertEquals(MANIFEST_DIGEST, sha256(normalise(Files.readAllBytes(directory.resolve("MANIFEST.sha256")))));
+        assertEquals(MANIFEST_DIGEST, sha256(Files.readAllBytes(directory.resolve("MANIFEST.sha256"))));
     }
 
     @Test
     void everyManifestEntryMatchesTheMirroredBytes() throws Exception {
         Path directory = directory();
-        for (String line : new String(normalise(Files.readAllBytes(directory.resolve("MANIFEST.sha256"))),
+        for (String line : new String(Files.readAllBytes(directory.resolve("MANIFEST.sha256")),
                 StandardCharsets.UTF_8).split("\n")) {
             if (line.isBlank()) continue;
             String digest = line.substring(0, 64);
             String name = line.substring(64).trim();
-            assertEquals(digest, sha256(normalise(Files.readAllBytes(directory.resolve(name)))), name);
+            assertEquals(digest, sha256(Files.readAllBytes(directory.resolve(name))), name);
         }
     }
 
@@ -66,11 +66,6 @@ class QuestPlatformContractV2Revision2FixturesTest {
         URL resource = QuestPlatformContractV2Revision2FixturesTest.class.getClassLoader().getResource(ROOT);
         assertNotNull(resource, "missing " + ROOT);
         return Path.of(resource.toURI());
-    }
-
-    private static byte[] normalise(byte[] bytes) {
-        return new String(bytes, StandardCharsets.UTF_8).replace("\r\n", "\n")
-                .getBytes(StandardCharsets.UTF_8);
     }
 
     private static String sha256(byte[] bytes) {

@@ -4,7 +4,11 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.seggellion.britannia_mod.BritanniaMod;
+import com.seggellion.britannia_mod.client.gui.QuestV2JournalPresentation;
+import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2NoticeAckPayload;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Client;
+import com.seggellion.britannia_mod.quest.v2.QuestV2ClientJournal;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Loader;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Models;
 import com.seggellion.britannia_mod.quest.v2.QuestV2QueueStore;
@@ -92,6 +96,8 @@ public final class QuestV2ConsumerGameTests {
             this.loader = new QuestV2Loader(Files.createTempDirectory("quest-v2-matrix-"),
                     new QuestV2Client(rails), sink,
                     (pending, status, reason) -> removals.add(status + ":" + reason));
+            this.sink.loader = loader;
+            QuestV2ClientJournal.unknown();
         }
 
         void start() {
@@ -191,8 +197,12 @@ public final class QuestV2ConsumerGameTests {
                             .getAsJsonArray("runs").isEmpty(),
                     "terminal run remained in the journal sent to the client");
             check(sink.notices.size() == 1, "terminal notice was not relayed exactly once");
+            check(QuestV2ClientJournal.runs() != null && QuestV2ClientJournal.runs().isEmpty(),
+                    "actual client journal state retained the terminal run");
+            check(QuestV2JournalPresentation.lines().contains("Outcome: success"),
+                    "actual client presentation did not expose the terminal outcome");
             check(sink.offThreadCalls == 0, "HTTP completion touched player/network state off the server thread");
-            rails.close(); helper.succeed();
+            QuestV2ClientJournal.unknown(); rails.close(); helper.succeed();
         }
 
         private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
@@ -222,6 +232,7 @@ public final class QuestV2ConsumerGameTests {
             this.helper = helper; this.server = helper.getLevel().getServer(); this.rails = new LoopbackRails();
             this.sink = new RecordingSink(server); this.durableDirectory = Files.createTempDirectory("quest-v2-restart-");
             this.first = new QuestV2Loader(durableDirectory, new QuestV2Client(rails), sink);
+            this.sink.loader = first;
         }
 
         void start() {
@@ -243,6 +254,7 @@ public final class QuestV2ConsumerGameTests {
                     ignored -> fixture("requirements.json").getAsJsonObject("open").toString());
             journalCycle(rails, false);
             QuestV2Loader restarted = new QuestV2Loader(durableDirectory, new QuestV2Client(rails), sink);
+            sink.loader = restarted;
             restarted.retryDue(server, player);
             await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == 2
                     && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) == 4
@@ -349,17 +361,37 @@ public final class QuestV2ConsumerGameTests {
 
     private static final class RecordingSink implements QuestV2Loader.ClientSink {
         private final MinecraftServer server;
+        private QuestV2Loader loader;
         final List<String> messages = new ArrayList<>(), notices = new ArrayList<>(), journals = new ArrayList<>();
         final List<UUID> journalPlayers = new ArrayList<>();
         int offThreadCalls;
         RecordingSink(MinecraftServer server) { this.server = server; }
         private void threadCheck() { if (!server.isSameThread()) offThreadCalls++; }
+        @Override public void v2Mode(UUID playerUuid) {
+            threadCheck(); ClientboundQuestV2Payload.handle(ClientboundQuestV2Payload.mode());
+        }
         @Override public void journal(UUID playerUuid, byte[] allowlistedProjection) {
             threadCheck(); journalPlayers.add(playerUuid);
             journals.add(new String(allowlistedProjection, StandardCharsets.UTF_8));
+            for (ClientboundQuestV2Payload frame : ClientboundQuestV2Payload.fragments(
+                    ClientboundQuestV2Payload.Kind.JOURNAL, allowlistedProjection)) {
+                ClientboundQuestV2Payload.handle(frame);
+            }
         }
         @Override public boolean terminalNotice(UUID playerUuid, byte[] fiveFieldNotice) {
-            threadCheck(); notices.add(new String(fiveFieldNotice, StandardCharsets.UTF_8)); return true;
+            threadCheck(); notices.add(new String(fiveFieldNotice, StandardCharsets.UTF_8));
+            ServerboundQuestV2NoticeAckPayload acknowledgement = null;
+            for (ClientboundQuestV2Payload frame : ClientboundQuestV2Payload.fragments(
+                    ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE, fiveFieldNotice)) {
+                ServerboundQuestV2NoticeAckPayload completed = ClientboundQuestV2Payload.handle(frame);
+                if (completed != null) acknowledgement = completed;
+            }
+            if (acknowledgement != null && loader != null) {
+                ServerboundQuestV2NoticeAckPayload receipt = acknowledgement;
+                server.execute(() -> loader.acknowledgeTerminalNotice(server, playerUuid,
+                        receipt.runPublicId(), receipt.revision(), receipt.outcome()));
+            }
+            return false;
         }
         @Override public void message(UUID playerUuid, String message) { threadCheck(); messages.add(message); }
     }

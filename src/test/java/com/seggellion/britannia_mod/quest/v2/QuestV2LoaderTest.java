@@ -399,6 +399,79 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void restartAfterTerminalAnswerStillReadsRequirementsAndRelaysTheOutcome() throws Exception {
+        Path durable = temp.resolve("terminal-answer-restart");
+        UUID player = UUID.randomUUID();
+        FakeExchange firstHttp = new FakeExchange();
+        RecordingSink firstSink = new RecordingSink();
+        initial(firstHttp);
+        QuestV2Loader first = new QuestV2Loader(durable, new QuestV2Client(firstHttp), firstSink);
+        assertTrue(first.refresh(null, player).join());
+        firstHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
+        firstHttp.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS);
+        assertTrue(first.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertTrue(first.queue().all().isEmpty(), "terminal answer retires the write queue entry");
+
+        FakeExchange restartedHttp = new FakeExchange();
+        restartedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                QuestV2TestJson.requirements(true));
+        restartedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200,
+                QuestV2TestJson.emptyJournal());
+        RecordingSink restartedSink = new RecordingSink();
+        QuestV2Loader restarted = new QuestV2Loader(durable, new QuestV2Client(restartedHttp), restartedSink);
+        restarted.maintain(null, player);
+
+        assertEquals(1, restartedHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS));
+        assertEquals(1, restartedSink.notices.size());
+        assertTrue(restarted.journal(player).isEmpty());
+    }
+
+    @Test
+    void failedPostAnswerRequirementsReadRemainsDurableAcrossRestart() throws Exception {
+        Path durable = temp.resolve("failed-requirements-restart");
+        UUID player = UUID.randomUUID();
+        FakeExchange firstHttp = new FakeExchange();
+        initial(firstHttp);
+        QuestV2Loader first = new QuestV2Loader(durable, new QuestV2Client(firstHttp), new RecordingSink());
+        assertTrue(first.refresh(null, player).join());
+        firstHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
+        firstHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 503, "{}");
+        assertTrue(first.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertTrue(first.queue().all().isEmpty());
+
+        FakeExchange restartedHttp = new FakeExchange();
+        restartedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                QuestV2TestJson.requirements(true));
+        restartedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200,
+                QuestV2TestJson.emptyJournal());
+        RecordingSink restartedSink = new RecordingSink();
+        QuestV2Loader restarted = new QuestV2Loader(durable, new QuestV2Client(restartedHttp), restartedSink);
+        restarted.maintain(null, player);
+
+        assertEquals(1, restartedHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS));
+        assertEquals(1, restartedSink.notices.size());
+    }
+
+    @Test
+    void loginMarksKnownV2ModeBeforeAFailedRefresh() throws Exception {
+        Path durable = temp.resolve("mode-marker");
+        UUID player = UUID.randomUUID();
+        FakeExchange firstHttp = new FakeExchange();
+        initial(firstHttp);
+        QuestV2Loader first = new QuestV2Loader(durable, new QuestV2Client(firstHttp), new RecordingSink());
+        assertTrue(first.refresh(null, player).join());
+
+        FakeExchange restartedHttp = new FakeExchange();
+        restartedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");
+        RecordingSink restartedSink = new RecordingSink();
+        QuestV2Loader restarted = new QuestV2Loader(durable, new QuestV2Client(restartedHttp), restartedSink);
+        restarted.login(null, player);
+
+        assertEquals(List.of(player), restartedSink.modePlayers);
+        assertNull(restarted.journal(player));
+    }
+
+    @Test
     void twoPlayersKeepIndependentJournalsAndRequests() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
         UUID first = UUID.randomUUID(), second = UUID.randomUUID();
@@ -452,8 +525,9 @@ class QuestV2LoaderTest {
 
     private static final class RecordingSink implements QuestV2Loader.ClientSink {
         final List<String> journals = new ArrayList<>(), notices = new ArrayList<>(), messages = new ArrayList<>();
-        final List<UUID> journalPlayers = new ArrayList<>();
+        final List<UUID> journalPlayers = new ArrayList<>(), modePlayers = new ArrayList<>();
         boolean deliverNotices = true;
+        @Override public void v2Mode(UUID playerUuid) { modePlayers.add(playerUuid); }
         @Override public void journal(UUID playerUuid, byte[] projection) { journalPlayers.add(playerUuid); journals.add(new String(projection, StandardCharsets.UTF_8)); }
         @Override public boolean terminalNotice(UUID playerUuid, byte[] notice) {
             if (!deliverNotices) return false;

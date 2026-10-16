@@ -2,6 +2,7 @@ package com.seggellion.britannia_mod.network.payload;
 
 import com.seggellion.britannia_mod.quest.ClientQuestEntry;
 import com.seggellion.britannia_mod.quest.ClientQuestTable;
+import com.seggellion.britannia_mod.quest.v2.QuestV2ClientJournal;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 
@@ -42,6 +43,7 @@ public record ClientboundSyncQuestsPayload(List<ClientQuestEntry> quests) implem
     }
 
     public static void handle(ClientboundSyncQuestsPayload payload) {
+        QuestV2ClientJournal.legacyMode();
         LOGGER.info("Replacing client quest table from authoritative server sync count={}", payload.quests().size());
         ClientQuestTable.replaceFromBootstrap(payload.quests());
     }

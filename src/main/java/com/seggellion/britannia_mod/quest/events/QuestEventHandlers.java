@@ -67,10 +67,7 @@ public class QuestEventHandlers {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         var loader = QuestV2Runtime.get(player.getServer());
         if (loader != null) {
-            loader.retryDue(player.getServer(), player.getUUID());
-            if (loader.isV2Player(player.getUUID())) {
-                loader.refresh(player.getServer(), player.getUUID());
-            }
+            loader.login(player.getServer(), player.getUUID());
         }
     }
 

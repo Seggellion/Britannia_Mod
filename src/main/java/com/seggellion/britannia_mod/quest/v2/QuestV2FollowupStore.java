@@ -1,0 +1,88 @@
+package com.seggellion.britannia_mod.quest.v2;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/** Durable post-answer requirements work, independent of the retired write queue entry. */
+final class QuestV2FollowupStore {
+    record Pending(UUID playerUuid, UUID runPublicId) {}
+
+    private final Path file;
+    private final Set<Pending> pending = new HashSet<>();
+
+    QuestV2FollowupStore(Path directory) throws IOException {
+        Files.createDirectories(directory);
+        file = directory.resolve("pending.json");
+        load();
+    }
+
+    synchronized void add(UUID playerUuid, UUID runPublicId) throws IOException {
+        if (pending.add(new Pending(playerUuid, runPublicId))) persist();
+    }
+
+    synchronized void complete(UUID playerUuid, UUID runPublicId) throws IOException {
+        if (pending.remove(new Pending(playerUuid, runPublicId))) persist();
+    }
+
+    synchronized List<UUID> runs(UUID playerUuid) {
+        return pending.stream().filter(value -> value.playerUuid().equals(playerUuid))
+                .map(Pending::runPublicId).toList();
+    }
+
+    synchronized boolean hasPending(UUID playerUuid) {
+        return pending.stream().anyMatch(value -> value.playerUuid().equals(playerUuid));
+    }
+
+    private void load() throws IOException {
+        if (!Files.exists(file)) return;
+        JsonElement root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
+        if (!root.isJsonArray()) throw new IOException("v2 follow-up store is not an array");
+        for (JsonElement value : root.getAsJsonArray()) {
+            JsonObject item = value.getAsJsonObject();
+            if (!item.keySet().equals(Set.of("player_uuid", "run_public_id"))) {
+                throw new IOException("v2 follow-up entry has unexpected fields");
+            }
+            pending.add(new Pending(UUID.fromString(item.get("player_uuid").getAsString()),
+                    UUID.fromString(item.get("run_public_id").getAsString())));
+        }
+    }
+
+    private void persist() throws IOException {
+        JsonArray root = new JsonArray();
+        pending.stream().sorted(java.util.Comparator.comparing(Pending::playerUuid)
+                        .thenComparing(Pending::runPublicId)).forEach(entry -> {
+            JsonObject item = new JsonObject();
+            item.addProperty("player_uuid", entry.playerUuid().toString());
+            item.addProperty("run_public_id", entry.runPublicId().toString());
+            root.add(item);
+        });
+        byte[] bytes = root.toString().getBytes(StandardCharsets.UTF_8);
+        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+        try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            channel.write(ByteBuffer.wrap(bytes));
+            channel.force(true);
+        }
+        try {
+            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+}
