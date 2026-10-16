@@ -1,0 +1,33 @@
+package com.seggellion.britannia_mod.quest.v2;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+
+/** Append-only local proof that a terminal notice has already crossed to this player. */
+final class QuestV2NoticeStore {
+    private final Path file;
+    private final Set<String> delivered = new HashSet<>();
+
+    QuestV2NoticeStore(Path directory) throws IOException {
+        Files.createDirectories(directory); file = directory.resolve("delivered.log");
+        if (Files.exists(file)) delivered.addAll(Files.readAllLines(file, StandardCharsets.UTF_8));
+    }
+
+    synchronized boolean markIfNew(UUID player, UUID run) throws IOException {
+        String key = player + " " + run;
+        if (delivered.contains(key)) return false;
+        byte[] line = (key + "\n").getBytes(StandardCharsets.UTF_8);
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
+            channel.write(ByteBuffer.wrap(line)); channel.force(true);
+        }
+        delivered.add(key); return true;
+    }
+}

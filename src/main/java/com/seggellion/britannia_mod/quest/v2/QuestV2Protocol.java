@@ -1,0 +1,203 @@
+package com.seggellion.britannia_mod.quest.v2;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/** Strict parsers and the sole client-bound serializer for the v2 consumer contract. */
+public final class QuestV2Protocol {
+    public static final int CONTRACT_VERSION = 2;
+    public static final int MAX_BODY_BYTES = 64 * 1024;
+
+    private QuestV2Protocol() {}
+
+    public static QuestV2Models.JournalPage parseJournal(byte[] body) {
+        JsonObject root = object(body, "journal");
+        exact(root, Set.of("contract_version", "runs", "next_cursor"), "journal");
+        version(root);
+        JsonArray runs = array(root, "runs");
+        List<QuestV2Models.Projection> parsed = new ArrayList<>();
+        for (JsonElement element : runs) parsed.add(parseProjection(element.getAsJsonObject()));
+        String cursor = root.get("next_cursor").isJsonNull() ? null : string(root, "next_cursor");
+        return new QuestV2Models.JournalPage(parsed, cursor);
+    }
+
+    public static QuestV2Models.Requirements parseRequirements(byte[] body) {
+        JsonObject root = object(body, "requirements");
+        exact(root, Set.of("contract_version", "run_public_id", "run_revision", "run_status",
+                "run_outcome", "node_public_id", "objectives", "terminal_notice"), "requirements");
+        version(root);
+        List<QuestV2Models.Requirement> requirements = new ArrayList<>();
+        for (JsonElement value : array(root, "objectives")) {
+            JsonObject item = value.getAsJsonObject();
+            Set<String> base = Set.of("public_id", "objective_type", "reference_type", "reference_key",
+                    "quantity", "comparator", "progress_policy", "activation_public_id", "complete");
+            boolean deliver = string(item, "objective_type").equals("deliver");
+            java.util.HashSet<String> expected = new java.util.HashSet<>(base);
+            if (deliver) expected.add("recipient_key");
+            exact(item, expected, "requirement objective");
+            requirements.add(new QuestV2Models.Requirement(uuid(item, "public_id"),
+                    string(item, "objective_type"), string(item, "reference_type"),
+                    nullableString(item, "reference_key"), integer(item, "quantity"),
+                    string(item, "comparator"), string(item, "progress_policy"),
+                    nullableUuid(item, "activation_public_id"), bool(item, "complete"),
+                    deliver ? string(item, "recipient_key") : null));
+        }
+        QuestV2Models.TerminalNotice notice = null;
+        if (!root.get("terminal_notice").isJsonNull()) notice = parseTerminalNotice(root.getAsJsonObject("terminal_notice"));
+        return new QuestV2Models.Requirements(uuid(root, "run_public_id"), longValue(root, "run_revision"),
+                string(root, "run_status"), nullableString(root, "run_outcome"),
+                uuid(root, "node_public_id"), requirements, notice);
+    }
+
+    public static JsonObject parseEnvelope(byte[] body) {
+        JsonObject result = object(body, "v2 response");
+        version(result);
+        return result;
+    }
+
+    public static String refusalReason(byte[] body) {
+        try {
+            JsonObject object = parseEnvelope(body);
+            return object.has("result") && "refused".equals(string(object, "result"))
+                    ? string(object, "reason") : "";
+        } catch (RuntimeException malformed) {
+            return "";
+        }
+    }
+
+    /** Rebuilds, rather than filters, so a future Rails field cannot accidentally reach a client. */
+    public static byte[] clientJournal(List<QuestV2Models.Projection> projections) {
+        JsonObject root = new JsonObject();
+        root.addProperty("contract_version", CONTRACT_VERSION);
+        JsonArray runs = new JsonArray();
+        projections.forEach(projection -> runs.add(projectionJson(projection)));
+        root.add("runs", runs);
+        return root.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    public static byte[] clientTerminalNotice(QuestV2Models.TerminalNotice notice) {
+        return notice.wireBytes();
+    }
+
+    private static QuestV2Models.Projection parseProjection(JsonObject object) {
+        exact(object, Set.of("run", "current_position"), "projection");
+        JsonObject run = object.getAsJsonObject("run");
+        exact(run, Set.of("public_id", "revision", "status", "outcome", "quest_definition_public_id",
+                "quest_version_public_id", "quest_publication_public_id"), "projection run");
+        JsonObject position = object.getAsJsonObject("current_position");
+        exact(position, Set.of("node_public_id", "objective_groups", "choices"), "current position");
+        List<QuestV2Models.ObjectiveGroup> groups = new ArrayList<>();
+        for (JsonElement value : array(position, "objective_groups")) {
+            JsonObject group = value.getAsJsonObject();
+            boolean count = string(group, "composition").equals("count");
+            exact(group, count ? Set.of("public_id", "composition", "required_count", "objectives")
+                    : Set.of("public_id", "composition", "objectives"), "objective group");
+            groups.add(new QuestV2Models.ObjectiveGroup(uuid(group, "public_id"), string(group, "composition"),
+                    count ? integer(group, "required_count") : null, objectives(array(group, "objectives"))));
+        }
+        List<QuestV2Models.Choice> choices = new ArrayList<>();
+        for (JsonElement value : array(position, "choices")) {
+            JsonObject choice = value.getAsJsonObject();
+            exact(choice, Set.of("key", "locked"), "choice");
+            choices.add(new QuestV2Models.Choice(string(choice, "key"), bool(choice, "locked")));
+        }
+        QuestV2Models.CurrentPosition current = new QuestV2Models.CurrentPosition(uuid(position, "node_public_id"),
+                groups, choices);
+        return new QuestV2Models.Projection(uuid(run, "public_id"), longValue(run, "revision"),
+                string(run, "status"), nullableString(run, "outcome"), uuid(run, "quest_definition_public_id"),
+                uuid(run, "quest_version_public_id"), uuid(run, "quest_publication_public_id"), current);
+    }
+
+    private static List<QuestV2Models.Objective> objectives(JsonArray array) {
+        List<QuestV2Models.Objective> result = new ArrayList<>();
+        for (JsonElement value : array) {
+            JsonObject item = value.getAsJsonObject();
+            exact(item, Set.of("public_id", "progress", "target", "complete"), "objective");
+            result.add(new QuestV2Models.Objective(uuid(item, "public_id"), integer(item, "progress"),
+                    integer(item, "target"), bool(item, "complete")));
+        }
+        return result;
+    }
+
+    private static QuestV2Models.TerminalNotice parseTerminalNotice(JsonObject root) {
+        exact(root, Set.of("contract_version", "run"), "terminal notice");
+        version(root);
+        JsonObject run = root.getAsJsonObject("run");
+        exact(run, Set.of("public_id", "status", "revision", "outcome"), "terminal notice run");
+        if (!"terminal".equals(string(run, "status"))) throw new IllegalArgumentException("notice is not terminal");
+        return new QuestV2Models.TerminalNotice(CONTRACT_VERSION, uuid(run, "public_id"), "terminal",
+                longValue(run, "revision"), string(run, "outcome"),
+                root.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static JsonObject projectionJson(QuestV2Models.Projection projection) {
+        JsonObject root = new JsonObject();
+        JsonObject run = new JsonObject();
+        run.addProperty("public_id", projection.runPublicId().toString());
+        run.addProperty("revision", projection.revision());
+        run.addProperty("status", projection.status());
+        if (projection.outcome() == null) run.add("outcome", com.google.gson.JsonNull.INSTANCE); else run.addProperty("outcome", projection.outcome());
+        run.addProperty("quest_definition_public_id", projection.questDefinitionPublicId().toString());
+        run.addProperty("quest_version_public_id", projection.questVersionPublicId().toString());
+        run.addProperty("quest_publication_public_id", projection.questPublicationPublicId().toString());
+        root.add("run", run);
+        JsonObject position = new JsonObject();
+        position.addProperty("node_public_id", projection.currentPosition().nodePublicId().toString());
+        JsonArray groups = new JsonArray();
+        for (QuestV2Models.ObjectiveGroup group : projection.currentPosition().objectiveGroups()) {
+            JsonObject json = new JsonObject();
+            json.addProperty("public_id", group.publicId().toString());
+            json.addProperty("composition", group.composition());
+            if (group.requiredCount() != null) json.addProperty("required_count", group.requiredCount());
+            json.add("objectives", objectiveJson(group.objectives()));
+            groups.add(json);
+        }
+        position.add("objective_groups", groups);
+        JsonArray choices = new JsonArray();
+        for (QuestV2Models.Choice choice : projection.currentPosition().choices()) {
+            JsonObject json = new JsonObject(); json.addProperty("key", choice.key()); json.addProperty("locked", choice.locked()); choices.add(json);
+        }
+        position.add("choices", choices);
+        root.add("current_position", position);
+        return root;
+    }
+
+    private static JsonArray objectiveJson(List<QuestV2Models.Objective> objectives) {
+        JsonArray result = new JsonArray();
+        for (QuestV2Models.Objective objective : objectives) {
+            JsonObject json = new JsonObject();
+            json.addProperty("public_id", objective.publicId().toString()); json.addProperty("progress", objective.progress());
+            json.addProperty("target", objective.target()); json.addProperty("complete", objective.complete()); result.add(json);
+        }
+        return result;
+    }
+
+    private static JsonObject object(byte[] body, String name) {
+        if (body == null || body.length == 0 || body.length > MAX_BODY_BYTES) throw new IllegalArgumentException(name + " body size");
+        JsonElement value = JsonParser.parseString(new String(body, StandardCharsets.UTF_8));
+        if (!value.isJsonObject()) throw new IllegalArgumentException(name + " is not an object");
+        return value.getAsJsonObject();
+    }
+
+    private static void exact(JsonObject object, Set<String> expected, String name) {
+        if (!object.keySet().equals(expected)) throw new IllegalArgumentException(name + " field set " + object.keySet());
+    }
+    private static void version(JsonObject object) { if (integer(object, "contract_version") != CONTRACT_VERSION) throw new IllegalArgumentException("unsupported contract version"); }
+    private static JsonArray array(JsonObject o, String k) { if (!o.has(k) || !o.get(k).isJsonArray()) throw new IllegalArgumentException(k); return o.getAsJsonArray(k); }
+    private static String string(JsonObject o, String k) { if (!o.has(k) || !o.get(k).isJsonPrimitive() || !o.get(k).getAsJsonPrimitive().isString()) throw new IllegalArgumentException(k); return o.get(k).getAsString(); }
+    private static String nullableString(JsonObject o, String k) { return o.has(k) && !o.get(k).isJsonNull() ? string(o, k) : null; }
+    private static int integer(JsonObject o, String k) { JsonPrimitive p=primitive(o,k); if(!p.isNumber()) throw new IllegalArgumentException(k); return p.getAsInt(); }
+    private static long longValue(JsonObject o, String k) { JsonPrimitive p=primitive(o,k); if(!p.isNumber()) throw new IllegalArgumentException(k); return p.getAsLong(); }
+    private static boolean bool(JsonObject o, String k) { JsonPrimitive p=primitive(o,k); if(!p.isBoolean()) throw new IllegalArgumentException(k); return p.getAsBoolean(); }
+    private static JsonPrimitive primitive(JsonObject o,String k){if(!o.has(k)||!o.get(k).isJsonPrimitive())throw new IllegalArgumentException(k);return o.getAsJsonPrimitive(k);}
+    private static UUID uuid(JsonObject o,String k){return UUID.fromString(string(o,k));}
+    private static UUID nullableUuid(JsonObject o,String k){return o.get(k).isJsonNull()?null:uuid(o,k);}
+}

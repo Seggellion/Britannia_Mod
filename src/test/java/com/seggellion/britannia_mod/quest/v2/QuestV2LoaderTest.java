@@ -1,0 +1,270 @@
+package com.seggellion.britannia_mod.quest.v2;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import static org.junit.jupiter.api.Assertions.*;
+
+class QuestV2LoaderTest {
+    @TempDir Path temp;
+
+    @Test
+    void revokedCapabilityOfferIsNotExposedAndCannotBeAccepted() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 422,
+                QuestV2TestJson.refusal("unsupported_capability", 0));
+        QuestV2Loader loader = loader(http, sink);
+        assertTrue(loader.offers(null, player).join().isEmpty());
+        assertFalse(loader.accept(null, player, UUID.fromString("20000000-0000-4000-8000-000000000001")));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+    }
+
+    @Test
+    void offeredQuestAcceptanceIsPersistedBeforeSend() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        CompletableFuture<QuestV2Client.Response> held = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        QuestV2Loader loader = loader(http, sink); assertEquals(1, loader.offers(null, player).join().size());
+        assertTrue(loader.accept(null, player, definition));
+        assertEquals(1, loader.queue().all().size());
+        UUID durableIdentity = loader.queue().all().getFirst().replayIdentity();
+        JsonObject sent = JsonParser.parseString(new String(http.bodies.getLast(), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(durableIdentity.toString(), sent.get("acceptance_replay_identity").getAsString());
+        held.complete(new QuestV2Client.Response(503, new byte[0], null));
+    }
+
+    @Test
+    void completePagesReplaceJournalButPartialFailureLeavesPreviousSnapshot() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID();
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal(null, false));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
+        QuestV2Loader loader = loader(http, sink);
+        assertTrue(loader.refresh(null, player).join());
+        List<QuestV2Models.Projection> installed = loader.journal(player);
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal("page-2", false));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");
+        assertFalse(loader.refresh(null, player).join());
+        assertEquals(installed, loader.journal(player));
+        assertEquals(1, sink.journals.size(), "a partial page set must never be sent to the client");
+    }
+
+    @Test
+    void unknownJournalIdlesThenRefetchesAfterFailure() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        MutableClock clock = new MutableClock(1_000);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");
+        initial(http);
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, clock);
+        assertFalse(loader.refresh(null, player).join());
+        assertNull(loader.journal(player));
+        loader.maintain(null, player);
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+        clock.millis = 11_001;
+        loader.maintain(null, player);
+        assertNotNull(loader.journal(player));
+        assertEquals(2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+    }
+
+    @Test
+    void unlockedChoiceIsDurablyQueuedAndLockedChoiceIsNeverSent() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal(null, false));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
+        CompletableFuture<QuestV2Client.Response> held = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        QuestV2Loader loader = loader(http, sink); loader.refresh(null, player).join();
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertEquals(1, loader.queue().all().size(), "enqueue must complete before the HTTP answer exists");
+        JsonObject sent = JsonParser.parseString(new String(http.bodies.getLast(), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(4, sent.get("expected_revision").getAsInt());
+        assertEquals("choose", sent.getAsJsonObject("command").get("kind").getAsString());
+        assertEquals(QuestV2TestJson.CHOICE, sent.getAsJsonObject("command").get("choice_key").getAsString());
+        held.complete(new QuestV2Client.Response(503, new byte[0], null));
+
+        FakeExchange lockedHttp = new FakeExchange(); RecordingSink lockedSink = new RecordingSink();
+        lockedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal(null, true));
+        lockedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
+        QuestV2Loader locked = new QuestV2Loader(temp.resolve("locked"), new QuestV2Client(lockedHttp), lockedSink);
+        locked.refresh(null, player).join();
+        assertFalse(locked.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertEquals(0, lockedHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertTrue(locked.queue().all().isEmpty());
+    }
+
+    @Test
+    void restartResendsTheExactQueuedCommandAndReplayIdentity() throws Exception {
+        FakeExchange firstHttp = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        initial(firstHttp);
+        firstHttp.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        QuestV2Loader first = loader(firstHttp, sink); first.refresh(null, player).join();
+        assertTrue(first.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        QuestV2QueueStore.Pending durable = first.queue().all().getFirst();
+
+        FakeExchange restartedHttp = new FakeExchange();
+        restartedHttp.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        QuestV2Loader restarted = loader(restartedHttp, new RecordingSink());
+        restarted.retryDue(null, player);
+        assertEquals(1, restartedHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertArrayEquals(durable.body(), restartedHttp.bodies.getFirst());
+        JsonObject sent = JsonParser.parseString(new String(restartedHttp.bodies.getFirst(), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(durable.replayIdentity().toString(), sent.get("command_replay_identity").getAsString());
+    }
+
+    @Test
+    void sixtyFifthIntentIsRefusedVisiblyBeforeAcceptance() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        initial(http);
+        QuestV2Loader loader = loader(http, sink); loader.refresh(null, player).join();
+        for (int index = 0; index < QuestV2QueueStore.MAX_PENDING_PER_PLAYER; index++) {
+            UUID identity = UUID.randomUUID();
+            assertTrue(loader.queue().enqueue(new QuestV2QueueStore.Pending(UUID.randomUUID(), player,
+                    QuestV2QueueStore.Kind.COMMAND, identity, new byte[]{(byte) index}, 0, Long.MAX_VALUE)));
+        }
+        assertFalse(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertTrue(sink.messages.stream().anyMatch(value -> value.contains("queue is full")));
+    }
+
+    @Test
+    void choiceUnavailableIsTerminalRetiredTellsPlayerAndRefreshesWithoutChangingStateItself() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        initial(http);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422, QuestV2TestJson.refusal("choice_unavailable", 4));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");
+        QuestV2Loader loader = loader(http, sink); loader.refresh(null, player).join();
+        List<QuestV2Models.Projection> before = loader.journal(player);
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertTrue(loader.queue().all().isEmpty(), "semantic refusal retires the queued command");
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS), "no automatic resend under any identity");
+        assertEquals(2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL), "the refusal starts a journal refresh");
+        assertTrue(sink.messages.stream().anyMatch(value -> value.contains("no longer available")));
+        assertEquals(before, loader.journal(player), "the refusal itself must not mutate the local journal");
+    }
+
+    @Test
+    void another422IsNotHandledAsChoiceUnavailable() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        initial(http);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422, QuestV2TestJson.refusal("unsupported_capability", 4));
+        QuestV2Loader loader = loader(http, sink); loader.refresh(null, player).join();
+        loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
+        assertTrue(loader.queue().all().isEmpty());
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+        assertTrue(sink.messages.stream().noneMatch(value -> value.contains("no longer available")));
+    }
+
+    @Test
+    void staleRevisionRetiresOldIntentAndRereadsWhileReplay200RefreshesNormally() throws Exception {
+        FakeExchange staleHttp = new FakeExchange(); RecordingSink staleSink = new RecordingSink(); UUID player = UUID.randomUUID();
+        initial(staleHttp);
+        staleHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 409, QuestV2TestJson.refusal("stale_revision", 5));
+        initial(staleHttp);
+        QuestV2Loader stale = loader(staleHttp, staleSink); stale.refresh(null, player).join();
+        stale.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
+        assertTrue(stale.queue().all().isEmpty());
+        assertEquals(2, staleHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+        assertTrue(staleSink.messages.stream().anyMatch(value -> value.contains("refreshed")));
+
+        FakeExchange replayHttp = new FakeExchange(); RecordingSink replaySink = new RecordingSink();
+        initial(replayHttp);
+        replayHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson.replayed());
+        replayHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
+        initial(replayHttp);
+        QuestV2Loader replay = new QuestV2Loader(temp.resolve("replay"), new QuestV2Client(replayHttp), replaySink);
+        replay.refresh(null, player).join(); replay.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
+        assertTrue(replay.queue().all().isEmpty());
+        assertEquals(1, replayHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertEquals(2, replayHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+    }
+
+    @Test
+    void appliedAnswerReadsRequirementsThenJournalAndRelaysTerminalNoticeExactlyOnce() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        initial(http);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson.applied());
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(true));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.emptyJournal());
+        QuestV2Loader loader = loader(http, sink); loader.refresh(null, player).join();
+        loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
+        assertEquals(1, sink.notices.size());
+        assertTrue(loader.journal(player).isEmpty());
+        String notice = sink.notices.getFirst();
+        assertFalse(notice.contains("reference_key"));
+        assertEquals(2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS));
+    }
+
+    @Test
+    void twoPlayersKeepIndependentJournalsAndRequests() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        initial(http); initial(http);
+        QuestV2Loader loader = loader(http, sink);
+        assertTrue(loader.refresh(null, first).join()); assertTrue(loader.refresh(null, second).join());
+        assertNotSame(loader.journal(first), loader.journal(second));
+        assertEquals(List.of(first, second), sink.journalPlayers);
+    }
+
+    private QuestV2Loader loader(FakeExchange exchange, RecordingSink sink) throws Exception {
+        return new QuestV2Loader(temp, new QuestV2Client(exchange), sink);
+    }
+    private static void initial(FakeExchange http) {
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal(null, false));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
+    }
+
+    private static final class FakeExchange implements QuestV2Client.Exchange {
+        private final Map<RailsApiUrlResolver.Endpoint, ArrayDeque<CompletableFuture<QuestV2Client.Response>>> answers =
+                new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
+        private final Map<RailsApiUrlResolver.Endpoint, Integer> calls = new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
+        final List<byte[]> bodies = new ArrayList<>();
+        void answer(RailsApiUrlResolver.Endpoint endpoint, int status, String body) {
+            answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(CompletableFuture.completedFuture(
+                    new QuestV2Client.Response(status, body.getBytes(StandardCharsets.UTF_8), null)));
+        }
+        CompletableFuture<QuestV2Client.Response> hold(RailsApiUrlResolver.Endpoint endpoint) {
+            CompletableFuture<QuestV2Client.Response> held = new CompletableFuture<>();
+            answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(held); return held;
+        }
+        int calls(RailsApiUrlResolver.Endpoint endpoint) { return calls.getOrDefault(endpoint, 0); }
+        @Override public CompletableFuture<QuestV2Client.Response> exchange(net.minecraft.server.MinecraftServer server,
+                RailsApiUrlResolver.Endpoint endpoint, Map<String, String> query, byte[] body) {
+            calls.merge(endpoint, 1, Integer::sum); if (body != null) bodies.add(body.clone());
+            ArrayDeque<CompletableFuture<QuestV2Client.Response>> queue = answers.get(endpoint);
+            if (queue == null || queue.isEmpty()) fail("unexpected HTTP call " + endpoint);
+            return queue.removeFirst();
+        }
+    }
+
+    private static final class RecordingSink implements QuestV2Loader.ClientSink {
+        final List<String> journals = new ArrayList<>(), notices = new ArrayList<>(), messages = new ArrayList<>();
+        final List<UUID> journalPlayers = new ArrayList<>();
+        @Override public void journal(UUID playerUuid, byte[] projection) { journalPlayers.add(playerUuid); journals.add(new String(projection, StandardCharsets.UTF_8)); }
+        @Override public void terminalNotice(UUID playerUuid, byte[] notice) { notices.add(new String(notice, StandardCharsets.UTF_8)); }
+        @Override public void message(UUID playerUuid, String message) { messages.add(message); }
+    }
+
+    private static final class MutableClock extends Clock {
+        private long millis;
+        private MutableClock(long millis) { this.millis = millis; }
+        @Override public ZoneId getZone() { return ZoneId.of("UTC"); }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+        @Override public Instant instant() { return Instant.ofEpochMilli(millis); }
+        @Override public long millis() { return millis; }
+    }
+}

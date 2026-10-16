@@ -1,9 +1,11 @@
 package com.seggellion.britannia_mod.client.gui;
 
 import com.seggellion.britannia_mod.network.NetworkHandler;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2ChoosePayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuitQuestPayload;
 import com.seggellion.britannia_mod.quest.ClientQuestEntry;
 import com.seggellion.britannia_mod.quest.ClientQuestTable;
+import com.seggellion.britannia_mod.quest.v2.QuestV2ClientJournal;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -55,7 +57,7 @@ public class QuestJournalScreen extends Screen {
 
     @Override
     public void tick() {
-        String signature = signature(ClientQuestTable.snapshot());
+        String signature = currentSignature();
         if (!signature.equals(lastSignature)) {
             refreshWidgets();
         }
@@ -63,6 +65,10 @@ public class QuestJournalScreen extends Screen {
 
     private void refreshWidgets() {
         this.clearWidgets();
+        if (QuestV2ClientJournal.runs() != null) {
+            refreshV2Widgets();
+            return;
+        }
         this.quests = ClientQuestTable.snapshot();
         this.lastSignature = signature(this.quests);
         if (confirmingIndex >= this.quests.size()) {
@@ -107,6 +113,35 @@ public class QuestJournalScreen extends Screen {
         if (layout.rows().isEmpty()) {
             setInitialFocus(closeButton);
         }
+    }
+
+    private void refreshV2Widgets() {
+        this.layout = null;
+        this.quests = List.of();
+        this.lastSignature = currentSignature();
+        int y = 22;
+        boolean hasUnlockedChoice = false;
+        for (QuestV2JournalPresentation.Choice choice : QuestV2JournalPresentation.choices()) {
+            if (choice.locked()) continue;
+            hasUnlockedChoice = true;
+            addRenderableWidget(Button.builder(Component.literal("Choose " + choice.key()), button ->
+                            NetworkHandler.sendToServer(new ServerboundQuestV2ChoosePayload(
+                                    choice.runPublicId(), choice.key())))
+                    .bounds(Math.max(8, this.width - 158), y, 150, 20)
+                    .build());
+            y += 24;
+        }
+        Button close = Button.builder(QuestScreenDraw.text(QuestScreenText.JOURNAL_CLOSE), button -> onClose())
+                .bounds(Math.max(8, this.width - 88), Math.max(8, this.height - 28), 80, 20)
+                .build();
+        addRenderableWidget(close);
+        if (!hasUnlockedChoice) setInitialFocus(close);
+    }
+
+    private String currentSignature() {
+        List<com.google.gson.JsonObject> v2 = QuestV2ClientJournal.runs();
+        return v2 == null ? signature(ClientQuestTable.snapshot())
+                : "v2:" + v2 + ":" + QuestV2ClientJournal.lastOutcome();
     }
 
     private void addConfirmationWidgets() {
@@ -165,7 +200,10 @@ public class QuestJournalScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (layout == null) return;
+        if (layout == null) {
+            if (QuestV2ClientJournal.runs() != null) drawV2Journal(graphics);
+            return;
+        }
 
         ScreenRect panel = layout.panel();
         graphics.blit(TEXTURE, panel.x(), panel.y(), 0, 0, panel.width(), panel.height(),
@@ -174,6 +212,18 @@ public class QuestJournalScreen extends Screen {
         drawHeader(graphics);
         drawRows(graphics);
         drawConfirmationBackdrop(graphics);
+    }
+
+    private void drawV2Journal(GuiGraphics graphics) {
+        graphics.fill(4, 4, this.width - 4, this.height - 4, 0xE6E8DCC8);
+        int y = 10;
+        int maxWidth = Math.max(1, this.width - 180);
+        for (String line : QuestV2JournalPresentation.lines()) {
+            graphics.drawString(this.font, QuestScreenDraw.fit(this.font, Component.literal(line), maxWidth),
+                    10, y, QuestScreenDraw.TEXT_COLOR, false);
+            y += this.font.lineHeight + 2;
+            if (y >= this.height - 32) break;
+        }
     }
 
     private void drawHeader(GuiGraphics graphics) {

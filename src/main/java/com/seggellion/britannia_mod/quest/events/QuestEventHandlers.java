@@ -11,6 +11,7 @@ import com.seggellion.britannia_mod.quest.network.QuestModels;
 import com.seggellion.britannia_mod.quest.QuestItemMatcher;
 import com.seggellion.britannia_mod.quest.QuestObjectiveWatcher;
 import com.seggellion.britannia_mod.quest.QuestRewardService;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import com.seggellion.britannia_mod.quest.network.QuestServerAPI;
 import com.seggellion.britannia_mod.network.payload.QuestTriggerResultS2CPayload;
 import com.seggellion.britannia_mod.network.payload.ItemBurnedS2CPayload;
@@ -36,6 +37,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.item.ItemExpireEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.fml.loading.FMLLoader;
 
 import java.util.List;
@@ -60,6 +62,13 @@ public class QuestEventHandlers {
             long returnAtGameTime
     ) {}
 
+    @SubscribeEvent
+    public static void onQuestV2Login(PlayerEvent.PlayerLoggedInEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        var loader = QuestV2Runtime.get(player.getServer());
+        if (loader != null) loader.refresh(player.getServer(), player.getUUID());
+    }
+
     /**
      * Milestone 6: location objectives are detected on the SERVER, over the server's journal.
      *
@@ -75,6 +84,8 @@ public class QuestEventHandlers {
 
         if (serverPlayer.tickCount % 20 == 0) {
             processPendingQuestItemReturns(serverPlayer);
+            var loader = QuestV2Runtime.get(serverPlayer.getServer());
+            if (loader != null) loader.maintain(serverPlayer.getServer(), serverPlayer.getUUID());
         }
         QuestObjectiveWatcher.onPlayerTick(serverPlayer);
     }

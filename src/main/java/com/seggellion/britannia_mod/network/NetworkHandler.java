@@ -45,6 +45,9 @@ import com.seggellion.britannia_mod.network.payload.ItemBurnedS2CPayload;
 import com.seggellion.britannia_mod.network.payload.ClientboundSyncGrapeColorsPayload;
 import com.seggellion.britannia_mod.network.payload.ClientboundSyncQuestsPayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuitQuestPayload;
+import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2ChoosePayload;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import com.seggellion.britannia_mod.skill.crafting.CraftableDef;
 import com.seggellion.britannia_mod.skill.crafting.CraftableRegistry;
 import com.seggellion.britannia_mod.skill.BlacksmithCrafting;
@@ -557,6 +560,27 @@ registrar.playToClient(
         FMLLoader.getDist().isClient()
             ? (payload, ctx) -> ctx.enqueueWork(() -> ClientboundSyncQuestsPayload.handle(payload))
             : (p, c) -> {});
+
+    registrar.playToClient(
+        ClientboundQuestV2Payload.TYPE,
+        ClientboundQuestV2Payload.STREAM_CODEC,
+        FMLLoader.getDist().isClient()
+            ? (payload, ctx) -> ctx.enqueueWork(() -> ClientboundQuestV2Payload.handle(payload))
+            : (p, c) -> {});
+
+    registrar.playToServer(
+        ServerboundQuestV2ChoosePayload.TYPE,
+        ServerboundQuestV2ChoosePayload.STREAM_CODEC,
+        (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            var loader = QuestV2Runtime.get(player.getServer());
+            if (loader == null) return;
+            try {
+                loader.choose(player.getServer(), player.getUUID(), payload.runPublicId(), payload.choiceKey());
+            } catch (java.io.IOException failure) {
+                player.sendSystemMessage(net.minecraft.network.chat.Component.literal("The quest choice could not be saved."));
+            }
+        }));
 
     // The shard's grape id-to-colour table. Server-authoritative and clientbound only: the client
     // already receives the planted variety id, and this is the table it needs to colour it.
