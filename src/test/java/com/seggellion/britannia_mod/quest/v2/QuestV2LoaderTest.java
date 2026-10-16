@@ -27,11 +27,14 @@ class QuestV2LoaderTest {
     @Test
     void revokedCapabilityOfferIsNotExposedAndCannotBeAccepted() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 422,
                 QuestV2TestJson.refusal("unsupported_capability", 0));
         QuestV2Loader loader = loader(http, sink);
+        assertEquals(1, loader.offers(null, player).join().size());
         assertTrue(loader.offers(null, player).join().isEmpty());
-        assertFalse(loader.accept(null, player, UUID.fromString("20000000-0000-4000-8000-000000000001")));
+        assertFalse(loader.accept(null, player, definition));
         assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
     }
 
@@ -143,6 +146,27 @@ class QuestV2LoaderTest {
         assertArrayEquals(durable.body(), restartedHttp.bodies.getFirst());
         JsonObject sent = JsonParser.parseString(new String(restartedHttp.bodies.getFirst(), StandardCharsets.UTF_8)).getAsJsonObject();
         assertEquals(durable.replayIdentity().toString(), sent.get("command_replay_identity").getAsString());
+    }
+
+    @Test
+    void restartKeepsQueuedAcceptanceEligibleForLoginAndTickMaintenance() throws Exception {
+        FakeExchange firstHttp = new FakeExchange(); UUID player = UUID.randomUUID();
+        UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
+        firstHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        firstHttp.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        QuestV2Loader first = loader(firstHttp, new RecordingSink());
+        first.offers(null, player).join();
+        assertTrue(first.accept(null, player, definition));
+        QuestV2QueueStore.Pending durable = first.queue().all().getFirst();
+
+        FakeExchange restartedHttp = new FakeExchange();
+        restartedHttp.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        QuestV2Loader restarted = loader(restartedHttp, new RecordingSink());
+        assertFalse(restarted.isV2Player(player), "an unanswered acceptance must not negotiate v2 mode");
+        assertTrue(restarted.hasPendingRequests(player), "event maintenance must include the durable acceptance");
+        restarted.retryDue(null, player);
+        assertArrayEquals(durable.body(), restartedHttp.bodies.getFirst());
+        assertEquals(durable.replayIdentity(), restarted.queue().all().getFirst().replayIdentity());
     }
 
     @Test
@@ -263,6 +287,50 @@ class QuestV2LoaderTest {
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(true));
         assertTrue(loader.refresh(null, player).join());
         assertEquals(1, sink.notices.size(), "durable proof suppresses only a successfully delivered notice");
+        JsonObject corrected = JsonParser.parseString(sink.journals.getLast()).getAsJsonObject();
+        assertTrue(corrected.getAsJsonArray("runs").isEmpty(),
+                "a reconnect refresh must not restore a terminal run whose notice was already delivered");
+    }
+
+    @Test
+    void refreshRequestedWhileJournalReadIsInFlightRunsAfterTheActiveRead() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        CompletableFuture<QuestV2Client.Response> held = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL);
+        initial(http);
+        QuestV2Loader loader = loader(http, sink);
+
+        CompletableFuture<Boolean> first = loader.refresh(null, player);
+        assertFalse(loader.refresh(null, player).join(), "the overlapping caller is coalesced");
+        held.complete(new QuestV2Client.Response(503, new byte[0], null));
+
+        assertFalse(first.join());
+        assertEquals(2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+        assertNotNull(loader.journal(player), "the coalesced refresh intent must run after the failure");
+    }
+
+    @Test
+    void postAnswerRequirementsReadAndRefreshSurviveInFlightReads() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        initial(http);
+        QuestV2Loader loader = loader(http, sink);
+        assertTrue(loader.refresh(null, player).join());
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal(null, false));
+        CompletableFuture<QuestV2Client.Response> held = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS);
+        CompletableFuture<Boolean> activeRefresh = loader.refresh(null, player);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
+        initial(http);
+
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        held.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.requirements(false).getBytes(StandardCharsets.UTF_8), null));
+
+        assertTrue(activeRefresh.join());
+        assertEquals(4, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS),
+                "the post-answer read must run after the in-flight refresh read");
+        assertEquals(3, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL),
+                "the post-answer journal refresh must run after the in-flight refresh");
     }
 
     @Test

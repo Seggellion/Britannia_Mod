@@ -169,7 +169,7 @@ public final class QuestV2ConsumerGameTests {
         }
 
         private void replayAndTerminal() throws Exception {
-            check(sink.messages.stream().filter(value -> value.contains("no longer available")).count() == 1,
+            check(sink.messages.stream().filter("That choice is no longer available."::equals).count() == 1,
                     "unsupported_capability was handled as choice_unavailable");
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200,
                     request -> correlatedSuccess(commandReplay().getAsJsonObject("replay_response"), request));
@@ -187,6 +187,9 @@ public final class QuestV2ConsumerGameTests {
 
         private void finish() {
             check(loader.journal(first).isEmpty(), "terminal run remained in the client journal");
+            check(JsonParser.parseString(sink.journals.getLast()).getAsJsonObject()
+                            .getAsJsonArray("runs").isEmpty(),
+                    "terminal run remained in the journal sent to the client");
             check(sink.notices.size() == 1, "terminal notice was not relayed exactly once");
             check(sink.offThreadCalls == 0, "HTTP completion touched player/network state off the server thread");
             rails.close(); helper.succeed();
@@ -346,12 +349,15 @@ public final class QuestV2ConsumerGameTests {
 
     private static final class RecordingSink implements QuestV2Loader.ClientSink {
         private final MinecraftServer server;
-        final List<String> messages = new ArrayList<>(), notices = new ArrayList<>();
+        final List<String> messages = new ArrayList<>(), notices = new ArrayList<>(), journals = new ArrayList<>();
         final List<UUID> journalPlayers = new ArrayList<>();
         int offThreadCalls;
         RecordingSink(MinecraftServer server) { this.server = server; }
         private void threadCheck() { if (!server.isSameThread()) offThreadCalls++; }
-        @Override public void journal(UUID playerUuid, byte[] allowlistedProjection) { threadCheck(); journalPlayers.add(playerUuid); }
+        @Override public void journal(UUID playerUuid, byte[] allowlistedProjection) {
+            threadCheck(); journalPlayers.add(playerUuid);
+            journals.add(new String(allowlistedProjection, StandardCharsets.UTF_8));
+        }
         @Override public boolean terminalNotice(UUID playerUuid, byte[] fiveFieldNotice) {
             threadCheck(); notices.add(new String(fiveFieldNotice, StandardCharsets.UTF_8)); return true;
         }

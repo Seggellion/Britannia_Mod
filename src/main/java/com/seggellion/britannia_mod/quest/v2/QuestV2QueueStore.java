@@ -64,6 +64,10 @@ public final class QuestV2QueueStore {
 
     public synchronized List<Pending> all() { return List.copyOf(pending); }
 
+    public synchronized boolean hasPending(UUID player) {
+        return pending.stream().anyMatch(item -> item.playerUuid().equals(player));
+    }
+
     public synchronized void retryLater(UUID localId, long now) throws IOException {
         for (int i = 0; i < pending.size(); i++) if (pending.get(i).localId().equals(localId)) {
             pending.set(i, pending.get(i).afterFailure(now)); persist(); return;

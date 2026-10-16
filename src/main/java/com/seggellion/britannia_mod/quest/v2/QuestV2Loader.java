@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -52,9 +53,11 @@ public final class QuestV2Loader {
     private final Map<UUID, List<Offer>> offers = new HashMap<>();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
     private final Set<UUID> journalRefreshInFlight = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> journalRefreshRequested = new HashSet<>();
     private final Map<UUID, Long> journalRefreshDue = new HashMap<>();
     private final Map<UUID, Map<UUID, Long>> requirementRefreshDue = new HashMap<>();
     private final Set<RequirementKey> requirementReadsInFlight = ConcurrentHashMap.newKeySet();
+    private final Set<RequirementKey> requirementReadRequested = new HashSet<>();
 
     private record RequirementKey(UUID playerUuid, UUID runPublicId) {}
 
@@ -88,8 +91,11 @@ public final class QuestV2Loader {
 
     public boolean isV2Player(UUID playerUuid) { return modes.contains(playerUuid); }
 
+    public boolean hasPendingRequests(UUID playerUuid) { return queue.hasPending(playerUuid); }
+
     public CompletableFuture<List<Offer>> offers(MinecraftServer server, UUID playerUuid) {
         return client.offers(server, playerUuid).thenApplyAsync(response -> {
+            synchronized (this) { offers.remove(playerUuid); }
             if (response.status() != 200) return List.of();
             JsonObject root = QuestV2Protocol.parseEnvelope(response.body());
             JsonArray array = root.getAsJsonArray("offers");
@@ -166,7 +172,12 @@ public final class QuestV2Loader {
     }
 
     public CompletableFuture<Boolean> refresh(MinecraftServer server, UUID playerUuid) {
-        if (!journalRefreshInFlight.add(playerUuid)) return CompletableFuture.completedFuture(false);
+        synchronized (this) {
+            if (!journalRefreshInFlight.add(playerUuid)) {
+                journalRefreshRequested.add(playerUuid);
+                return CompletableFuture.completedFuture(false);
+            }
+        }
         List<QuestV2Models.Projection> assembled = new ArrayList<>();
         CompletableFuture<Boolean> attempt = readPage(server, playerUuid, null, assembled).thenComposeAsync(complete -> {
             if (!complete) return CompletableFuture.completedFuture(false);
@@ -175,19 +186,36 @@ public final class QuestV2Loader {
             } catch (IOException durableFailure) {
                 return CompletableFuture.failedFuture(durableFailure);
             }
-            if (modes.contains(playerUuid)) {
-                synchronized (this) { journals.put(playerUuid, List.copyOf(assembled)); }
-                sink.journal(playerUuid, QuestV2Protocol.clientJournal(assembled));
-            }
-            return readAllRequirements(server, playerUuid, assembled);
+            return readAllRequirements(server, playerUuid, assembled).thenApplyAsync(requirementsRead -> {
+                if (!requirementsRead) return false;
+                if (modes.contains(playerUuid)) {
+                    List<QuestV2Models.Projection> visible = withoutTerminalRuns(playerUuid, assembled);
+                    synchronized (this) { journals.put(playerUuid, visible); }
+                    sink.journal(playerUuid, QuestV2Protocol.clientJournal(visible));
+                }
+                return true;
+            }, completionExecutor(server));
         }, completionExecutor(server));
         return attempt.whenCompleteAsync((complete, failure) -> {
-            journalRefreshInFlight.remove(playerUuid);
+            boolean refreshAgain;
             synchronized (this) {
+                journalRefreshInFlight.remove(playerUuid);
+                refreshAgain = journalRefreshRequested.remove(playerUuid);
                 if (failure == null && Boolean.TRUE.equals(complete)) journalRefreshDue.remove(playerUuid);
                 else journalRefreshDue.put(playerUuid, clock.millis() + 10_000);
             }
+            if (refreshAgain) refresh(server, playerUuid);
         }, completionExecutor(server));
+    }
+
+    private synchronized List<QuestV2Models.Projection> withoutTerminalRuns(
+            UUID playerUuid, List<QuestV2Models.Projection> assembled) {
+        Map<UUID, QuestV2Models.Requirements> playerRequirements =
+                requirements.getOrDefault(playerUuid, Map.of());
+        return assembled.stream().filter(run -> {
+            QuestV2Models.Requirements known = playerRequirements.get(run.runPublicId());
+            return known == null || known.terminalNotice() == null;
+        }).toList();
     }
 
     private CompletableFuture<Boolean> readPage(MinecraftServer server, UUID playerUuid, String cursor,
@@ -222,7 +250,12 @@ public final class QuestV2Loader {
 
     private CompletableFuture<Boolean> readRequirements(MinecraftServer server, UUID playerUuid, UUID runPublicId) {
         RequirementKey key = new RequirementKey(playerUuid, runPublicId);
-        if (!requirementReadsInFlight.add(key)) return CompletableFuture.completedFuture(false);
+        synchronized (this) {
+            if (!requirementReadsInFlight.add(key)) {
+                requirementReadRequested.add(key);
+                return CompletableFuture.completedFuture(false);
+            }
+        }
         return client.requirements(server, playerUuid, runPublicId).thenApplyAsync(response -> {
             if (response.status() != 200) {
                 scheduleRequirementRetry(playerUuid, runPublicId);
@@ -257,8 +290,17 @@ public final class QuestV2Loader {
                 return false;
             }
         }, completionExecutor(server)).whenCompleteAsync((ignored, failure) -> {
-            requirementReadsInFlight.remove(key);
-            if (failure != null) scheduleRequirementRetry(playerUuid, runPublicId);
+            boolean readAgain;
+            synchronized (this) {
+                requirementReadsInFlight.remove(key);
+                readAgain = requirementReadRequested.remove(key);
+                if (failure != null) scheduleRequirementRetry(playerUuid, runPublicId);
+            }
+            if (readAgain) {
+                readRequirements(server, playerUuid, runPublicId).thenAcceptAsync(success -> {
+                    if (success) refresh(server, playerUuid);
+                }, completionExecutor(server));
+            }
         }, completionExecutor(server));
     }
 
