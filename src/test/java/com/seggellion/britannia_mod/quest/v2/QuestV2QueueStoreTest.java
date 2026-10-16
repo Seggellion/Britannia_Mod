@@ -40,6 +40,22 @@ class QuestV2QueueStoreTest {
         assertTrue(new QuestV2QueueStore(temp).all().isEmpty());
     }
 
+    @Test
+    void retryScheduleStartsImmediatelyThenBacksOffAndCapsAtFiveMinutes() throws Exception {
+        QuestV2QueueStore store = new QuestV2QueueStore(temp);
+        QuestV2QueueStore.Pending entry = entry(UUID.randomUUID(), UUID.randomUUID(), new byte[]{1}, 0);
+        assertTrue(store.enqueue(entry));
+        long now = 1_000_000;
+        long[] delays = {0, 10_000, 30_000, 60_000, 120_000, 300_000, 300_000};
+
+        for (int index = 0; index < delays.length; index++) {
+            store.retryLater(entry.localId(), now);
+            QuestV2QueueStore.Pending retried = store.all().getFirst();
+            assertEquals(index + 1, retried.attempts());
+            assertEquals(now + delays[index], retried.nextAttemptEpochMillis(), "retry " + (index + 1));
+        }
+    }
+
     private static QuestV2QueueStore.Pending entry(UUID player, UUID identity, byte[] body, long due) {
         return new QuestV2QueueStore.Pending(UUID.randomUUID(), player, QuestV2QueueStore.Kind.COMMAND,
                 identity, body, 0, due);

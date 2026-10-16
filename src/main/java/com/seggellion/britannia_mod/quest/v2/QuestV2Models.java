@@ -1,11 +1,17 @@
 package com.seggellion.britannia_mod.quest.v2;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 /** Immutable, client-safe forms of D-0088/D-0115's journal projection. */
 public final class QuestV2Models {
+    public static final int MAX_OBJECTIVE_GROUPS = 16;
+    public static final int MAX_OBJECTIVES_PER_GROUP = 32;
+    public static final int MAX_CHOICES = 16;
+    public static final int MAX_FREE_TEXT_BYTES = 256;
+
     private QuestV2Models() {}
 
     public record Objective(UUID publicId, int progress, int target, boolean complete) {
@@ -26,13 +32,22 @@ public final class QuestV2Models {
             if ((composition.equals("count")) != (requiredCount != null)) {
                 throw new IllegalArgumentException("required_count is present iff composition=count");
             }
+            if (requiredCount != null && requiredCount < 1) {
+                throw new IllegalArgumentException("required_count must be positive");
+            }
             objectives = List.copyOf(objectives);
+            if (objectives.size() > MAX_OBJECTIVES_PER_GROUP) {
+                throw new IllegalArgumentException("too many objectives in group");
+            }
         }
     }
 
     public record Choice(String key, boolean locked) {
         public Choice {
             if (key == null || key.isBlank()) throw new IllegalArgumentException("blank choice key");
+            if (key.getBytes(StandardCharsets.UTF_8).length > MAX_FREE_TEXT_BYTES) {
+                throw new IllegalArgumentException("choice key is too large");
+            }
         }
     }
 
@@ -42,6 +57,12 @@ public final class QuestV2Models {
             Objects.requireNonNull(nodePublicId, "nodePublicId");
             objectiveGroups = List.copyOf(objectiveGroups);
             choices = List.copyOf(choices);
+            if (objectiveGroups.size() > MAX_OBJECTIVE_GROUPS) {
+                throw new IllegalArgumentException("too many objective groups");
+            }
+            if (choices.size() > MAX_CHOICES) {
+                throw new IllegalArgumentException("too many choices");
+            }
         }
     }
 

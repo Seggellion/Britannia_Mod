@@ -36,7 +36,7 @@ public final class QuestV2QueueStore {
         Pending afterFailure(long now) {
             int next = attempts + 1;
             long[] delays = {0, 10_000, 30_000, 60_000, 120_000, 300_000};
-            long delay = delays[Math.min(next, delays.length - 1)];
+            long delay = delays[Math.min(attempts, delays.length - 1)];
             return new Pending(localId, playerUuid, kind, replayIdentity, body, next, now + delay);
         }
     }

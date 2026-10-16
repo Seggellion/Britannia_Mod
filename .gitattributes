@@ -58,6 +58,7 @@ src/main/resources/assets/britannia_mod/models/banner/small/star_standard/geomet
 # Client-branding corpus hashes are recorded over LF bytes.
 src/main/resources/assets/minecraft/texts/splashes.txt text eol=lf
 src/test/resources/client-branding-vanilla-splash-hashes.txt text eol=lf
+src/test/resources/quest_platform_contract/v2-r2/** text eol=lf
 
 # ClientBrandingBackgroundPolicyTest pins this file's SHA-256 to prove the branding mixin
 # has not been tampered with. A source file's bytes are otherwise platform-dependent, so the

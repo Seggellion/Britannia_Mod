@@ -38,6 +38,7 @@ import net.neoforged.neoforge.event.entity.item.ItemExpireEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.fml.loading.FMLLoader;
 
 import java.util.List;
@@ -69,6 +70,11 @@ public class QuestEventHandlers {
         if (loader != null) {
             loader.login(player.getServer(), player.getUUID());
         }
+    }
+
+    @SubscribeEvent
+    public static void onQuestV2ServerStopping(ServerStoppingEvent event) {
+        QuestV2Runtime.remove(event.getServer());
     }
 
     /**
