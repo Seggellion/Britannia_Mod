@@ -15,14 +15,14 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
-/** Per-server lifecycle holder; it is inert unless the explicit v2 feature flag is true. */
+/** Per-server lifecycle holder; it is inert unless canonical credentials contain the v2 server identity. */
 public final class QuestV2Runtime {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<MinecraftServer, QuestV2Loader> LOADERS = new WeakHashMap<>();
     private QuestV2Runtime() {}
 
     public static synchronized QuestV2Loader get(MinecraftServer server) {
-        if (!QuestV2Feature.enabled()) return null;
+        if (!QuestV2Feature.enabled(server)) return null;
         QuestV2Loader existing = LOADERS.get(server);
         if (existing != null) return existing;
         try {
@@ -41,17 +41,19 @@ public final class QuestV2Runtime {
         @Override public void journal(UUID playerUuid, byte[] json) {
             send(playerUuid, ClientboundQuestV2Payload.Kind.JOURNAL, json);
         }
-        @Override public void terminalNotice(UUID playerUuid, byte[] json) {
-            send(playerUuid, ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE, json);
+        @Override public boolean terminalNotice(UUID playerUuid, byte[] json) {
+            return send(playerUuid, ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE, json);
         }
         @Override public void message(UUID playerUuid, String message) {
             ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
             if (player != null) player.sendSystemMessage(Component.literal(message));
         }
-        private void send(UUID playerUuid, ClientboundQuestV2Payload.Kind kind, byte[] json) {
+        private boolean send(UUID playerUuid, ClientboundQuestV2Payload.Kind kind, byte[] json) {
             ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
-            if (player != null) PacketDistributor.sendToPlayer(player,
+            if (player == null || player.connection == null || player.hasDisconnected()) return false;
+            PacketDistributor.sendToPlayer(player,
                     new ClientboundQuestV2Payload(kind, new String(json, StandardCharsets.UTF_8)));
+            return true;
         }
     }
 }

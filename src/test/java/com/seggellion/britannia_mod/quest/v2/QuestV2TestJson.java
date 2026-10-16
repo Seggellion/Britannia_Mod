@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
@@ -69,6 +70,15 @@ final class QuestV2TestJson {
         root.addProperty("reason", reason); root.addProperty("run_revision", revision); return root.toString();
     }
 
+    static String refusal(String reason, int revision, byte[] requestBody) {
+        JsonObject request = request(requestBody);
+        JsonObject root = new JsonObject(); root.addProperty("contract_version", 2);
+        root.addProperty("run_public_id", request.get("run_public_id").getAsString());
+        root.addProperty("request_uuid", request.get("request_uuid").getAsString());
+        root.addProperty("result", "refused"); root.addProperty("reason", reason);
+        root.addProperty("run_revision", revision); return root.toString();
+    }
+
     static String offers() {
         JsonObject root = new JsonObject(); root.addProperty("contract_version", 2); JsonArray offers = new JsonArray();
         JsonObject offer = new JsonObject(); offer.addProperty("quest_definition_public_id", "20000000-0000-4000-8000-000000000001");
@@ -77,16 +87,37 @@ final class QuestV2TestJson {
         offers.add(offer); root.add("offers", offers); return root.toString();
     }
 
-    static String applied() {
-        JsonObject root = new JsonObject(); root.addProperty("contract_version", 2); root.addProperty("run_public_id", RUN.toString());
-        root.addProperty("command_replay_identity", UUID.randomUUID().toString()); root.addProperty("request_uuid", UUID.randomUUID().toString());
-        root.addProperty("result", "applied"); root.addProperty("run_revision", 5); root.addProperty("replayed", false); return root.toString();
+    static String applied(byte[] requestBody) {
+        JsonObject request = request(requestBody);
+        JsonObject root = new JsonObject(); root.addProperty("contract_version", 2);
+        root.addProperty("run_public_id", request.get("run_public_id").getAsString());
+        root.addProperty("command_replay_identity", request.get("command_replay_identity").getAsString());
+        root.addProperty("request_uuid", request.get("request_uuid").getAsString());
+        root.addProperty("result", "applied"); root.addProperty("run_revision", 5);
+        root.addProperty("replayed", false); return root.toString();
     }
 
-    static String replayed() {
-        JsonObject root = JsonParser.parseString(applied()).getAsJsonObject();
-        root.addProperty("replayed", true); root.addProperty("original_request_uuid", UUID.randomUUID().toString());
+    static String replayed(byte[] requestBody) {
+        JsonObject root = JsonParser.parseString(applied(requestBody)).getAsJsonObject();
+        root.addProperty("replayed", true);
+        root.addProperty("original_request_uuid", request(requestBody).get("request_uuid").getAsString());
         return root.toString();
+    }
+
+    static String accepted(byte[] requestBody) {
+        JsonObject request = request(requestBody);
+        JsonObject root = new JsonObject(); root.addProperty("contract_version", 2);
+        root.addProperty("result", "accepted"); root.addProperty("replayed", false);
+        root.addProperty("run_public_id", RUN.toString());
+        root.addProperty("quest_definition_public_id", request.get("quest_definition_public_id").getAsString());
+        root.addProperty("quest_version_public_id", "30000000-0000-4000-8000-000000000001");
+        root.addProperty("quest_publication_public_id", "50000000-0000-4000-8000-000000000001");
+        root.addProperty("acceptance_replay_identity", request.get("acceptance_replay_identity").getAsString());
+        return root.toString();
+    }
+
+    private static JsonObject request(byte[] body) {
+        return JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
     }
 
     private static final class JsonParserBridge {

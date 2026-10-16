@@ -21,13 +21,21 @@ final class QuestV2NoticeStore {
         if (Files.exists(file)) delivered.addAll(Files.readAllLines(file, StandardCharsets.UTF_8));
     }
 
-    synchronized boolean markIfNew(UUID player, UUID run) throws IOException {
-        String key = player + " " + run;
-        if (delivered.contains(key)) return false;
+    synchronized boolean delivered(UUID player, UUID run) {
+        return delivered.contains(key(player, run));
+    }
+
+    synchronized void markDelivered(UUID player, UUID run) throws IOException {
+        String key = key(player, run);
+        if (delivered.contains(key)) return;
         byte[] line = (key + "\n").getBytes(StandardCharsets.UTF_8);
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
             channel.write(ByteBuffer.wrap(line)); channel.force(true);
         }
-        delivered.add(key); return true;
+        delivered.add(key);
+    }
+
+    private static String key(UUID player, UUID run) {
+        return player + " " + run;
     }
 }

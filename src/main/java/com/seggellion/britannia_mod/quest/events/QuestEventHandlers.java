@@ -66,7 +66,9 @@ public class QuestEventHandlers {
     public static void onQuestV2Login(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         var loader = QuestV2Runtime.get(player.getServer());
-        if (loader != null) loader.refresh(player.getServer(), player.getUUID());
+        if (loader != null && loader.isV2Player(player.getUUID())) {
+            loader.refresh(player.getServer(), player.getUUID());
+        }
     }
 
     /**
@@ -85,7 +87,9 @@ public class QuestEventHandlers {
         if (serverPlayer.tickCount % 20 == 0) {
             processPendingQuestItemReturns(serverPlayer);
             var loader = QuestV2Runtime.get(serverPlayer.getServer());
-            if (loader != null) loader.maintain(serverPlayer.getServer(), serverPlayer.getUUID());
+            if (loader != null && loader.isV2Player(serverPlayer.getUUID())) {
+                loader.maintain(serverPlayer.getServer(), serverPlayer.getUUID());
+            }
         }
         QuestObjectiveWatcher.onPlayerTick(serverPlayer);
     }

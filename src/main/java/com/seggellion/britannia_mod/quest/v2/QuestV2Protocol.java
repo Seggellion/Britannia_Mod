@@ -18,6 +18,8 @@ public final class QuestV2Protocol {
 
     private QuestV2Protocol() {}
 
+    public record TerminalAnswer(boolean success, String reason, UUID runPublicId) {}
+
     public static QuestV2Models.JournalPage parseJournal(byte[] body) {
         JsonObject root = object(body, "journal");
         exact(root, Set.of("contract_version", "runs", "next_cursor"), "journal");
@@ -63,6 +65,16 @@ public final class QuestV2Protocol {
         return result;
     }
 
+    /** Validates a terminal write answer against the durable request before queue retirement. */
+    public static TerminalAnswer terminalAnswer(QuestV2QueueStore.Kind kind, byte[] requestBody,
+                                                int status, byte[] responseBody) {
+        JsonObject request = object(requestBody, "durable request");
+        JsonObject response = object(responseBody, "write response");
+        return kind == QuestV2QueueStore.Kind.ACCEPTANCE
+                ? acceptanceAnswer(request, status, response)
+                : commandAnswer(request, status, response);
+    }
+
     public static String refusalReason(byte[] body) {
         try {
             JsonObject object = parseEnvelope(body);
@@ -71,6 +83,110 @@ public final class QuestV2Protocol {
         } catch (RuntimeException malformed) {
             return "";
         }
+    }
+
+    private static TerminalAnswer acceptanceAnswer(JsonObject request, int status, JsonObject response) {
+        exact(request, Set.of("contract_version", "player_uuid", "quest_definition_public_id",
+                "acceptance_replay_identity"), "acceptance request");
+        version(request);
+        UUID definition = uuid(request, "quest_definition_public_id");
+        UUID replayIdentity = uuid(request, "acceptance_replay_identity");
+
+        if (status == 200) {
+            exact(response, Set.of("contract_version", "result", "replayed", "run_public_id",
+                    "quest_definition_public_id", "quest_version_public_id", "quest_publication_public_id",
+                    "acceptance_replay_identity"), "acceptance success");
+            version(response);
+            if (!"accepted".equals(string(response, "result"))
+                    || !definition.equals(uuid(response, "quest_definition_public_id"))
+                    || !replayIdentity.equals(uuid(response, "acceptance_replay_identity"))) {
+                throw new IllegalArgumentException("acceptance response correlation");
+            }
+            bool(response, "replayed");
+            uuid(response, "quest_version_public_id");
+            uuid(response, "quest_publication_public_id");
+            return new TerminalAnswer(true, "", uuid(response, "run_public_id"));
+        }
+
+        exact(response, Set.of("contract_version", "result", "reason"), "acceptance refusal");
+        version(response);
+        if (!"refused".equals(string(response, "result"))) {
+            throw new IllegalArgumentException("acceptance refusal result");
+        }
+        String reason = string(response, "reason");
+        if (!acceptanceRefusalMatches(status, reason)) {
+            throw new IllegalArgumentException("acceptance refusal status");
+        }
+        return new TerminalAnswer(false, reason, null);
+    }
+
+    private static TerminalAnswer commandAnswer(JsonObject request, int status, JsonObject response) {
+        exact(request, Set.of("contract_version", "run_public_id", "command_replay_identity",
+                "request_uuid", "expected_revision", "command"), "command request");
+        version(request);
+        UUID run = uuid(request, "run_public_id");
+        UUID replayIdentity = uuid(request, "command_replay_identity");
+        UUID requestUuid = uuid(request, "request_uuid");
+
+        if (status == 200) {
+            boolean replayed = response.has("replayed") && bool(response, "replayed");
+            exact(response, replayed
+                    ? Set.of("contract_version", "run_public_id", "command_replay_identity", "request_uuid",
+                            "original_request_uuid", "result", "run_revision", "replayed")
+                    : Set.of("contract_version", "run_public_id", "command_replay_identity", "request_uuid",
+                            "result", "run_revision", "replayed"), "command success");
+            version(response);
+            if (!"applied".equals(string(response, "result"))
+                    || !run.equals(uuid(response, "run_public_id"))
+                    || !replayIdentity.equals(uuid(response, "command_replay_identity"))
+                    || !requestUuid.equals(uuid(response, "request_uuid"))
+                    || longValue(response, "run_revision") < 0) {
+                throw new IllegalArgumentException("command response correlation");
+            }
+            if (replayed) uuid(response, "original_request_uuid");
+            return new TerminalAnswer(true, "", run);
+        }
+
+        Set<String> fields = response.keySet();
+        if (!fields.equals(Set.of("contract_version", "request_uuid", "result", "reason"))
+                && !fields.equals(Set.of("contract_version", "run_public_id", "request_uuid", "result",
+                        "reason", "run_revision"))) {
+            throw new IllegalArgumentException("command refusal field set " + fields);
+        }
+        version(response);
+        if (!"refused".equals(string(response, "result"))
+                || !requestUuid.equals(uuid(response, "request_uuid"))) {
+            throw new IllegalArgumentException("command refusal correlation");
+        }
+        if (response.has("run_public_id") && (!run.equals(uuid(response, "run_public_id"))
+                || longValue(response, "run_revision") < 0)) {
+            throw new IllegalArgumentException("command refusal run correlation");
+        }
+        String reason = string(response, "reason");
+        if (!commandRefusalMatches(status, reason)) {
+            throw new IllegalArgumentException("command refusal status");
+        }
+        return new TerminalAnswer(false, reason, response.has("run_public_id") ? run : null);
+    }
+
+    private static boolean acceptanceRefusalMatches(int status, String reason) {
+        return switch (status) {
+            case 400 -> Set.of("unsupported_version", "invalid_request", "invalid_identity").contains(reason);
+            case 404 -> reason.equals("not_found");
+            case 409 -> Set.of("conflict", "already_active", "already_completed").contains(reason);
+            case 422 -> reason.equals("unsupported_capability");
+            default -> false;
+        };
+    }
+
+    private static boolean commandRefusalMatches(int status, String reason) {
+        return switch (status) {
+            case 400 -> Set.of("invalid_request", "unsupported_version", "invalid_identity", "revision_ahead").contains(reason);
+            case 404 -> reason.equals("not_found");
+            case 409 -> Set.of("conflict", "stale_revision").contains(reason);
+            case 422 -> Set.of("choice_unavailable", "unsupported_capability").contains(reason);
+            default -> false;
+        };
     }
 
     /** Rebuilds, rather than filters, so a future Rails field cannot accidentally reach a client. */
@@ -88,7 +204,8 @@ public final class QuestV2Protocol {
     }
 
     private static QuestV2Models.Projection parseProjection(JsonObject object) {
-        exact(object, Set.of("run", "current_position"), "projection");
+        exact(object, Set.of("contract_version", "run", "current_position"), "projection");
+        version(object);
         JsonObject run = object.getAsJsonObject("run");
         exact(run, Set.of("public_id", "revision", "status", "outcome", "quest_definition_public_id",
                 "quest_version_public_id", "quest_publication_public_id"), "projection run");
@@ -140,6 +257,7 @@ public final class QuestV2Protocol {
 
     private static JsonObject projectionJson(QuestV2Models.Projection projection) {
         JsonObject root = new JsonObject();
+        root.addProperty("contract_version", CONTRACT_VERSION);
         JsonObject run = new JsonObject();
         run.addProperty("public_id", projection.runPublicId().toString());
         run.addProperty("revision", projection.revision());

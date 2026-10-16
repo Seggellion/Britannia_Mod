@@ -1,0 +1,38 @@
+{
+  "contract_version": 2,
+  "pages": [
+    {
+      "contract_version": 2,
+      "runs": [
+        {
+          "contract_version": 2,
+          "run": {
+            "public_id": "40000000-0000-4000-8000-000000000001",
+            "status": "active",
+            "outcome": null,
+            "revision": 3,
+            "quest_definition_public_id": "10000000-0000-4000-8000-000000000001",
+            "quest_version_public_id": "20000000-0000-4000-8000-000000000001",
+            "quest_publication_public_id": "30000000-0000-4000-8000-000000000001"
+          },
+          "current_position": {
+            "node_public_id": "50000000-0000-4000-8000-000000000001",
+            "objective_groups": [],
+            "choices": [
+              {
+                "key": "80000000-0000-4000-8000-000000000010",
+                "locked": false
+              }
+            ]
+          }
+        }
+      ],
+      "next_cursor": "opaque-page-2"
+    },
+    {
+      "contract_version": 2,
+      "runs": [],
+      "next_cursor": null
+    }
+  ]
+}

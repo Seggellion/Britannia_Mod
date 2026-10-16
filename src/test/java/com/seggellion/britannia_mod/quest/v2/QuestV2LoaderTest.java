@@ -6,6 +6,7 @@ import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import static org.junit.jupiter.api.Assertions.*;
 
 class QuestV2LoaderTest {
@@ -46,6 +48,23 @@ class QuestV2LoaderTest {
         JsonObject sent = JsonParser.parseString(new String(http.bodies.getLast(), StandardCharsets.UTF_8)).getAsJsonObject();
         assertEquals(durableIdentity.toString(), sent.get("acceptance_replay_identity").getAsString());
         held.complete(new QuestV2Client.Response(503, new byte[0], null));
+    }
+
+    @Test
+    void correlatedAcceptanceActivatesOnlyThatPlayerAndReadsRequirementsThenJournal() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 200, QuestV2TestJson::accepted);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
+        initial(http);
+        QuestV2Loader loader = loader(http, sink);
+        assertEquals(1, loader.offers(null, player).join().size());
+        assertTrue(loader.accept(null, player, definition));
+        assertTrue(loader.isV2Player(player));
+        assertTrue(loader.queue().all().isEmpty());
+        assertEquals(2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS));
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
     }
 
     @Test
@@ -145,9 +164,19 @@ class QuestV2LoaderTest {
     void choiceUnavailableIsTerminalRetiredTellsPlayerAndRefreshesWithoutChangingStateItself() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         initial(http);
-        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422, QuestV2TestJson.refusal("choice_unavailable", 4));
+        JsonObject fixture = fixture("command_refusals.json").getAsJsonArray("cases").get(0)
+                .getAsJsonObject().getAsJsonObject("response");
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422, body -> {
+            JsonObject request = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject response = fixture.deepCopy();
+            response.addProperty("request_uuid", request.get("request_uuid").getAsString());
+            return response.toString();
+        });
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");
-        QuestV2Loader loader = loader(http, sink); loader.refresh(null, player).join();
+        List<String> removals = new ArrayList<>();
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink,
+                (pending, status, reason) -> removals.add(status + ":" + reason));
+        loader.refresh(null, player).join();
         List<QuestV2Models.Projection> before = loader.journal(player);
         assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
         assertTrue(loader.queue().all().isEmpty(), "semantic refusal retires the queued command");
@@ -155,13 +184,104 @@ class QuestV2LoaderTest {
         assertEquals(2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL), "the refusal starts a journal refresh");
         assertTrue(sink.messages.stream().anyMatch(value -> value.contains("no longer available")));
         assertEquals(before, loader.journal(player), "the refusal itself must not mutate the local journal");
+        assertEquals(List.of("422:choice_unavailable"), removals, "the queue removal log hook must observe retirement");
+    }
+
+    @Test
+    void malformedEmptyAndUncorrelatedAnswersRemainQueued() throws Exception {
+        for (String answer : List.of("", "{}", "{\"error\":\"server_not_authorized\"}")) {
+            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+            initial(http);
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, answer.isEmpty() ? 200 : 422, answer);
+            QuestV2Loader loader = new QuestV2Loader(temp.resolve(UUID.randomUUID().toString()),
+                    new QuestV2Client(http), sink);
+            loader.refresh(null, player).join();
+            loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
+            assertEquals(1, loader.queue().all().size(), "non-contract answer must not retire " + answer);
+            assertEquals(1, loader.queue().all().getFirst().attempts());
+        }
+
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        initial(http);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, body -> {
+            JsonObject response = JsonParser.parseString(QuestV2TestJson.applied(body)).getAsJsonObject();
+            response.addProperty("request_uuid", UUID.randomUUID().toString());
+            return response.toString();
+        });
+        QuestV2Loader loader = new QuestV2Loader(temp.resolve("uncorrelated"), new QuestV2Client(http), sink);
+        loader.refresh(null, player).join();
+        loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
+        assertEquals(1, loader.queue().all().size(), "uncorrelated 200 must remain durable");
+    }
+
+    @Test
+    void requirementsFailureRetainsRunIdAndRetriesBeforeJournalCanDropTerminalRun() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        MutableClock clock = new MutableClock(1_000);
+        initial(http);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 503, "{}");
+        QuestV2Loader loader = new QuestV2Loader(temp.resolve("requirements-retry"),
+                new QuestV2Client(http), sink, clock);
+        loader.refresh(null, player).join();
+        loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL),
+                "a failed terminal check must not refresh away the run id");
+        assertEquals(1, loader.journal(player).size());
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(true));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.emptyJournal());
+        clock.millis = 11_001;
+        loader.maintain(null, player);
+        assertEquals(1, sink.notices.size());
+        assertTrue(loader.journal(player).isEmpty());
+        assertEquals(3, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS));
+    }
+
+    @Test
+    void failedNoticeDeliveryIsNotMarkedAndIsRetriedExactlyOnce() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        MutableClock clock = new MutableClock(1_000);
+        initial(http);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(true));
+        sink.deliverNotices = false;
+        QuestV2Loader loader = new QuestV2Loader(temp.resolve("notice-retry"), new QuestV2Client(http), sink, clock);
+        loader.refresh(null, player).join();
+        loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
+        assertTrue(sink.notices.isEmpty());
+        assertEquals(1, loader.journal(player).size());
+
+        sink.deliverNotices = true;
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(true));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.emptyJournal());
+        clock.millis = 11_001;
+        loader.maintain(null, player);
+        assertEquals(1, sink.notices.size());
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal(null, false));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(true));
+        assertTrue(loader.refresh(null, player).join());
+        assertEquals(1, sink.notices.size(), "durable proof suppresses only a successfully delivered notice");
+    }
+
+    @Test
+    void emptyJournalDoesNotNegotiateV2ModeForALegacyPlayer() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.emptyJournal());
+        QuestV2Loader loader = loader(http, sink);
+        assertTrue(loader.refresh(null, player).join());
+        assertFalse(loader.isV2Player(player));
+        assertNull(loader.journal(player));
+        assertTrue(sink.journals.isEmpty());
     }
 
     @Test
     void another422IsNotHandledAsChoiceUnavailable() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         initial(http);
-        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422, QuestV2TestJson.refusal("unsupported_capability", 4));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422,
+                body -> QuestV2TestJson.refusal("unsupported_capability", 4, body));
         QuestV2Loader loader = loader(http, sink); loader.refresh(null, player).join();
         loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
         assertTrue(loader.queue().all().isEmpty());
@@ -173,7 +293,8 @@ class QuestV2LoaderTest {
     void staleRevisionRetiresOldIntentAndRereadsWhileReplay200RefreshesNormally() throws Exception {
         FakeExchange staleHttp = new FakeExchange(); RecordingSink staleSink = new RecordingSink(); UUID player = UUID.randomUUID();
         initial(staleHttp);
-        staleHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 409, QuestV2TestJson.refusal("stale_revision", 5));
+        staleHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 409,
+                body -> QuestV2TestJson.refusal("stale_revision", 5, body));
         initial(staleHttp);
         QuestV2Loader stale = loader(staleHttp, staleSink); stale.refresh(null, player).join();
         stale.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
@@ -183,7 +304,7 @@ class QuestV2LoaderTest {
 
         FakeExchange replayHttp = new FakeExchange(); RecordingSink replaySink = new RecordingSink();
         initial(replayHttp);
-        replayHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson.replayed());
+        replayHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::replayed);
         replayHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
         initial(replayHttp);
         QuestV2Loader replay = new QuestV2Loader(temp.resolve("replay"), new QuestV2Client(replayHttp), replaySink);
@@ -197,7 +318,7 @@ class QuestV2LoaderTest {
     void appliedAnswerReadsRequirementsThenJournalAndRelaysTerminalNoticeExactlyOnce() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         initial(http);
-        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson.applied());
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(true));
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.emptyJournal());
         QuestV2Loader loader = loader(http, sink); loader.refresh(null, player).join();
@@ -228,34 +349,48 @@ class QuestV2LoaderTest {
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
     }
 
+    private static JsonObject fixture(String name) throws Exception {
+        var url = QuestV2LoaderTest.class.getClassLoader()
+                .getResource("quest_platform_contract/v2-r2/" + name);
+        assertNotNull(url);
+        return JsonParser.parseString(Files.readString(Path.of(url.toURI()), StandardCharsets.UTF_8)).getAsJsonObject();
+    }
+
     private static final class FakeExchange implements QuestV2Client.Exchange {
-        private final Map<RailsApiUrlResolver.Endpoint, ArrayDeque<CompletableFuture<QuestV2Client.Response>>> answers =
+        private final Map<RailsApiUrlResolver.Endpoint, ArrayDeque<Function<byte[], CompletableFuture<QuestV2Client.Response>>>> answers =
                 new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
         private final Map<RailsApiUrlResolver.Endpoint, Integer> calls = new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
         final List<byte[]> bodies = new ArrayList<>();
         void answer(RailsApiUrlResolver.Endpoint endpoint, int status, String body) {
-            answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(CompletableFuture.completedFuture(
-                    new QuestV2Client.Response(status, body.getBytes(StandardCharsets.UTF_8), null)));
+            answer(endpoint, status, ignored -> body);
+        }
+        void answer(RailsApiUrlResolver.Endpoint endpoint, int status, Function<byte[], String> body) {
+            answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(request -> CompletableFuture.completedFuture(
+                    new QuestV2Client.Response(status, body.apply(request).getBytes(StandardCharsets.UTF_8), null)));
         }
         CompletableFuture<QuestV2Client.Response> hold(RailsApiUrlResolver.Endpoint endpoint) {
             CompletableFuture<QuestV2Client.Response> held = new CompletableFuture<>();
-            answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(held); return held;
+            answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(request -> held); return held;
         }
         int calls(RailsApiUrlResolver.Endpoint endpoint) { return calls.getOrDefault(endpoint, 0); }
         @Override public CompletableFuture<QuestV2Client.Response> exchange(net.minecraft.server.MinecraftServer server,
                 RailsApiUrlResolver.Endpoint endpoint, Map<String, String> query, byte[] body) {
             calls.merge(endpoint, 1, Integer::sum); if (body != null) bodies.add(body.clone());
-            ArrayDeque<CompletableFuture<QuestV2Client.Response>> queue = answers.get(endpoint);
+            ArrayDeque<Function<byte[], CompletableFuture<QuestV2Client.Response>>> queue = answers.get(endpoint);
             if (queue == null || queue.isEmpty()) fail("unexpected HTTP call " + endpoint);
-            return queue.removeFirst();
+            return queue.removeFirst().apply(body);
         }
     }
 
     private static final class RecordingSink implements QuestV2Loader.ClientSink {
         final List<String> journals = new ArrayList<>(), notices = new ArrayList<>(), messages = new ArrayList<>();
         final List<UUID> journalPlayers = new ArrayList<>();
+        boolean deliverNotices = true;
         @Override public void journal(UUID playerUuid, byte[] projection) { journalPlayers.add(playerUuid); journals.add(new String(projection, StandardCharsets.UTF_8)); }
-        @Override public void terminalNotice(UUID playerUuid, byte[] notice) { notices.add(new String(notice, StandardCharsets.UTF_8)); }
+        @Override public boolean terminalNotice(UUID playerUuid, byte[] notice) {
+            if (!deliverNotices) return false;
+            notices.add(new String(notice, StandardCharsets.UTF_8)); return true;
+        }
         @Override public void message(UUID playerUuid, String message) { messages.add(message); }
     }
 

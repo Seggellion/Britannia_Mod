@@ -11,12 +11,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class QuestV2ProtocolTest {
     @Test
-    void projectionSerializerCarriesOnlyTheFifteenAllowlistedPaths() {
+    void projectionSerializerCarriesOnlyTheReleasedAllowlistedPaths() {
         QuestV2Models.Projection projection = QuestV2TestJson.projection(false);
         JsonObject root = JsonParser.parseString(text(QuestV2Protocol.clientJournal(List.of(projection)))).getAsJsonObject();
         assertEquals(Set.of("contract_version", "runs"), root.keySet());
         JsonObject value = root.getAsJsonArray("runs").get(0).getAsJsonObject();
-        assertEquals(Set.of("run", "current_position"), value.keySet());
+        assertEquals(Set.of("contract_version", "run", "current_position"), value.keySet());
         assertEquals(Set.of("public_id", "revision", "status", "outcome", "quest_definition_public_id",
                 "quest_version_public_id", "quest_publication_public_id"), value.getAsJsonObject("run").keySet());
         assertEquals(Set.of("node_public_id", "objective_groups", "choices"), value.getAsJsonObject("current_position").keySet());
