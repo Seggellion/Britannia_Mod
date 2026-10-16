@@ -48,6 +48,9 @@ import com.seggellion.britannia_mod.network.payload.ServerboundQuitQuestPayload;
 import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2ChoosePayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2NoticeAckPayload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2AcceptPayload;
+import com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload;
+import com.seggellion.britannia_mod.quest.v2.QuestV2ClientSession;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import com.seggellion.britannia_mod.skill.crafting.CraftableDef;
 import com.seggellion.britannia_mod.skill.crafting.CraftableRegistry;
@@ -101,6 +104,35 @@ import com.mojang.logging.LogUtils;
 public class NetworkHandler {
     private static final Logger LOGGER = LogUtils.getLogger();
 
+    public static void handleQuestV2Hello(ServerPlayer player, QuestV2HelloPayload payload) {
+        var loader = QuestV2Runtime.get(player.getServer());
+        if (loader != null) loader.confirmHello(player.getServer(), player.getUUID(), payload.protocol());
+    }
+
+    public static void handleQuestV2Accept(ServerPlayer player, ServerboundQuestV2AcceptPayload payload) {
+        var loader = QuestV2Runtime.get(player.getServer());
+        if (loader == null) return;
+        try { loader.accept(player.getServer(), player.getUUID(), payload.token(), payload.index()); }
+        catch (java.io.IOException failure) {
+            player.sendSystemMessage(Component.literal("The quest acceptance could not be saved."));
+        }
+    }
+
+    public static void handleQuestV2Choose(ServerPlayer player, ServerboundQuestV2ChoosePayload payload) {
+        var loader = QuestV2Runtime.get(player.getServer());
+        if (loader == null) return;
+        try { loader.choose(player.getServer(), player.getUUID(), payload.runPublicId(), payload.choiceKey()); }
+        catch (java.io.IOException failure) {
+            player.sendSystemMessage(Component.literal("The quest choice could not be saved."));
+        }
+    }
+
+    public static void handleQuestV2NoticeAck(ServerPlayer player, ServerboundQuestV2NoticeAckPayload payload) {
+        var loader = QuestV2Runtime.get(player.getServer());
+        if (loader != null) loader.acknowledgeTerminalNotice(player.getServer(), player.getUUID(),
+                payload.runPublicId(), payload.revision(), payload.outcome());
+    }
+
     /**
      * Server-side gate for {@link QuestGiverSpawnConfigC2SPayload} (Rowan farming questline M1,
      * discovery D3). The screen that sends this payload opens only for administrators, but a client
@@ -150,6 +182,7 @@ public static void register(final RegisterPayloadHandlersEvent event) {
     ClientModWhitelist.registerPayloads(event);
 
     final PayloadRegistrar registrar = event.registrar("1");
+    final PayloadRegistrar v2Registrar = event.registrar("2").optional();
 
     /* ---------- packets that exist on BOTH sides or are SERVER-bound ---------- */
 
@@ -562,37 +595,55 @@ registrar.playToClient(
             ? (payload, ctx) -> ctx.enqueueWork(() -> ClientboundSyncQuestsPayload.handle(payload))
             : (p, c) -> {});
 
-    registrar.playToClient(
+    v2Registrar.playToClient(
         ClientboundQuestV2Payload.TYPE,
         ClientboundQuestV2Payload.STREAM_CODEC,
         FMLLoader.getDist().isClient()
             ? (payload, ctx) -> ctx.enqueueWork(() -> {
+                if (!QuestV2ClientSession.compatible()) return;
                 ServerboundQuestV2NoticeAckPayload acknowledgement = ClientboundQuestV2Payload.handle(payload);
-                if (acknowledgement != null) sendToServer(acknowledgement);
+                if (acknowledgement != null) QuestV2ClientSession.acknowledge(acknowledgement);
+                if (payload.kind() == ClientboundQuestV2Payload.Kind.OFFERS
+                        && com.seggellion.britannia_mod.quest.v2.QuestV2ClientOffers.state() != null) {
+                    Minecraft.getInstance().setScreen(new com.seggellion.britannia_mod.client.gui.QuestV2OfferScreen());
+                }
             })
             : (p, c) -> {});
 
-    registrar.playToServer(
+    v2Registrar.playToServer(
         ServerboundQuestV2NoticeAckPayload.TYPE,
         ServerboundQuestV2NoticeAckPayload.STREAM_CODEC,
         (payload, ctx) -> ctx.enqueueWork(() -> {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
-            var loader = QuestV2Runtime.get(player.getServer());
-            if (loader != null) loader.acknowledgeTerminalNotice(player.getServer(), player.getUUID(),
-                    payload.runPublicId(), payload.revision(), payload.outcome());
+            handleQuestV2NoticeAck(player, payload);
         }));
 
-    registrar.playToServer(
+    v2Registrar.playToServer(
         ServerboundQuestV2ChoosePayload.TYPE,
         ServerboundQuestV2ChoosePayload.STREAM_CODEC,
         (payload, ctx) -> ctx.enqueueWork(() -> {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
-            var loader = QuestV2Runtime.get(player.getServer());
-            if (loader == null) return;
-            try {
-                loader.choose(player.getServer(), player.getUUID(), payload.runPublicId(), payload.choiceKey());
-            } catch (java.io.IOException failure) {
-                player.sendSystemMessage(net.minecraft.network.chat.Component.literal("The quest choice could not be saved."));
+            handleQuestV2Choose(player, payload);
+        }));
+
+    v2Registrar.playToServer(
+        ServerboundQuestV2AcceptPayload.TYPE,
+        ServerboundQuestV2AcceptPayload.STREAM_CODEC,
+        (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            handleQuestV2Accept(player, payload);
+        }));
+
+    v2Registrar.playBidirectional(
+        QuestV2HelloPayload.TYPE,
+        QuestV2HelloPayload.STREAM_CODEC,
+        (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (ctx.flow().isClientbound()) {
+                if (FMLLoader.getDist().isClient()) ctx.reply(QuestV2ClientSession.hello(payload.protocol()));
+                return;
+            }
+            if (ctx.player() instanceof ServerPlayer player) {
+                handleQuestV2Hello(player, payload);
             }
         }));
 

@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -101,6 +102,8 @@ class ServerCredentialSourceTest {
             api_base_url=http://127.0.0.1:3000/api/
             allow_integrated_server=true
             rails_update_listener_enabled=false
+            quest_v2_enabled=true
+            quest_v2_players=00000000-0000-0000-0000-000000000002
             """);
 
         ServerCredentials credentials = ServerCredentialSource.load(gameDirectory, new HashMap<>()).orElseThrow();
@@ -116,6 +119,9 @@ class ServerCredentialSourceTest {
             ).toString()
         );
         assertTrue(credentials.integratedServerAllowed());
+        assertTrue(credentials.questV2Enabled());
+        assertEquals(Set.of(UUID.fromString("00000000-0000-0000-0000-000000000002")),
+                credentials.questV2Players());
         assertFalse(credentials.railsUpdateListenerEnabled());
     }
 

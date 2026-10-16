@@ -23,12 +23,16 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
 
 /** Coordinates durable writes, atomic journal paging, requirements reads, and client redaction. */
 public final class QuestV2Loader {
     private static final Logger LOGGER = LogUtils.getLogger();
     public interface ClientSink {
         default void v2Mode(UUID playerUuid) {}
+        default void mode(UUID playerUuid, boolean suspended) { if (!suspended) v2Mode(playerUuid); }
+        default void hello(UUID playerUuid, int protocol) {}
+        default void offers(UUID playerUuid, UUID token, int count) {}
         void journal(UUID playerUuid, byte[] allowlistedProjection);
         /** Returns true only when the client has acknowledged applying this notice. */
         boolean terminalNotice(UUID playerUuid, byte[] fiveFieldNotice);
@@ -51,9 +55,18 @@ public final class QuestV2Loader {
     private final ClientSink sink;
     private final QueueRemovalLogger removalLogger;
     private final Clock clock;
+    private final boolean sessionBound;
+    private final Set<UUID> listedPlayers;
+    private final QuestV2Feature.ServerState serverState;
     private final Map<UUID, List<QuestV2Models.Projection>> journals = new HashMap<>();
     private final Map<UUID, Map<UUID, QuestV2Models.Requirements>> requirements = new HashMap<>();
     private final Map<UUID, List<Offer>> offers = new HashMap<>();
+    private final Map<UUID, Long> offerGenerations = new HashMap<>();
+    private final Map<UUID, Long> successfulOfferGenerations = new HashMap<>();
+    private final Map<UUID, LoginSession> loginSessions = new HashMap<>();
+    private final Map<UUID, OfferSession> offerSessions = new HashMap<>();
+    private final Map<UUID, UUID> pendingEpochs = new HashMap<>();
+    private final Map<NoticeKey, UUID> relayedNotices = new HashMap<>();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
     private final Set<UUID> journalRefreshInFlight = ConcurrentHashMap.newKeySet();
     private final Set<UUID> journalRefreshRequested = new HashSet<>();
@@ -63,6 +76,18 @@ public final class QuestV2Loader {
     private final Set<RequirementKey> requirementReadRequested = new HashSet<>();
 
     private record RequirementKey(UUID playerUuid, UUID runPublicId) {}
+    private record NoticeKey(UUID playerUuid, UUID runPublicId) {}
+    private enum Compatibility { WAITING, COMPATIBLE, INCOMPATIBLE }
+    private static final class LoginSession {
+        private final UUID epoch = UUID.randomUUID();
+        private Compatibility compatibility;
+        private final long helloDeadline;
+        private LoginSession(Compatibility compatibility, long helloDeadline) {
+            this.compatibility = compatibility; this.helloDeadline = helloDeadline;
+        }
+    }
+    private record OfferSession(UUID token, UUID giverUuid, BooleanSupplier giverValid, List<Offer> offers,
+                                UUID epoch, long generation, long expiresAt) {}
 
     public QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink) throws IOException {
         this(durableDirectory, client, sink, Clock.systemUTC(), QuestV2Loader::logRemoval);
@@ -73,18 +98,42 @@ public final class QuestV2Loader {
         this(durableDirectory, client, sink, Clock.systemUTC(), removalLogger);
     }
 
+    /** GameTest seam that retains the production cohort, state, epoch and compatibility gates. */
+    public static QuestV2Loader forGameTesting(Path durableDirectory, QuestV2Client client, ClientSink sink,
+                                               QueueRemovalLogger removalLogger, Set<UUID> listedPlayers,
+                                               QuestV2Feature.ServerState serverState) throws IOException {
+        return new QuestV2Loader(durableDirectory, client, sink, Clock.systemUTC(), removalLogger,
+                listedPlayers, serverState);
+    }
+
     QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock) throws IOException {
         this(durableDirectory, client, sink, clock, QuestV2Loader::logRemoval);
     }
 
     private QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
                           QueueRemovalLogger removalLogger) throws IOException {
+        this(durableDirectory, client, sink, clock, removalLogger, false, Set.of(),
+                QuestV2Feature.ServerState.ENABLED);
+    }
+
+    QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
+                  QueueRemovalLogger removalLogger, Set<UUID> listedPlayers,
+                  QuestV2Feature.ServerState serverState) throws IOException {
+        this(durableDirectory, client, sink, clock, removalLogger, true, listedPlayers, serverState);
+    }
+
+    private QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
+                          QueueRemovalLogger removalLogger, boolean sessionBound, Set<UUID> listedPlayers,
+                          QuestV2Feature.ServerState serverState) throws IOException {
         this.client = Objects.requireNonNull(client); this.sink = Objects.requireNonNull(sink);
         this.clock = Objects.requireNonNull(clock); this.removalLogger = Objects.requireNonNull(removalLogger);
-        this.queue = new QuestV2QueueStore(durableDirectory.resolve("queue"));
-        this.followups = new QuestV2FollowupStore(durableDirectory.resolve("followups"));
-        this.notices = new QuestV2NoticeStore(durableDirectory.resolve("notices"));
-        this.modes = new QuestV2ModeStore(durableDirectory.resolve("modes"));
+        this.sessionBound = sessionBound; this.listedPlayers = Set.copyOf(listedPlayers);
+        this.serverState = Objects.requireNonNull(serverState);
+        boolean writable = !sessionBound || serverState == QuestV2Feature.ServerState.ENABLED;
+        this.queue = new QuestV2QueueStore(durableDirectory.resolve("queue"), writable);
+        this.followups = new QuestV2FollowupStore(durableDirectory.resolve("followups"), writable);
+        this.notices = new QuestV2NoticeStore(durableDirectory.resolve("notices"), writable);
+        this.modes = new QuestV2ModeStore(durableDirectory.resolve("modes"), writable);
     }
 
     public synchronized List<QuestV2Models.Projection> journal(UUID playerUuid) {
@@ -95,12 +144,23 @@ public final class QuestV2Loader {
 
     public boolean isV2Player(UUID playerUuid) { return modes.contains(playerUuid); }
 
+    public QuestV2Feature.Cohort cohort(UUID playerUuid) {
+        if (listedPlayers.contains(playerUuid)) return QuestV2Feature.Cohort.LISTED;
+        return modes.contains(playerUuid) ? QuestV2Feature.Cohort.RETAINED : QuestV2Feature.Cohort.LEGACY;
+    }
+
+    public synchronized boolean hasLoginSession(UUID playerUuid) { return loginSessions.containsKey(playerUuid); }
+
     public boolean hasPendingRequests(UUID playerUuid) {
         return queue.hasPending(playerUuid) || followups.hasPending(playerUuid);
     }
 
     /** Announces the durable cohort before any fallible refresh, then resumes all durable work. */
     public void login(MinecraftServer server, UUID playerUuid) {
+        if (sessionBound) {
+            LOGGER.warn("Quest v2 legacy login entry rejected player={} reason=session_bound_runtime", playerUuid);
+            return;
+        }
         retryDue(server, playerUuid);
         if (!modes.contains(playerUuid)) return;
         sink.v2Mode(playerUuid);
@@ -108,28 +168,169 @@ public final class QuestV2Loader {
         refresh(server, playerUuid);
     }
 
+    /** Production login entry: a new epoch must complete the explicit v2 handshake. */
+    public void login(MinecraftServer server, UUID playerUuid, boolean hasAllChannels) {
+        if (!sessionBound || cohort(playerUuid) == QuestV2Feature.Cohort.LEGACY) return;
+        logout(playerUuid);
+        LoginSession session = new LoginSession(hasAllChannels ? Compatibility.WAITING : Compatibility.INCOMPATIBLE,
+                clock.millis() + 10_000L);
+        synchronized (this) { loginSessions.put(playerUuid, session); }
+        if (!hasAllChannels) {
+            sink.message(playerUuid, "Your client must be updated for quests.");
+            return;
+        }
+        sink.hello(playerUuid, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+    }
+
+    public void confirmHello(MinecraftServer server, UUID playerUuid, int protocol) {
+        LoginSession session;
+        synchronized (this) { session = loginSessions.get(playerUuid); }
+        if (session == null || session.compatibility != Compatibility.WAITING) return;
+        if (protocol != com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL
+                || clock.millis() > session.helloDeadline) {
+            incompatible(playerUuid, session);
+            return;
+        }
+        synchronized (this) {
+            if (loginSessions.get(playerUuid) != session) return;
+            session.compatibility = Compatibility.COMPATIBLE;
+        }
+        boolean suspended = serverState != QuestV2Feature.ServerState.ENABLED;
+        sink.mode(playerUuid, suspended);
+        if (suspended) {
+            sink.message(playerUuid, "V2 quests are suspended on this server.");
+            return;
+        }
+        retryDue(server, playerUuid);
+        retryRequirements(server, playerUuid);
+        refresh(server, playerUuid);
+    }
+
+    public void checkHelloTimeout(UUID playerUuid) {
+        LoginSession session;
+        synchronized (this) { session = loginSessions.get(playerUuid); }
+        if (session != null && session.compatibility == Compatibility.WAITING
+                && clock.millis() > session.helloDeadline) incompatible(playerUuid, session);
+    }
+
+    private void incompatible(UUID playerUuid, LoginSession expected) {
+        synchronized (this) {
+            if (loginSessions.get(playerUuid) != expected) return;
+            expected.compatibility = Compatibility.INCOMPATIBLE;
+            offerGenerations.merge(playerUuid, 1L, Long::sum);
+            offers.remove(playerUuid); offerSessions.remove(playerUuid);
+        }
+        sink.message(playerUuid, "Your client must be updated for quests.");
+    }
+
+    /** Production giver entry. Returns true whenever the player belongs to the v2 cohort. */
+    public boolean interact(MinecraftServer server, UUID playerUuid, UUID giverUuid, BooleanSupplier giverValid) {
+        QuestV2Feature.Cohort cohort = cohort(playerUuid);
+        if (cohort == QuestV2Feature.Cohort.LEGACY) return false;
+        if (cohort == QuestV2Feature.Cohort.RETAINED) {
+            sink.message(playerUuid, "No new quests are available here."); return true;
+        }
+        UUID epoch = compatibleEpoch(playerUuid);
+        if (serverState != QuestV2Feature.ServerState.ENABLED || epoch == null) {
+            sink.message(playerUuid, "Quests are unavailable right now."); return true;
+        }
+        final long generation;
+        synchronized (this) { generation = offerGenerations.getOrDefault(playerUuid, 0L) + 1L; }
+        offers(server, playerUuid).whenCompleteAsync((result, failure) -> {
+            if (failure != null) {
+                if (sessionApplies(playerUuid, epoch)) sink.message(playerUuid, "Quest offers are unavailable right now.");
+                return;
+            }
+            if (!sessionApplies(playerUuid, epoch)) return;
+            synchronized (this) {
+                if (offerGenerations.getOrDefault(playerUuid, 0L) != generation
+                        || successfulOfferGenerations.getOrDefault(playerUuid, 0L) != generation) return;
+                if (result == null) result = List.of();
+                UUID token = UUID.randomUUID();
+                offerSessions.put(playerUuid, new OfferSession(token, giverUuid, giverValid, List.copyOf(result),
+                        epoch, generation, clock.millis() + 300_000L));
+                sink.offers(playerUuid, token, result.size());
+            }
+        }, completionExecutor(server));
+        return true;
+    }
+
+    public boolean accept(MinecraftServer server, UUID playerUuid, UUID token, int index) throws IOException {
+        OfferSession session;
+        synchronized (this) {
+            session = offerSessions.get(playerUuid);
+            if (session == null || !session.token.equals(token) || index < 0 || index >= session.offers.size()
+                    || clock.millis() > session.expiresAt || !sessionApplies(playerUuid, session.epoch)
+                    || !session.giverValid.getAsBoolean()) {
+                sink.message(playerUuid, "That quest offer is no longer available."); return false;
+            }
+            offerSessions.remove(playerUuid);
+            offerGenerations.merge(playerUuid, 1L, Long::sum);
+            offers.remove(playerUuid);
+        }
+        return acceptOffered(server, playerUuid, session.offers.get(index).questDefinitionPublicId(), session.epoch);
+    }
+
     public CompletableFuture<List<Offer>> offers(MinecraftServer server, UUID playerUuid) {
+        final long generation;
+        synchronized (this) {
+            generation = offerGenerations.merge(playerUuid, 1L, Long::sum);
+            offers.remove(playerUuid);
+            offerSessions.remove(playerUuid);
+            successfulOfferGenerations.remove(playerUuid);
+        }
         return client.offers(server, playerUuid).thenApplyAsync(response -> {
-            synchronized (this) { offers.remove(playerUuid); }
-            if (response.status() != 200) return List.of();
-            JsonObject root = QuestV2Protocol.parseEnvelope(response.body());
-            JsonArray array = root.getAsJsonArray("offers");
+            synchronized (this) {
+                if (offerGenerations.getOrDefault(playerUuid, 0L) != generation) return List.of();
+            }
+            if (response.status() != 200) {
+                if (sessionBound) sink.message(playerUuid, "Quest offers are unavailable right now.");
+                return List.of();
+            }
             List<Offer> result = new ArrayList<>();
-            for (JsonElement value : array) {
-                JsonObject item = value.getAsJsonObject();
-                if (!item.keySet().equals(Set.of("quest_definition_public_id", "quest_version_public_id",
-                        "quest_publication_public_id"))) throw new IllegalArgumentException("offer field set");
-                result.add(new Offer(UUID.fromString(item.get("quest_definition_public_id").getAsString()),
-                        UUID.fromString(item.get("quest_version_public_id").getAsString()),
-                        UUID.fromString(item.get("quest_publication_public_id").getAsString())));
+            try {
+                JsonObject root = QuestV2Protocol.parseEnvelope(response.body());
+                JsonArray array = root.getAsJsonArray("offers");
+                if (array == null || array.size() > 25) throw new IllegalArgumentException("offer count");
+                for (JsonElement value : array) {
+                    JsonObject item = value.getAsJsonObject();
+                    if (!item.keySet().equals(Set.of("quest_definition_public_id", "quest_version_public_id",
+                            "quest_publication_public_id"))) throw new IllegalArgumentException("offer field set");
+                    result.add(new Offer(UUID.fromString(item.get("quest_definition_public_id").getAsString()),
+                            UUID.fromString(item.get("quest_version_public_id").getAsString()),
+                            UUID.fromString(item.get("quest_publication_public_id").getAsString())));
+                }
+            } catch (RuntimeException malformed) {
+                LOGGER.warn("Quest v2 offers rejected player={} reason=malformed_response", playerUuid);
+                if (sessionBound) sink.message(playerUuid, "Quest offers are unavailable right now.");
+                return List.of();
             }
             List<Offer> installed = List.copyOf(result);
-            synchronized (this) { offers.put(playerUuid, installed); }
+            synchronized (this) {
+                if (offerGenerations.getOrDefault(playerUuid, 0L) != generation) return List.of();
+                offers.put(playerUuid, installed);
+                successfulOfferGenerations.put(playerUuid, generation);
+            }
             return installed;
         }, completionExecutor(server));
     }
 
+    /** Invalidates every offer read and session belonging to the old connection. */
+    public synchronized void logout(UUID playerUuid) {
+        loginSessions.remove(playerUuid);
+        offerGenerations.merge(playerUuid, 1L, Long::sum);
+        offers.remove(playerUuid);
+        successfulOfferGenerations.remove(playerUuid);
+        offerSessions.remove(playerUuid);
+        relayedNotices.keySet().removeIf(key -> key.playerUuid.equals(playerUuid));
+    }
+
     public boolean accept(MinecraftServer server, UUID playerUuid, UUID questDefinitionPublicId) throws IOException {
+        if (sessionBound) {
+            LOGGER.warn("Quest v2 definition acceptance rejected player={} reason=session_bound_runtime", playerUuid);
+            sink.message(playerUuid, "That quest offer is no longer available.");
+            return false;
+        }
         synchronized (this) {
             if (offers.getOrDefault(playerUuid, List.of()).stream()
                     .noneMatch(offer -> offer.questDefinitionPublicId().equals(questDefinitionPublicId))) {
@@ -137,6 +338,11 @@ public final class QuestV2Loader {
                 return false;
             }
         }
+        return acceptOffered(server, playerUuid, questDefinitionPublicId, currentEpoch(playerUuid));
+    }
+
+    private boolean acceptOffered(MinecraftServer server, UUID playerUuid, UUID questDefinitionPublicId,
+                                  UUID epoch) throws IOException {
         UUID identity = UUID.randomUUID();
         JsonObject body = new JsonObject(); body.addProperty("contract_version", 2);
         body.addProperty("player_uuid", playerUuid.toString());
@@ -144,12 +350,18 @@ public final class QuestV2Loader {
         body.addProperty("acceptance_replay_identity", identity.toString());
         QuestV2QueueStore.Pending pending = pending(playerUuid, QuestV2QueueStore.Kind.ACCEPTANCE, identity, body);
         if (!queue.enqueue(pending)) { sink.message(playerUuid, "The quest request queue is full; try again later."); return false; }
+        if (epoch != null) synchronized (this) { pendingEpochs.put(pending.localId(), epoch); }
         send(server, pending);
         return true;
     }
 
     /** Returns false without enqueueing when the key is absent or locked in the installed journal. */
     public boolean choose(MinecraftServer server, UUID playerUuid, UUID runPublicId, String choiceKey) throws IOException {
+        if (sessionBound && (serverState != QuestV2Feature.ServerState.ENABLED
+                || compatibleEpoch(playerUuid) == null || cohort(playerUuid) == QuestV2Feature.Cohort.LEGACY)) {
+            sink.message(playerUuid, "Quest choices are unavailable right now.");
+            return false;
+        }
         QuestV2Models.Projection run;
         synchronized (this) {
             run = journals.getOrDefault(playerUuid, List.of()).stream()
@@ -169,17 +381,23 @@ public final class QuestV2Loader {
         body.add("command", command);
         QuestV2QueueStore.Pending pending = pending(playerUuid, QuestV2QueueStore.Kind.COMMAND, identity, body);
         if (!queue.enqueue(pending)) { sink.message(playerUuid, "The quest request queue is full; try again later."); return false; }
+        UUID epoch = currentEpoch(playerUuid);
+        if (epoch != null) synchronized (this) { pendingEpochs.put(pending.localId(), epoch); }
         send(server, pending);
         return true;
     }
 
     public void retryDue(MinecraftServer server, UUID playerUuid) {
+        if (sessionBound && serverState != QuestV2Feature.ServerState.ENABLED) return;
         for (QuestV2QueueStore.Pending pending : queue.due(playerUuid, clock.millis())) send(server, pending);
     }
 
     /** Runs from the server tick: durable writes and failed/UNKNOWN journal reads both make progress. */
     public void maintain(MinecraftServer server, UUID playerUuid) {
+        checkHelloTimeout(playerUuid);
+        if (sessionBound && serverState != QuestV2Feature.ServerState.ENABLED) return;
         retryDue(server, playerUuid);
+        if (sessionBound && compatibleEpoch(playerUuid) == null) return;
         retryRequirements(server, playerUuid);
         Long due;
         synchronized (this) { due = journalRefreshDue.get(playerUuid); }
@@ -187,6 +405,10 @@ public final class QuestV2Loader {
     }
 
     public CompletableFuture<Boolean> refresh(MinecraftServer server, UUID playerUuid) {
+        UUID epoch = compatibleEpoch(playerUuid);
+        if (sessionBound && (serverState != QuestV2Feature.ServerState.ENABLED || epoch == null)) {
+            return CompletableFuture.completedFuture(false);
+        }
         synchronized (this) {
             if (!journalRefreshInFlight.add(playerUuid)) {
                 journalRefreshRequested.add(playerUuid);
@@ -194,8 +416,8 @@ public final class QuestV2Loader {
             }
         }
         List<QuestV2Models.Projection> assembled = new ArrayList<>();
-        CompletableFuture<Boolean> attempt = readPage(server, playerUuid, null, assembled).thenComposeAsync(complete -> {
-            if (!complete) return CompletableFuture.completedFuture(false);
+        CompletableFuture<Boolean> attempt = readPage(server, playerUuid, null, assembled, epoch).thenComposeAsync(complete -> {
+            if (!complete || !sessionApplies(playerUuid, epoch)) return CompletableFuture.completedFuture(false);
             try {
                 if (!assembled.isEmpty()) {
                     modes.activate(playerUuid);
@@ -204,9 +426,9 @@ public final class QuestV2Loader {
             } catch (IOException durableFailure) {
                 return CompletableFuture.failedFuture(durableFailure);
             }
-            return readAllRequirements(server, playerUuid, assembled).thenApplyAsync(requirementsRead -> {
-                if (!requirementsRead) return false;
-                if (modes.contains(playerUuid)) {
+            return readAllRequirements(server, playerUuid, assembled, epoch).thenApplyAsync(requirementsRead -> {
+                if (!requirementsRead || !sessionApplies(playerUuid, epoch)) return false;
+                if (sessionBound || modes.contains(playerUuid)) {
                     List<QuestV2Models.Projection> visible = withoutTerminalRuns(playerUuid, assembled);
                     synchronized (this) { journals.put(playerUuid, visible); }
                     sink.journal(playerUuid, QuestV2Protocol.clientJournal(visible));
@@ -237,14 +459,15 @@ public final class QuestV2Loader {
     }
 
     private CompletableFuture<Boolean> readPage(MinecraftServer server, UUID playerUuid, String cursor,
-                                                List<QuestV2Models.Projection> assembled) {
+                                                List<QuestV2Models.Projection> assembled, UUID epoch) {
         return client.journal(server, playerUuid, cursor).thenComposeAsync(response -> {
+            if (!sessionApplies(playerUuid, epoch)) return CompletableFuture.completedFuture(false);
             if (response.status() != 200) return CompletableFuture.completedFuture(false);
             try {
                 QuestV2Models.JournalPage page = QuestV2Protocol.parseJournal(response.body());
                 assembled.addAll(page.runs());
                 return page.nextCursor() == null ? CompletableFuture.completedFuture(true)
-                        : readPage(server, playerUuid, page.nextCursor(), assembled);
+                        : readPage(server, playerUuid, page.nextCursor(), assembled, epoch);
             } catch (RuntimeException malformed) {
                 LOGGER.warn("Quest v2 journal page rejected player={} reason=malformed_response", playerUuid);
                 return CompletableFuture.completedFuture(false);
@@ -253,20 +476,30 @@ public final class QuestV2Loader {
     }
 
     private CompletableFuture<Boolean> readAllRequirements(MinecraftServer server, UUID playerUuid,
-                                                           List<QuestV2Models.Projection> runs) {
+                                                           List<QuestV2Models.Projection> runs, UUID epoch) {
         return readRequirementsForRuns(server, playerUuid,
-                runs.stream().map(QuestV2Models.Projection::runPublicId).toList());
+                runs.stream().map(QuestV2Models.Projection::runPublicId).toList(), epoch);
     }
 
     private CompletableFuture<Boolean> readRequirementsForRuns(MinecraftServer server, UUID playerUuid,
                                                                List<UUID> runPublicIds) {
+        return readRequirementsForRuns(server, playerUuid, runPublicIds, compatibleEpoch(playerUuid));
+    }
+
+    private CompletableFuture<Boolean> readRequirementsForRuns(MinecraftServer server, UUID playerUuid,
+                                                               List<UUID> runPublicIds, UUID epoch) {
         List<CompletableFuture<Boolean>> reads = new ArrayList<>();
-        for (UUID runPublicId : runPublicIds) reads.add(readRequirements(server, playerUuid, runPublicId));
+        for (UUID runPublicId : runPublicIds) reads.add(readRequirements(server, playerUuid, runPublicId, epoch));
         return CompletableFuture.allOf(reads.toArray(CompletableFuture[]::new))
                 .thenApplyAsync(ignored -> reads.stream().allMatch(CompletableFuture::join), completionExecutor(server));
     }
 
     private CompletableFuture<Boolean> readRequirements(MinecraftServer server, UUID playerUuid, UUID runPublicId) {
+        return readRequirements(server, playerUuid, runPublicId, compatibleEpoch(playerUuid));
+    }
+
+    private CompletableFuture<Boolean> readRequirements(MinecraftServer server, UUID playerUuid, UUID runPublicId,
+                                                        UUID epoch) {
         RequirementKey key = new RequirementKey(playerUuid, runPublicId);
         synchronized (this) {
             if (!requirementReadsInFlight.add(key)) {
@@ -275,6 +508,7 @@ public final class QuestV2Loader {
             }
         }
         return client.requirements(server, playerUuid, runPublicId).thenApplyAsync(response -> {
+            if (!sessionApplies(playerUuid, epoch)) return false;
             if (response.status() != 200) {
                 scheduleRequirementRetry(playerUuid, runPublicId);
                 return false;
@@ -284,6 +518,7 @@ public final class QuestV2Loader {
                 if (!parsed.runPublicId().equals(runPublicId)) throw new IllegalArgumentException("requirements run correlation");
                 synchronized (this) { requirements.computeIfAbsent(playerUuid, ignored -> new HashMap<>()).put(runPublicId, parsed); }
                 if (parsed.terminalNotice() != null && !notices.delivered(playerUuid, runPublicId)) {
+                    synchronized (this) { relayedNotices.put(new NoticeKey(playerUuid, runPublicId), epoch); }
                     if (!sink.terminalNotice(playerUuid, QuestV2Protocol.clientTerminalNotice(parsed.terminalNotice()))) {
                         scheduleRequirementRetry(playerUuid, runPublicId);
                         return false;
@@ -316,7 +551,7 @@ public final class QuestV2Loader {
                 if (failure != null) scheduleRequirementRetry(playerUuid, runPublicId);
             }
             if (readAgain) {
-                readRequirements(server, playerUuid, runPublicId).thenAcceptAsync(success -> {
+                readRequirements(server, playerUuid, runPublicId, compatibleEpoch(playerUuid)).thenAcceptAsync(success -> {
                     if (success) refresh(server, playerUuid);
                 }, completionExecutor(server));
             }
@@ -352,25 +587,37 @@ public final class QuestV2Loader {
                 return;
             }
             String reason = answer.reason();
+            UUID originEpoch;
+            synchronized (this) { originEpoch = pendingEpochs.get(pending.localId()); }
+            boolean applySession = sessionApplies(pending.playerUuid(), originEpoch);
             if (answer.success() && pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE) {
                 modes.activate(pending.playerUuid());
-                sink.v2Mode(pending.playerUuid());
+                if (applySession) sink.mode(pending.playerUuid(), false);
             }
             if (answer.success()) followups.add(pending.playerUuid(), answer.runPublicId());
             boolean removed = queue.retire(pending.localId());
+            synchronized (this) { pendingEpochs.remove(pending.localId()); }
             if (removed) removalLogger.removed(pending, response.status(), reason);
+            if (pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE && applySession) {
+                sink.message(pending.playerUuid(), answer.success()
+                        ? "Quest accepted." : "The quest could not be accepted (" + reason + ").");
+            }
             if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && "choice_unavailable".equals(reason)) {
-                sink.message(pending.playerUuid(), "That choice is no longer available.");
-                refresh(server, pending.playerUuid());
+                if (applySession) {
+                    sink.message(pending.playerUuid(), "That choice is no longer available.");
+                    refresh(server, pending.playerUuid());
+                }
                 return;
             }
             if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && "stale_revision".equals(reason)) {
-                sink.message(pending.playerUuid(), "The quest changed; its choices have been refreshed.");
-                refresh(server, pending.playerUuid());
+                if (applySession) {
+                    sink.message(pending.playerUuid(), "The quest changed; its choices have been refreshed.");
+                    refresh(server, pending.playerUuid());
+                }
                 return;
             }
-            if (answer.success()) {
-                readRequirementsForRuns(server, pending.playerUuid(), List.of(answer.runPublicId())).thenAcceptAsync(requirementsRead -> {
+            if (answer.success() && applySession) {
+                readRequirementsForRuns(server, pending.playerUuid(), List.of(answer.runPublicId()), originEpoch).thenAcceptAsync(requirementsRead -> {
                     if (requirementsRead) refresh(server, pending.playerUuid());
                 }, completionExecutor(server));
             }
@@ -397,6 +644,15 @@ public final class QuestV2Loader {
     /** Correlates a client receipt before making terminal delivery proof durable. */
     public void acknowledgeTerminalNotice(MinecraftServer server, UUID playerUuid, UUID runPublicId,
                                           long revision, String outcome) {
+        UUID epoch = compatibleEpoch(playerUuid);
+        synchronized (this) {
+            if (sessionBound && (epoch == null
+                    || !epoch.equals(relayedNotices.get(new NoticeKey(playerUuid, runPublicId))))) {
+                LOGGER.warn("Quest v2 terminal notice acknowledgement rejected player={} run={} reason=wrong_epoch",
+                        playerUuid, runPublicId);
+                return;
+            }
+        }
         QuestV2Models.Requirements known;
         synchronized (this) {
             known = requirements.getOrDefault(playerUuid, Map.of()).get(runPublicId);
@@ -409,6 +665,7 @@ public final class QuestV2Loader {
         }
         try {
             notices.markDelivered(playerUuid, runPublicId);
+            synchronized (this) { relayedNotices.remove(new NoticeKey(playerUuid, runPublicId)); }
             followups.complete(playerUuid, runPublicId);
             clearRequirementRetry(playerUuid, runPublicId);
             refresh(server, playerUuid);
@@ -431,6 +688,23 @@ public final class QuestV2Loader {
         if (playerRuns.isEmpty()) requirementRefreshDue.remove(playerUuid);
     }
 
+    private synchronized UUID currentEpoch(UUID playerUuid) {
+        LoginSession session = loginSessions.get(playerUuid);
+        return session == null ? null : session.epoch;
+    }
+
+    private synchronized UUID compatibleEpoch(UUID playerUuid) {
+        LoginSession session = loginSessions.get(playerUuid);
+        return session != null && session.compatibility == Compatibility.COMPATIBLE ? session.epoch : null;
+    }
+
+    private synchronized boolean sessionApplies(UUID playerUuid, UUID epoch) {
+        if (!sessionBound) return true;
+        LoginSession session = loginSessions.get(playerUuid);
+        return epoch != null && session != null && session.epoch.equals(epoch)
+                && session.compatibility == Compatibility.COMPATIBLE;
+    }
+
     private static Executor completionExecutor(MinecraftServer server) {
         return server == null ? Runnable::run : server::execute;
     }
@@ -438,5 +712,9 @@ public final class QuestV2Loader {
     private static void logRemoval(QuestV2QueueStore.Pending pending, int status, String reason) {
         LOGGER.info("Quest v2 retry queue removal player={} local_id={} kind={} status={} reason={}",
                 pending.playerUuid(), pending.localId(), pending.kind(), status, reason);
+    }
+
+    static void logRemovalForRuntime(QuestV2QueueStore.Pending pending, int status, String reason) {
+        logRemoval(pending, status, reason);
     }
 }

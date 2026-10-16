@@ -27,7 +27,11 @@ final class QuestV2FollowupStore {
     private final Set<Pending> pending = new HashSet<>();
 
     QuestV2FollowupStore(Path directory) throws IOException {
-        Files.createDirectories(directory);
+        this(directory, true);
+    }
+
+    QuestV2FollowupStore(Path directory, boolean createDirectories) throws IOException {
+        if (createDirectories) Files.createDirectories(directory);
         file = directory.resolve("pending.json");
         load();
     }

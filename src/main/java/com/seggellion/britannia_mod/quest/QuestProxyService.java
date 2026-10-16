@@ -73,6 +73,12 @@ public final class QuestProxyService {
             reject(player, request, QuestActionTelemetry.Stage.NPC_RESOLVE, "quest_giver_unresolved");
             return;
         }
+        if (request.action() == QuestActionC2SPayload.Action.INTERACT
+                && com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.routeInteract(
+                        player, request.questGiverUuid())) {
+            send(player, request.requestId(), 200, "{\"success\":false,\"routed_to_v2\":true}");
+            return;
+        }
         if (!authorizedForCurrentJournal(player, request)) {
             // A miss against a journal we never loaded is not evidence that the quest is not
             // the player's (finding Q-03): the login bootstrap is allowed to fail, and when it

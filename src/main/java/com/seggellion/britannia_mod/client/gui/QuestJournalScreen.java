@@ -1,11 +1,11 @@
 package com.seggellion.britannia_mod.client.gui;
 
 import com.seggellion.britannia_mod.network.NetworkHandler;
-import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2ChoosePayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuitQuestPayload;
 import com.seggellion.britannia_mod.quest.ClientQuestEntry;
 import com.seggellion.britannia_mod.quest.ClientQuestTable;
 import com.seggellion.britannia_mod.quest.v2.QuestV2ClientJournal;
+import com.seggellion.britannia_mod.quest.v2.QuestV2ClientSession;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -129,8 +129,7 @@ public class QuestJournalScreen extends Screen {
             if (choice != null && !choice.locked()) {
                 hasUnlockedChoice = true;
                 addRenderableWidget(Button.builder(Component.literal("Choose " + choice.key()), button ->
-                            NetworkHandler.sendToServer(new ServerboundQuestV2ChoosePayload(
-                                    choice.runPublicId(), choice.key())))
+                            QuestV2ClientSession.choose(choice.runPublicId(), choice.key()))
                     .bounds(Math.max(8, this.width - 158), y, 150, 20)
                     .build());
             }
@@ -149,6 +148,7 @@ public class QuestJournalScreen extends Screen {
             case LEGACY -> "legacy:" + signature(ClientQuestTable.snapshot());
             case UNKNOWN -> "unknown";
             case V2 -> "v2:" + v2 + ":" + QuestV2ClientJournal.lastOutcome();
+            case SUSPENDED -> "suspended";
         };
     }
 

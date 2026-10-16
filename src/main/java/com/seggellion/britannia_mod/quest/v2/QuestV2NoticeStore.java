@@ -17,7 +17,11 @@ final class QuestV2NoticeStore {
     private final Set<String> delivered = new HashSet<>();
 
     QuestV2NoticeStore(Path directory) throws IOException {
-        Files.createDirectories(directory); file = directory.resolve("delivered.log");
+        this(directory, true);
+    }
+
+    QuestV2NoticeStore(Path directory, boolean createDirectories) throws IOException {
+        if (createDirectories) Files.createDirectories(directory); file = directory.resolve("delivered.log");
         if (Files.exists(file)) delivered.addAll(Files.readAllLines(file, StandardCharsets.UTF_8));
     }
 

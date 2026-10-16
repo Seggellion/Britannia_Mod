@@ -10,7 +10,7 @@ import java.util.UUID;
 
 /** Client-side structural view. Cohort mode is independent of whether a complete projection exists. */
 public final class QuestV2ClientJournal {
-    public enum Mode { UNKNOWN, LEGACY, V2 }
+    public enum Mode { UNKNOWN, LEGACY, V2, SUSPENDED }
     public record TerminalReceipt(UUID runPublicId, long revision, String outcome) {}
 
     private static Mode mode = Mode.UNKNOWN;
@@ -41,6 +41,7 @@ public final class QuestV2ClientJournal {
 
     public static synchronized Mode mode() { return mode; }
     public static synchronized void v2Mode() { mode = Mode.V2; }
+    public static synchronized void suspended() { mode = Mode.SUSPENDED; runs = null; }
     public static synchronized void legacyMode() { if (mode == Mode.UNKNOWN) mode = Mode.LEGACY; }
     public static synchronized List<JsonObject> runs() { return runs == null ? null : runs.stream().map(JsonObject::deepCopy).toList(); }
     public static synchronized String lastOutcome() { return lastOutcome; }

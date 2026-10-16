@@ -40,7 +40,7 @@ public final class ServerCredentialSource {
     private static final long MAX_FILE_BYTES = 65_536L;
     private static final Set<String> ALLOWED_KEYS = Set.of(
         "shard_name", "shard_secret", "api_base_url", "minecraft_server_key",
-        "allow_integrated_server", "rails_update_listener_enabled"
+        "allow_integrated_server", "rails_update_listener_enabled", "quest_v2_enabled", "quest_v2_players"
     );
 
     private ServerCredentialSource() {}
@@ -71,7 +71,7 @@ public final class ServerCredentialSource {
                 validateName(environmentName), validateSecret(environmentSecret),
                 validateApiBaseUrl(environmentBaseUrl),
                 ServerCredentials.Source.ENVIRONMENT, false, false,
-                environment.get(MINECRAFT_SERVER_KEY_ENV)
+                environment.get(MINECRAFT_SERVER_KEY_ENV), false, Set.of()
             ));
         }
 
@@ -96,8 +96,27 @@ public final class ServerCredentialSource {
             validateApiBaseUrl(configuredBaseUrl),
             ServerCredentials.Source.SERVER_FILE,
             parseBoolean(values, "allow_integrated_server", false),
-            parseBoolean(values, "rails_update_listener_enabled", false), configuredServerKey
+            parseBoolean(values, "rails_update_listener_enabled", false), configuredServerKey,
+            parseBoolean(values, "quest_v2_enabled", false), parseUuidList(values, "quest_v2_players")
         ));
+    }
+
+    private static Set<java.util.UUID> parseUuidList(Map<String, String> values, String key)
+        throws CredentialConfigurationException {
+        String raw = values.get(key);
+        if (raw == null || raw.isBlank()) return Set.of();
+        Set<java.util.UUID> result = new HashSet<>();
+        for (String entry : raw.split(",", -1)) {
+            String value = entry.trim();
+            try {
+                java.util.UUID parsed = java.util.UUID.fromString(value);
+                if (!parsed.toString().equals(value)) throw new IllegalArgumentException("non-canonical");
+                result.add(parsed);
+            } catch (RuntimeException invalid) {
+                throw new CredentialConfigurationException("Invalid canonical UUID in server credential key: " + key);
+            }
+        }
+        return Set.copyOf(result);
     }
 
     private static Map<String, String> readProperties(Path file) throws CredentialConfigurationException {

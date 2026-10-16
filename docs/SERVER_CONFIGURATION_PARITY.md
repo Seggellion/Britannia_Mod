@@ -53,16 +53,20 @@ minecraft_server_key=<uuid from the Rails admin>
 api_base_url=https://<rails-origin>
 allow_integrated_server=false
 rails_update_listener_enabled=false
+quest_v2_enabled=false
+quest_v2_players=
 ```
 
-Exactly six keys are accepted. An unknown key, a duplicate key, a malformed line or a file over
+Exactly eight keys are accepted. An unknown key, a duplicate key, a malformed line or a file over
 64 KiB is a hard boot failure — silence would be worse, because a typo'd credential key would
 otherwise look like a working configuration. The loader warns if the file is group- or
 world-readable (POSIX), and warns that it cannot check on Windows.
 
 `allow_integrated_server` and `rails_update_listener_enabled` are **file-only on both mods** and
-default to `false`. An integrated server is refused a trusted session unless the flag is set *and*
-the origin is loopback.
+default to `false`. `quest_v2_enabled` and `quest_v2_players` are NeoForge-only, file-only, and
+default to `false` and empty. The comma-separated player list accepts only canonical UUIDs; it
+selects the v2 cohort but never grants Rails admission. An integrated server is refused a trusted
+session unless the flag is set *and* the origin is loopback.
 
 ---
 
@@ -185,4 +189,4 @@ readers of a compiled shard name in main source**.
 
 Take the same `ULTIMACRAFT_*` file to a Britannia NeoForge host or an Atrevion Fabric host and
 change only the shard values. Both read the same four variables, from the same sources, in the same
-order, with the same validation, falling back to the same file name with the same six keys.
+order, with the same validation. NeoForge additionally owns the two file-only v2 rollout keys.

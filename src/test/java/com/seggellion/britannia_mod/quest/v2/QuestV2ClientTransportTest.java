@@ -18,6 +18,8 @@ class QuestV2ClientTransportTest {
     @AfterEach
     void reset() {
         ClientboundQuestV2Payload.resetIncompleteTransfers();
+        QuestV2ClientOffers.clear();
+        QuestV2ClientSession.reset();
         QuestV2ClientJournal.unknown();
     }
 
@@ -25,24 +27,83 @@ class QuestV2ClientTransportTest {
     void multiPageSizedProjectionIsFramedAndInstalledOnlyWhenComplete() {
         List<QuestV2Models.Projection> source = new ArrayList<>();
         for (int index = 0; index < 120; index++) source.add(projection(index, 2, 2));
-        byte[] firstPage = journalPage(source.subList(0, 60), "second");
-        byte[] secondPage = journalPage(source.subList(60, 120), null);
+        byte[] firstPage = journalPage(source.subList(0, 50), "second");
+        byte[] secondPage = journalPage(source.subList(50, 100), "third");
+        byte[] thirdPage = journalPage(source.subList(100, 120), null);
+        assertEquals(50, QuestV2Protocol.parseJournal(firstPage).runs().size());
+        assertEquals(50, QuestV2Protocol.parseJournal(secondPage).runs().size());
+        assertEquals(20, QuestV2Protocol.parseJournal(thirdPage).runs().size());
         assertTrue(firstPage.length <= QuestV2Protocol.MAX_BODY_BYTES);
         assertTrue(secondPage.length <= QuestV2Protocol.MAX_BODY_BYTES);
+        assertTrue(thirdPage.length <= QuestV2Protocol.MAX_BODY_BYTES);
         List<QuestV2Models.Projection> assembled = new ArrayList<>();
         assembled.addAll(QuestV2Protocol.parseJournal(firstPage).runs());
         assembled.addAll(QuestV2Protocol.parseJournal(secondPage).runs());
+        assembled.addAll(QuestV2Protocol.parseJournal(thirdPage).runs());
         byte[] json = QuestV2Protocol.clientJournal(assembled);
-        assertTrue(json.length > 65_536, "test projection must exceed the former writeUtf limit");
+        assertEquals(123_411, json.length);
 
         List<ClientboundQuestV2Payload> frames = ClientboundQuestV2Payload.fragments(
                 ClientboundQuestV2Payload.Kind.JOURNAL, json);
         assertTrue(frames.size() > 1);
         assertTrue(frames.stream().allMatch(frame -> frame.data().length <= ClientboundQuestV2Payload.MAX_CHUNK_BYTES));
+        QuestV2ClientJournal.install(new String(QuestV2Protocol.clientJournal(List.of(source.getFirst())),
+                java.nio.charset.StandardCharsets.UTF_8));
+        List<com.google.gson.JsonObject> prior = QuestV2ClientJournal.runs();
         for (int index = 0; index < frames.size() - 1; index++) ClientboundQuestV2Payload.handle(frames.get(index));
-        assertNull(QuestV2ClientJournal.runs(), "partial transport must leave the prior projection untouched");
+        assertEquals(prior, QuestV2ClientJournal.runs(), "partial transport must leave the prior projection untouched");
         ClientboundQuestV2Payload.handle(frames.getLast());
         assertEquals(120, QuestV2ClientJournal.runs().size());
+    }
+
+    @Test
+    void modeAndOffersHaveExactWireShapesAndInvalidFramesChangeNothing() {
+        ClientboundQuestV2Payload mode = ClientboundQuestV2Payload.mode(ClientboundQuestV2Payload.ModeState.SUSPENDED);
+        assertEquals(1, mode.data().length);
+        ClientboundQuestV2Payload.handle(mode);
+        assertEquals(QuestV2ClientJournal.Mode.SUSPENDED, QuestV2ClientJournal.mode());
+
+        UUID token = UUID.randomUUID();
+        ClientboundQuestV2Payload offers = ClientboundQuestV2Payload.offers(token, 25);
+        assertEquals(17, offers.data().length);
+        ClientboundQuestV2Payload.handle(offers);
+        assertEquals(new QuestV2ClientOffers.State(token, 25), QuestV2ClientOffers.state());
+
+        ClientboundQuestV2Payload invalid = new ClientboundQuestV2Payload(
+                ClientboundQuestV2Payload.Kind.OFFERS, UUID.randomUUID(), 0, 65, new byte[17]);
+        ClientboundQuestV2Payload.handle(invalid);
+        assertEquals(new QuestV2ClientOffers.State(token, 25), QuestV2ClientOffers.state());
+
+        assertThrows(IllegalArgumentException.class, () -> ClientboundQuestV2Payload.offers(token, 26));
+        assertThrows(IllegalArgumentException.class, () -> ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.JOURNAL,
+                new byte[ClientboundQuestV2Payload.MAX_CHUNK_BYTES * ClientboundQuestV2Payload.MAX_CHUNKS + 1]));
+    }
+
+    @Test
+    void aNewTransferOfTheSameKindSupersedesTheIncompleteOne() {
+        List<ClientboundQuestV2Payload> oldFrames = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.JOURNAL,
+                QuestV2Protocol.clientJournal(java.util.Collections.nCopies(120, projection(7, 2, 2))));
+        List<ClientboundQuestV2Payload> newFrames = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.JOURNAL, QuestV2Protocol.clientJournal(List.of(projection(9, 1, 1))));
+        ClientboundQuestV2Payload.handle(oldFrames.getFirst());
+        newFrames.forEach(ClientboundQuestV2Payload::handle);
+        for (int index = 1; index < oldFrames.size(); index++) ClientboundQuestV2Payload.handle(oldFrames.get(index));
+        assertEquals(1, QuestV2ClientJournal.runs().size());
+        assertEquals(9, QuestV2ClientJournal.runs().getFirst().getAsJsonObject("run").get("revision").getAsInt());
+    }
+
+    @Test
+    void clientCompatibilityRequiresAMatchingServerHelloAndResetsOnDisconnect() {
+        assertFalse(QuestV2ClientSession.compatible());
+        assertEquals(com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL,
+                QuestV2ClientSession.hello(999).protocol());
+        assertFalse(QuestV2ClientSession.compatible());
+        QuestV2ClientSession.hello(com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        assertTrue(QuestV2ClientSession.compatible());
+        QuestV2ClientSession.reset();
+        assertFalse(QuestV2ClientSession.compatible());
     }
 
     @Test

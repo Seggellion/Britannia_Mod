@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
@@ -24,6 +25,198 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class QuestV2LoaderTest {
     @TempDir Path temp;
+
+    @Test
+    void productionEntryWaitsForHelloThenOpensAndConsumesAGiverBoundOfferSession() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        MutableClock clock = new MutableClock(1_000L);
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, clock,
+                (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+
+        loader.login(null, player, true);
+        assertEquals(List.of(player), sink.helloPlayers);
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS));
+
+        initial(http);
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        assertEquals(List.of(false), sink.suspendedModes);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        UUID giver = UUID.randomUUID();
+        assertTrue(loader.interact(null, player, giver, () -> true));
+        assertEquals(Map.of("contract_version", "2"), http.queries.getLast());
+        assertEquals(1, sink.offerCounts.getLast());
+
+        CompletableFuture<QuestV2Client.Response> accepted = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        assertTrue(loader.accept(null, player, sink.offerTokens.getLast(), 0));
+        assertFalse(loader.accept(null, player, sink.offerTokens.getLast(), 0), "the session is single use");
+        accepted.complete(new QuestV2Client.Response(503, new byte[0], null));
+    }
+
+    @Test
+    void listedProductionSessionInstallsACompleteEmptyJournalWithoutGrantingDurableMode() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, Clock.systemUTC(),
+                (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.emptyJournal());
+        loader.login(null, player, true);
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        assertEquals(List.of(), loader.journal(player));
+        assertEquals(1, sink.journals.size());
+        assertFalse(loader.isV2Player(player), "the file list selects but never grants durable admission");
+    }
+
+    @Test
+    void productionOfferSessionIsClearedBeforeAReadAndCannotBeRestoredByAnOlderResponse() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, Clock.systemUTC(),
+                (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        initial(http);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        UUID priorToken = sink.offerTokens.getLast();
+
+        CompletableFuture<QuestV2Client.Response> older = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 422,
+                QuestV2TestJson.refusal("unsupported_capability", 0));
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        assertFalse(loader.accept(null, player, priorToken, 0), "starting the read withdraws the prior session");
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        older.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.offers().getBytes(StandardCharsets.UTF_8), null));
+
+        assertEquals(1, sink.offerTokens.size(), "neither the revocation nor stale response installs a session");
+        assertFalse(loader.accept(null, player, priorToken, 0));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+    }
+
+    @Test
+    void suspendedProductionSessionSendsOnlyModeAndNeverTouchesRailsOrDisk() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        Path durable = temp.resolve("absent");
+        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink,
+                Clock.systemUTC(), (pending, status, reason) -> {}, Set.of(player),
+                QuestV2Feature.ServerState.SUSPENDED);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        assertEquals(List.of(true), sink.suspendedModes);
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        assertFalse(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertFalse(Files.exists(durable));
+        assertTrue(http.calls.isEmpty());
+    }
+
+    @Test
+    void incompatibleAndTimedOutEpochsFailSafe() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        MutableClock clock = new MutableClock(0L);
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, clock,
+                (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        loader.login(null, player, false);
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        assertTrue(http.calls.isEmpty());
+        loader.login(null, player, true);
+        clock.millis = 10_001L;
+        loader.checkHelloTimeout(player);
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        assertTrue(sink.suspendedModes.isEmpty());
+        assertTrue(http.calls.isEmpty());
+    }
+
+    @Test
+    void newerRevocationWinsWhenAnOlderOfferResponseArrivesLast() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
+        CompletableFuture<QuestV2Client.Response> older = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 422,
+                QuestV2TestJson.refusal("unsupported_capability", 0));
+        QuestV2Loader loader = loader(http, sink);
+        CompletableFuture<List<QuestV2Loader.Offer>> oldRead = loader.offers(null, player);
+        assertTrue(loader.offers(null, player).join().isEmpty());
+        older.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.offers().getBytes(StandardCharsets.UTF_8), null));
+        assertTrue(oldRead.join().isEmpty());
+        assertFalse(loader.accept(null, player, definition));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+    }
+
+    @Test
+    void onlyTheNewerOfTwoOverlappingSuccessfulOfferReadsInstalls() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        CompletableFuture<QuestV2Client.Response> older = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS);
+        String newerJson = QuestV2TestJson.offers().replace(
+                "20000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000099");
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, newerJson);
+        QuestV2Loader loader = loader(http, sink);
+        CompletableFuture<List<QuestV2Loader.Offer>> oldRead = loader.offers(null, player);
+        List<QuestV2Loader.Offer> newer = loader.offers(null, player).join();
+        older.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.offers().getBytes(StandardCharsets.UTF_8), null));
+        assertTrue(oldRead.join().isEmpty());
+        assertEquals(UUID.fromString("20000000-0000-4000-8000-000000000099"),
+                newer.getFirst().questDefinitionPublicId());
+        assertFalse(loader.accept(null, player,
+                UUID.fromString("20000000-0000-4000-8000-000000000001")));
+    }
+
+    @Test
+    void anOfferResponseAboveTheWireCountLimitInstallsNothing() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        JsonObject root = JsonParser.parseString(QuestV2TestJson.offers()).getAsJsonObject();
+        var offer = root.getAsJsonArray("offers").get(0).deepCopy();
+        JsonArray excessive = new JsonArray();
+        for (int index = 0; index < 26; index++) excessive.add(offer.deepCopy());
+        root.add("offers", excessive);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, root.toString());
+        QuestV2Loader loader = loader(http, sink);
+        assertTrue(loader.offers(null, player).join().isEmpty());
+        assertFalse(loader.accept(null, player,
+                UUID.fromString("20000000-0000-4000-8000-000000000001")));
+    }
+
+    @Test
+    void heldOfferResponseCannotCrossLogoutBoundary() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        CompletableFuture<QuestV2Client.Response> held = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS);
+        QuestV2Loader loader = loader(http, sink);
+        CompletableFuture<List<QuestV2Loader.Offer>> oldRead = loader.offers(null, player);
+        loader.logout(player);
+        held.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.offers().getBytes(StandardCharsets.UTF_8), null));
+        assertTrue(oldRead.join().isEmpty());
+        assertFalse(loader.accept(null, player,
+                UUID.fromString("20000000-0000-4000-8000-000000000001")));
+    }
+
+    @Test
+    void heldProductionOfferResponseCannotCrossDisconnectAndReconnect() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, Clock.systemUTC(),
+                (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        initial(http);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        CompletableFuture<QuestV2Client.Response> held = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS);
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+
+        loader.logout(player);
+        initial(http);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        UUID currentToken = sink.offerTokens.getLast();
+
+        held.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.offers().getBytes(StandardCharsets.UTF_8), null));
+        assertEquals(1, sink.offerTokens.size(), "the prior epoch cannot publish after reconnect");
+        CompletableFuture<QuestV2Client.Response> accepted = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        assertTrue(loader.accept(null, player, currentToken, 0));
+        accepted.complete(new QuestV2Client.Response(503, new byte[0], null));
+    }
 
     @Test
     void revokedCapabilityOfferIsNotExposedAndCannotBeAccepted() throws Exception {
@@ -541,6 +734,7 @@ class QuestV2LoaderTest {
                 new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
         private final Map<RailsApiUrlResolver.Endpoint, Integer> calls = new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
         final List<byte[]> bodies = new ArrayList<>();
+        final List<Map<String, String>> queries = new ArrayList<>();
         void answer(RailsApiUrlResolver.Endpoint endpoint, int status, String body) {
             answer(endpoint, status, ignored -> body);
         }
@@ -556,6 +750,7 @@ class QuestV2LoaderTest {
         @Override public CompletableFuture<QuestV2Client.Response> exchange(net.minecraft.server.MinecraftServer server,
                 RailsApiUrlResolver.Endpoint endpoint, Map<String, String> query, byte[] body) {
             calls.merge(endpoint, 1, Integer::sum); if (body != null) bodies.add(body.clone());
+            queries.add(Map.copyOf(query));
             ArrayDeque<Function<byte[], CompletableFuture<QuestV2Client.Response>>> queue = answers.get(endpoint);
             if (queue == null || queue.isEmpty()) fail("unexpected HTTP call " + endpoint);
             return queue.removeFirst().apply(body);
@@ -565,8 +760,14 @@ class QuestV2LoaderTest {
     private static final class RecordingSink implements QuestV2Loader.ClientSink {
         final List<String> journals = new ArrayList<>(), notices = new ArrayList<>(), messages = new ArrayList<>();
         final List<UUID> journalPlayers = new ArrayList<>(), modePlayers = new ArrayList<>();
+        final List<UUID> helloPlayers = new ArrayList<>(), offerTokens = new ArrayList<>();
+        final List<Integer> offerCounts = new ArrayList<>();
+        final List<Boolean> suspendedModes = new ArrayList<>();
         boolean deliverNotices = true;
         @Override public void v2Mode(UUID playerUuid) { modePlayers.add(playerUuid); }
+        @Override public void mode(UUID playerUuid, boolean suspended) { suspendedModes.add(suspended); if (!suspended) v2Mode(playerUuid); }
+        @Override public void hello(UUID playerUuid, int protocol) { helloPlayers.add(playerUuid); }
+        @Override public void offers(UUID playerUuid, UUID token, int count) { offerTokens.add(token); offerCounts.add(count); }
         @Override public void journal(UUID playerUuid, byte[] projection) { journalPlayers.add(playerUuid); journals.add(new String(projection, StandardCharsets.UTF_8)); }
         @Override public boolean terminalNotice(UUID playerUuid, byte[] notice) {
             if (!deliverNotices) return false;

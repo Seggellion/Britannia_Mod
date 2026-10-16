@@ -15,6 +15,8 @@ public final class QuestV2ClientConnectionEvents {
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientboundQuestV2Payload.resetIncompleteTransfers();
+        QuestV2ClientOffers.clear();
+        QuestV2ClientSession.reset();
         QuestV2ClientJournal.unknown();
     }
 }

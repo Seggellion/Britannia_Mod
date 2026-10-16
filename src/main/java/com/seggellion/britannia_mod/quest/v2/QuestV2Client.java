@@ -1,6 +1,5 @@
 package com.seggellion.britannia_mod.quest.v2;
 
-import com.google.gson.JsonObject;
 import com.seggellion.britannia_mod.server.auth.RailsRequestAuthenticator;
 import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.auth.ServerCredentials;
@@ -10,7 +9,6 @@ import com.seggellion.britannia_mod.server.http.ServerHttpExecutor;
 import net.minecraft.server.MinecraftServer;
 
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -44,17 +42,7 @@ public final class QuestV2Client {
 
     public CompletableFuture<Response> offers(MinecraftServer server, UUID playerUuid) {
         return exchange.exchange(server, RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS,
-                Map.of("contract_version", "2", "player_uuid", playerUuid.toString()), null);
-    }
-
-    public CompletableFuture<Response> accept(MinecraftServer server, UUID playerUuid,
-                                               UUID questDefinitionPublicId, UUID replayIdentity) {
-        JsonObject body = new JsonObject();
-        body.addProperty("contract_version", 2);
-        body.addProperty("player_uuid", playerUuid.toString());
-        body.addProperty("quest_definition_public_id", questDefinitionPublicId.toString());
-        body.addProperty("acceptance_replay_identity", replayIdentity.toString());
-        return post(server, RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, body);
+                Map.of("contract_version", "2"), null);
     }
 
     CompletableFuture<Response> accept(MinecraftServer server, byte[] durableBody) {
@@ -76,11 +64,6 @@ public final class QuestV2Client {
         return exchange.exchange(server, RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS,
                 Map.of("contract_version", "2", "player_uuid", playerUuid.toString(),
                         "run_public_id", runPublicId.toString()), null);
-    }
-
-    private CompletableFuture<Response> post(MinecraftServer server, RailsApiUrlResolver.Endpoint endpoint,
-                                              JsonObject object) {
-        return exchange.exchange(server, endpoint, Map.of(), object.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private static final class SignedExchange implements Exchange {

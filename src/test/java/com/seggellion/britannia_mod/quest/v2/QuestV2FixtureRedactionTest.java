@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
 import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
@@ -22,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -65,6 +68,34 @@ class QuestV2FixtureRedactionTest {
             collectItemAndHandinEvidence(testCase, evidence);
             assertSensitiveValuesAbsent(sink.packets(), evidence);
         }
+    }
+
+    @Test
+    void modeAndOffersFramesContainOnlyTheDecidedControlMetadata() throws Exception {
+        ClientboundQuestV2Payload mode = ClientboundQuestV2Payload.mode(
+                ClientboundQuestV2Payload.ModeState.SUSPENDED);
+        UUID token = UUID.fromString("ffffffff-ffff-4fff-8fff-ffffffffffff");
+        ClientboundQuestV2Payload offers = ClientboundQuestV2Payload.offers(token, 25);
+        assertEquals(1, mode.data().length);
+        assertEquals(17, offers.data().length);
+
+        String wire = metadata(mode) + "\n" + metadata(offers);
+        for (String key : CLIENT_KEYS) assertFalse(wire.contains(key), "control frame leaked Rails key " + key);
+        for (String key : FORBIDDEN_KEYS) assertFalse(wire.contains(key), "control frame leaked Rails key " + key);
+        Set<String> fixtureValues = new HashSet<>();
+        collectStrings(fixture("client_projection.json"), fixtureValues);
+        collectStrings(fixture("requirements.json"), fixtureValues);
+        collectStrings(fixture("handin_envelopes.json"), fixtureValues);
+        for (String value : fixtureValues) {
+            if (value.matches("[0-9a-f]{8}-[0-9a-f-]{27}")) {
+                assertFalse(wire.contains(value), "control frame leaked Rails identifier " + value);
+            }
+        }
+    }
+
+    private static String metadata(ClientboundQuestV2Payload payload) {
+        return payload.kind() + ":" + payload.transferId() + ":" + payload.chunkIndex() + ":"
+                + payload.chunkCount() + ":" + Base64.getEncoder().encodeToString(payload.data());
     }
 
     private RecordingSink drive(String name, int requirementsStatus, String requirementsBody) throws Exception {

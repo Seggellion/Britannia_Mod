@@ -24,6 +24,9 @@ public final class QuestV2JournalPresentation {
     }
 
     public static List<Line> entries() {
+        if (QuestV2ClientJournal.mode() == QuestV2ClientJournal.Mode.SUSPENDED) {
+            return List.of(new Line("V2 quests are suspended on this server.", null));
+        }
         List<JsonObject> runs = QuestV2ClientJournal.runs();
         if (runs == null) return List.of(new Line("Refreshing quests...", null));
         List<Line> lines = new ArrayList<>();

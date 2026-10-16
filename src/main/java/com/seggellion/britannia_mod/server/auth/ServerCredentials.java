@@ -8,6 +8,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public final class ServerCredentials {
@@ -24,10 +25,20 @@ public final class ServerCredentials {
     private final String fingerprint;
     private final UUID minecraftServerKey;
     private final MinecraftServerKeyStatus minecraftServerKeyStatus;
+    private final boolean questV2Enabled;
+    private final Set<UUID> questV2Players;
 
     ServerCredentials(String shardName, String shardSecret, URI serviceOrigin, Source source,
                       boolean integratedServerAllowed, boolean railsUpdateListenerEnabled,
                       String configuredMinecraftServerKey) {
+        this(shardName, shardSecret, serviceOrigin, source, integratedServerAllowed,
+                railsUpdateListenerEnabled, configuredMinecraftServerKey, false, Set.of());
+    }
+
+    ServerCredentials(String shardName, String shardSecret, URI serviceOrigin, Source source,
+                      boolean integratedServerAllowed, boolean railsUpdateListenerEnabled,
+                      String configuredMinecraftServerKey, boolean questV2Enabled,
+                      Set<UUID> questV2Players) {
         this.shardName = Objects.requireNonNull(shardName, "shardName");
         this.shardSecret = Objects.requireNonNull(shardSecret, "shardSecret");
         this.serviceOrigin = Objects.requireNonNull(serviceOrigin, "serviceOrigin");
@@ -48,6 +59,8 @@ public final class ServerCredentials {
         }
         this.minecraftServerKey = parsedKey;
         this.minecraftServerKeyStatus = parsedStatus;
+        this.questV2Enabled = questV2Enabled;
+        this.questV2Players = Set.copyOf(Objects.requireNonNull(questV2Players, "questV2Players"));
     }
 
     /**
@@ -73,9 +86,16 @@ public final class ServerCredentials {
     public static ServerCredentials forGameTesting(URI serviceOrigin,
                                                    @javax.annotation.Nullable UUID minecraftServerKey,
                                                    String shardName) {
+        return forGameTesting(serviceOrigin, minecraftServerKey, shardName, false, Set.of());
+    }
+
+    public static ServerCredentials forGameTesting(URI serviceOrigin,
+                                                   @javax.annotation.Nullable UUID minecraftServerKey,
+                                                   String shardName, boolean questV2Enabled,
+                                                   Set<UUID> questV2Players) {
         return new ServerCredentials(
                 shardName, "test-only-secret-sentinel", serviceOrigin, Source.SERVER_FILE, false, false,
-                minecraftServerKey == null ? null : minecraftServerKey.toString()
+                minecraftServerKey == null ? null : minecraftServerKey.toString(), questV2Enabled, questV2Players
         );
     }
 
@@ -89,6 +109,8 @@ public final class ServerCredentials {
     public String fingerprint() { return fingerprint; }
     public Optional<UUID> minecraftServerKey() { return Optional.ofNullable(minecraftServerKey); }
     public MinecraftServerKeyStatus minecraftServerKeyStatus() { return minecraftServerKeyStatus; }
+    public boolean questV2Enabled() { return questV2Enabled; }
+    public Set<UUID> questV2Players() { return questV2Players; }
     public String minecraftServerKeyUnavailableCode() {
         return minecraftServerKeyStatus == MinecraftServerKeyStatus.INVALID
             ? "minecraft_server_key_invalid" : "minecraft_server_key_missing";

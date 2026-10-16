@@ -66,10 +66,12 @@ public class QuestEventHandlers {
     @SubscribeEvent
     public static void onQuestV2Login(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        var loader = QuestV2Runtime.get(player.getServer());
-        if (loader != null) {
-            loader.login(player.getServer(), player.getUUID());
-        }
+        QuestV2Runtime.login(player);
+    }
+
+    @SubscribeEvent
+    public static void onQuestV2Logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) QuestV2Runtime.logout(player);
     }
 
     @SubscribeEvent
@@ -93,8 +95,8 @@ public class QuestEventHandlers {
         if (serverPlayer.tickCount % 20 == 0) {
             processPendingQuestItemReturns(serverPlayer);
             var loader = QuestV2Runtime.get(serverPlayer.getServer());
-            if (loader != null && (loader.isV2Player(serverPlayer.getUUID())
-                    || loader.hasPendingRequests(serverPlayer.getUUID()))) {
+            if (loader != null && (loader.hasLoginSession(serverPlayer.getUUID())
+                    || loader.isV2Player(serverPlayer.getUUID()) || loader.hasPendingRequests(serverPlayer.getUUID()))) {
                 loader.maintain(serverPlayer.getServer(), serverPlayer.getUUID());
             }
         }

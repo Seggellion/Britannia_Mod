@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -141,15 +142,20 @@ class CanonicalHostEnvironmentContractTest {
 
     /** Every key the file accepts, and proof nothing else is. */
     @Test
-    void theFileAcceptsExactlyTheSixDocumentedKeys() throws Exception {
+    void theFileAcceptsExactlyTheEightDocumentedKeys() throws Exception {
         writeServerFile("shard_name=Britannia\nshard_secret=test-secret\n"
                 + "api_base_url=http://127.0.0.1:3000\n"
                 + "minecraft_server_key=00000000-0000-0000-0000-000000000001\n"
-                + "allow_integrated_server=true\nrails_update_listener_enabled=true\n");
+                + "allow_integrated_server=true\nrails_update_listener_enabled=true\n"
+                + "quest_v2_enabled=true\n"
+                + "quest_v2_players=00000000-0000-0000-0000-000000000002\n");
         ServerCredentials credentials =
                 ServerCredentialSource.load(gameDirectory, Map.of()).orElseThrow();
         assertTrue(credentials.integratedServerAllowed());
         assertTrue(credentials.railsUpdateListenerEnabled());
+        assertTrue(credentials.questV2Enabled());
+        assertEquals(Set.of(UUID.fromString("00000000-0000-0000-0000-000000000002")),
+                credentials.questV2Players());
 
         writeServerFile("shard_name=Britannia\nshard_secret=test-secret\n"
                 + "api_base_url=http://127.0.0.1:3000\napi_token=not-a-real-key\n");
@@ -171,8 +177,18 @@ class CanonicalHostEnvironmentContractTest {
         assertFalse(credentials.integratedServerAllowed(),
                 "an integrated server must not be trusted unless the operator says so");
         assertFalse(credentials.railsUpdateListenerEnabled());
+        assertFalse(credentials.questV2Enabled());
+        assertTrue(credentials.questV2Players().isEmpty());
         assertTrue(credentials.minecraftServerKey().isEmpty(),
                 "an absent server key is absent, not a default");
+    }
+
+    @Test
+    void malformedQuestV2PlayerListFailsClosed() throws Exception {
+        writeServerFile("shard_name=Britannia\nshard_secret=test-secret\n"
+                + "api_base_url=http://127.0.0.1:3000\nquest_v2_players=not-a-uuid\n");
+        assertThrows(CredentialConfigurationException.class,
+                () -> ServerCredentialSource.load(gameDirectory, Map.of()));
     }
 
     /** Surrounding whitespace is operator noise, not part of any value. */

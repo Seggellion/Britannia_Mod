@@ -86,6 +86,7 @@ public final class QuestClient {
         JsonObject rawJson = null;
         try {
             rawJson = JsonParser.parseString(rawResponse).getAsJsonObject();
+            if (rawJson.has("routed_to_v2") && rawJson.get("routed_to_v2").getAsBoolean()) return;
             response = GSON.fromJson(rawJson, QuestModels.QuestResponse.class);
         } catch (RuntimeException invalid) {
             LOGGER.warn("event=quest_response_invalid_json request_uuid={} status={}",

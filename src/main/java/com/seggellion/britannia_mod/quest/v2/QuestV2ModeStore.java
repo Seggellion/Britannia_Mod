@@ -17,13 +17,23 @@ final class QuestV2ModeStore {
     private final Set<UUID> players = new HashSet<>();
 
     QuestV2ModeStore(Path directory) throws IOException {
-        Files.createDirectories(directory);
+        this(directory, true);
+    }
+
+    QuestV2ModeStore(Path directory, boolean createDirectories) throws IOException {
+        if (createDirectories) Files.createDirectories(directory);
         file = directory.resolve("players.log");
-        if (Files.exists(file)) {
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                if (!line.isBlank()) players.add(UUID.fromString(line));
-            }
+        players.addAll(readPlayers(directory));
+    }
+
+    static Set<UUID> readPlayers(Path directory) throws IOException {
+        Path source = directory.resolve("players.log");
+        if (!Files.exists(source)) return Set.of();
+        Set<UUID> result = new HashSet<>();
+        for (String line : Files.readAllLines(source, StandardCharsets.UTF_8)) {
+            if (!line.isBlank()) result.add(UUID.fromString(line));
         }
+        return Set.copyOf(result);
     }
 
     synchronized boolean contains(UUID player) {

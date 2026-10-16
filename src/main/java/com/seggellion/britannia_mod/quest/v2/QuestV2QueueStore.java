@@ -45,7 +45,11 @@ public final class QuestV2QueueStore {
     private final List<Pending> pending = new ArrayList<>();
 
     public QuestV2QueueStore(Path directory) throws IOException {
-        Files.createDirectories(directory);
+        this(directory, true);
+    }
+
+    QuestV2QueueStore(Path directory, boolean createDirectories) throws IOException {
+        if (createDirectories) Files.createDirectories(directory);
         this.file = directory.resolve("pending.json");
         load();
     }

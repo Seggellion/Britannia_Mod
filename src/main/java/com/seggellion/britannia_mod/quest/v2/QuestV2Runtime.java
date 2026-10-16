@@ -1,55 +1,159 @@
 package com.seggellion.britannia_mod.quest.v2;
 
 import com.mojang.logging.LogUtils;
+import com.seggellion.britannia_mod.entity.QuestGiverEntity;
 import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
+import com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2AcceptPayload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2ChoosePayload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2NoticeAckPayload;
+import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
+import com.seggellion.britannia_mod.server.auth.ServerCredentials;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Clock;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
-/** Per-server lifecycle holder; it is inert unless canonical credentials contain the v2 server identity. */
+/** Resolves the D-0119 state before creating files or routing a player to either quest version. */
 public final class QuestV2Runtime {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<MinecraftServer, QuestV2Loader> LOADERS = new WeakHashMap<>();
+    private static final Set<MinecraftServer> FAILED_CLOSED = java.util.Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Map<MinecraftServer, Map<UUID, Boolean>> TEST_CHANNELS = new WeakHashMap<>();
     private QuestV2Runtime() {}
 
     public static synchronized QuestV2Loader get(MinecraftServer server) {
-        if (!QuestV2Feature.enabled(server)) return null;
+        if (server == null) return null;
         QuestV2Loader existing = LOADERS.get(server);
         if (existing != null) return existing;
+        ServerCredentials credentials = ServerAuthRegistry.credentials(server).orElse(null);
+        Path durable = durableDirectory(server);
+        final Set<UUID> retained;
         try {
-            QuestV2Loader created = new QuestV2Loader(
-                    server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("britannia-quest-v2"),
-                    new QuestV2Client(), new PacketSink(server));
-            LOADERS.put(server, created); return created;
+            retained = QuestV2ModeStore.readPlayers(durable.resolve("modes"));
+        } catch (IOException | RuntimeException failure) {
+            FAILED_CLOSED.add(server);
+            LOGGER.error("Quest v2 durable mode store is unreadable; routing fails closed", failure);
+            return null;
+        }
+        // A missing/invalid current credential file cannot erase durable cohort membership.  Such
+        // players remain v2 and suspended until configuration is restored; they never fall into v1.
+        if (credentials == null && retained.isEmpty()) {
+            String unavailable = ServerAuthRegistry.unavailableReason(server);
+            if ("credentials_invalid".equals(unavailable) || "integrated_server_disabled".equals(unavailable)) {
+                FAILED_CLOSED.add(server);
+            }
+            return null;
+        }
+        QuestV2Feature.ServerState state = credentials == null
+                ? QuestV2Feature.ServerState.SUSPENDED : QuestV2Feature.state(credentials, retained);
+        if (state == QuestV2Feature.ServerState.NEVER_ENABLED) return null;
+        try {
+            QuestV2Loader created = new QuestV2Loader(durable, new QuestV2Client(), new PacketSink(server),
+                    Clock.systemUTC(), QuestV2Loader::logRemovalForRuntime,
+                    credentials == null ? Set.of() : credentials.questV2Players(), state);
+            LOADERS.put(server, created);
+            return created;
         } catch (IOException failure) {
-            LOGGER.error("Quest v2 disabled: durable store unavailable", failure); return null;
+            FAILED_CLOSED.add(server);
+            LOGGER.error("Quest v2 durable store unavailable; routing fails closed", failure);
+            return null;
         }
     }
 
-    public static synchronized void remove(MinecraftServer server) { LOADERS.remove(server); }
+    public static boolean routeInteract(ServerPlayer player, UUID giverUuid) {
+        MinecraftServer server = player.getServer();
+        QuestV2Loader loader = get(server);
+        if (loader == null) {
+            ServerCredentials credentials = ServerAuthRegistry.credentials(server).orElse(null);
+            if (FAILED_CLOSED.contains(server)
+                    || credentials != null && credentials.questV2Players().contains(player.getUUID())) {
+                player.sendSystemMessage(Component.literal("Quests are unavailable right now."));
+                return true;
+            }
+            return false;
+        }
+        return loader.interact(server, player.getUUID(), giverUuid, () -> validGiver(player, giverUuid));
+    }
+
+    private static boolean validGiver(ServerPlayer player, UUID giverUuid) {
+        Entity entity = player.serverLevel().getEntity(giverUuid);
+        return entity instanceof QuestGiverEntity && entity.isAlive()
+                && entity.getUUID().equals(giverUuid) && player.distanceToSqr(entity) <= 64.0D;
+    }
+
+    public static void login(ServerPlayer player) {
+        QuestV2Loader loader = get(player.getServer());
+        if (loader == null || loader.cohort(player.getUUID()) == QuestV2Feature.Cohort.LEGACY) return;
+        Boolean testChannels;
+        synchronized (QuestV2Runtime.class) {
+            testChannels = TEST_CHANNELS.getOrDefault(player.getServer(), Map.of()).get(player.getUUID());
+        }
+        boolean channels = testChannels != null ? testChannels : player.connection != null
+                && player.connection.hasChannel(ClientboundQuestV2Payload.TYPE)
+                && player.connection.hasChannel(ServerboundQuestV2ChoosePayload.TYPE)
+                && player.connection.hasChannel(ServerboundQuestV2NoticeAckPayload.TYPE)
+                && player.connection.hasChannel(ServerboundQuestV2AcceptPayload.TYPE)
+                && player.connection.hasChannel(QuestV2HelloPayload.TYPE);
+        loader.login(player.getServer(), player.getUUID(), channels);
+    }
+
+    public static void logout(ServerPlayer player) {
+        QuestV2Loader loader = get(player.getServer());
+        if (loader != null) loader.logout(player.getUUID());
+    }
+
+    public static synchronized void installForGameTesting(MinecraftServer server, QuestV2Loader loader) {
+        LOADERS.put(server, loader); FAILED_CLOSED.remove(server);
+    }
+
+    public static synchronized void setChannelSupportForGameTesting(MinecraftServer server, UUID player,
+                                                                    boolean supported) {
+        TEST_CHANNELS.computeIfAbsent(server, ignored -> new java.util.HashMap<>()).put(player, supported);
+    }
+
+    public static synchronized void remove(MinecraftServer server) {
+        LOADERS.remove(server); FAILED_CLOSED.remove(server); TEST_CHANNELS.remove(server);
+    }
+
+    private static Path durableDirectory(MinecraftServer server) {
+        return server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("britannia-quest-v2");
+    }
 
     private record PacketSink(MinecraftServer server) implements QuestV2Loader.ClientSink {
-        @Override public void v2Mode(UUID playerUuid) {
+        @Override public void hello(UUID playerUuid, int protocol) {
             ServerPlayer player = connected(playerUuid);
-            if (player != null) PacketDistributor.sendToPlayer(player, ClientboundQuestV2Payload.mode());
+            if (player != null) PacketDistributor.sendToPlayer(player, new QuestV2HelloPayload(protocol));
+        }
+        @Override public void mode(UUID playerUuid, boolean suspended) {
+            ServerPlayer player = connected(playerUuid);
+            if (player != null) PacketDistributor.sendToPlayer(player, ClientboundQuestV2Payload.mode(suspended
+                    ? ClientboundQuestV2Payload.ModeState.SUSPENDED : ClientboundQuestV2Payload.ModeState.V2));
+        }
+        @Override public void v2Mode(UUID playerUuid) { mode(playerUuid, false); }
+        @Override public void offers(UUID playerUuid, UUID token, int count) {
+            ServerPlayer player = connected(playerUuid);
+            if (player != null) PacketDistributor.sendToPlayer(player, ClientboundQuestV2Payload.offers(token, count));
         }
         @Override public void journal(UUID playerUuid, byte[] json) {
             send(playerUuid, ClientboundQuestV2Payload.Kind.JOURNAL, json);
         }
         @Override public boolean terminalNotice(UUID playerUuid, byte[] json) {
-            send(playerUuid, ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE, json);
-            return false;
+            send(playerUuid, ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE, json); return false;
         }
         @Override public void message(UUID playerUuid, String message) {
-            ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
+            ServerPlayer player = connected(playerUuid);
             if (player != null) player.sendSystemMessage(Component.literal(message));
         }
         private void send(UUID playerUuid, ClientboundQuestV2Payload.Kind kind, byte[] json) {
