@@ -146,6 +146,75 @@ class QuestV2ProtocolTest {
     }
 
     @Test
+    void deliverRecipientKeyRejectsEveryMalformedCanonicalIdentity() {
+        String canonical = "b0000000-0000-4000-8000-000000000001";
+        for (String malformed : List.of(
+                "b0000000-0000-4000-8000-00000000001",
+                "{" + canonical + "}",
+                "b0000000000040008000000000000001",
+                "z0000000-0000-4000-8000-000000000001",
+                "",
+                " " + canonical,
+                canonical + " ")) {
+            JsonObject requirements = requirements(false);
+            requirement(requirements).addProperty("recipient_key", malformed);
+            assertRequirementsRefused(requirements);
+        }
+
+        JsonObject number = requirements(false);
+        requirement(number).addProperty("recipient_key", 64);
+        assertRequirementsRefused(number);
+
+        JsonObject jsonNull = requirements(false);
+        requirement(jsonNull).add("recipient_key", com.google.gson.JsonNull.INSTANCE);
+        assertRequirementsRefused(jsonNull);
+    }
+
+    @Test
+    void deliverRecipientKeyAcceptsCanonicalCaseVariantsAndRetainsLowercase() {
+        for (String value : List.of(
+                "B0000000-0000-4000-8000-000000000001",
+                "aBcDeF01-2345-4AbC-8dEf-0123456789aB")) {
+            JsonObject requirements = requirements(false);
+            requirement(requirements).addProperty("recipient_key", value);
+            assertEquals(value.toLowerCase(java.util.Locale.ROOT),
+                    QuestV2Protocol.parseRequirements(bytes(requirements))
+                            .objectives().getFirst().recipientKey());
+        }
+    }
+
+    @Test
+    void revisionTwoFixtureDeliverRecipientKeyStillParsesUnchanged() throws Exception {
+        try (var input = QuestV2ProtocolTest.class.getClassLoader()
+                .getResourceAsStream("quest_platform_contract/v2-r2/requirements.json")) {
+            assertNotNull(input);
+            JsonObject fixture = JsonParser.parseString(new String(input.readAllBytes(), StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+            QuestV2Models.Requirements parsed = QuestV2Protocol.parseRequirements(
+                    fixture.getAsJsonObject("open").toString().getBytes(StandardCharsets.UTF_8));
+            assertEquals("b0000000-0000-4000-8000-000000000001",
+                    parsed.objectives().get(1).recipientKey());
+        }
+    }
+
+    @Test
+    void recipientKeyRemainsRequiredOnlyForDeliverObjectives() {
+        JsonObject deliverWithoutRecipient = requirements(false);
+        requirement(deliverWithoutRecipient).remove("recipient_key");
+        assertRequirementsRefused(deliverWithoutRecipient);
+
+        JsonObject actionWithRecipient = requirements(false);
+        requirement(actionWithRecipient).addProperty("objective_type", "action");
+        assertRequirementsRefused(actionWithRecipient);
+
+        JsonObject actionWithoutRecipient = requirements(false);
+        requirement(actionWithoutRecipient).addProperty("objective_type", "action");
+        requirement(actionWithoutRecipient).remove("recipient_key");
+        QuestV2Models.Requirements parsed = QuestV2Protocol.parseRequirements(bytes(actionWithoutRecipient));
+        assertNull(parsed.objectives().getFirst().recipientKey());
+    }
+
+    @Test
     void revisionTwoAcceptedRunAndOptionalGroupRemainRenderable() {
         QuestV2Models.ObjectiveGroup optional = new QuestV2Models.ObjectiveGroup(UUID.randomUUID(),
                 "optional", null, List.of());
@@ -323,6 +392,10 @@ class QuestV2ProtocolTest {
 
     private static JsonObject requirements(boolean terminal) {
         return JsonParser.parseString(QuestV2TestJson.requirements(terminal)).getAsJsonObject();
+    }
+
+    private static JsonObject requirement(JsonObject requirements) {
+        return requirements.getAsJsonArray("objectives").get(0).getAsJsonObject();
     }
 
     private static JsonObject commandRequest(String runPublicId) {

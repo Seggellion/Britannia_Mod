@@ -61,7 +61,7 @@ public final class QuestV2Protocol {
                     nullableString(item, "reference_key"), quantity,
                     string(item, "comparator"), string(item, "progress_policy"),
                     nullableUuid(item, "activation_public_id"), bool(item, "complete"),
-                    deliver ? string(item, "recipient_key") : null));
+                    deliver ? uuid(item, "recipient_key").toString() : null));
         }
         UUID runPublicId = uuid(root, "run_public_id");
         long revision = longValue(root, "run_revision");

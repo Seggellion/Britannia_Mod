@@ -1142,6 +1142,55 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void malformedRecipientKeyPreservesRequirementsAndFollowupUntilAValidRetryInstalls() throws Exception {
+        Path durable = temp.resolve("malformed-recipient-key");
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        MutableClock clock = new MutableClock(1_000);
+        initial(http);
+        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink, clock);
+        assertTrue(loader.refresh(null, player).join());
+        QuestV2Models.Requirements retained = loader.requirements(player, QuestV2TestJson.RUN);
+        assertNotNull(retained);
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
+        CompletableFuture<QuestV2Client.Response> held =
+                http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS);
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertTrue(loader.hasPendingRequests(player));
+        Path followups = durable.resolve("followups/pending.json");
+        byte[] retainedFollowup = Files.readAllBytes(followups);
+
+        JsonObject malformed = JsonParser.parseString(QuestV2TestJson.requirements(false)).getAsJsonObject();
+        malformed.getAsJsonArray("objectives").get(0).getAsJsonObject()
+                .addProperty("recipient_key", "64000000-0000-4000-8000-00000000001");
+        held.complete(new QuestV2Client.Response(200,
+                malformed.toString().getBytes(StandardCharsets.UTF_8), null));
+
+        assertEquals(retained, loader.requirements(player, QuestV2TestJson.RUN),
+                "a malformed recipient identity must not replace the retained requirements");
+        assertTrue(loader.hasPendingRequests(player),
+                "a malformed recipient identity must not complete the requirements follow-up");
+        assertArrayEquals(retainedFollowup, Files.readAllBytes(followups),
+                "the durable follow-up must remain byte-for-byte unchanged");
+
+        JsonObject valid = JsonParser.parseString(QuestV2TestJson.requirements(false)).getAsJsonObject();
+        valid.addProperty("run_revision", 5);
+        valid.getAsJsonArray("objectives").get(0).getAsJsonObject()
+                .addProperty("recipient_key", "65000000-0000-4000-8000-000000000001");
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, valid.toString());
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal(null, false));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, valid.toString());
+        clock.millis = 11_000;
+        loader.maintain(null, player);
+
+        QuestV2Models.Requirements installed = loader.requirements(player, QuestV2TestJson.RUN);
+        assertEquals(5, installed.revision());
+        assertEquals("65000000-0000-4000-8000-000000000001",
+                installed.objectives().getFirst().recipientKey());
+        assertFalse(loader.hasPendingRequests(player), "the later valid read completes the follow-up normally");
+    }
+
+    @Test
     void requirementsFailureRetainsRunIdAndRetriesBeforeJournalCanDropTerminalRun() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         MutableClock clock = new MutableClock(1_000);
