@@ -69,7 +69,6 @@ public final class QuestV2Loader {
     private final Map<UUID, Long> successfulOfferGenerations = new HashMap<>();
     private final Map<UUID, LoginSession> loginSessions = new HashMap<>();
     private final Map<UUID, OfferSession> offerSessions = new HashMap<>();
-    private final Map<UUID, UUID> pendingEpochs = new HashMap<>();
     private final Map<NoticeKey, UUID> relayedNotices = new HashMap<>();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
     private final Set<UUID> dispatchBlocked = ConcurrentHashMap.newKeySet();
@@ -289,7 +288,7 @@ public final class QuestV2Loader {
         }
         QuestV2QueueStore.Pending pending;
         try {
-            pending = enqueueAcceptance(playerUuid, session.offers.get(index).questDefinitionPublicId(), session.epoch);
+            pending = enqueueAcceptance(playerUuid, session.offers.get(index).questDefinitionPublicId());
         } catch (IOException failure) {
             sink.message(playerUuid, "The quest acceptance could not be saved; try again.");
             throw failure;
@@ -304,7 +303,7 @@ public final class QuestV2Loader {
                 offers.remove(playerUuid);
             }
         }
-        send(server, pending);
+        send(server, pending, session.epoch);
         return true;
     }
 
@@ -378,15 +377,14 @@ public final class QuestV2Loader {
                 return false;
             }
         }
-        QuestV2QueueStore.Pending pending = enqueueAcceptance(
-                playerUuid, questDefinitionPublicId, currentEpoch(playerUuid));
+        UUID epoch = currentEpoch(playerUuid);
+        QuestV2QueueStore.Pending pending = enqueueAcceptance(playerUuid, questDefinitionPublicId);
         if (pending == null) return false;
-        send(server, pending);
+        send(server, pending, epoch);
         return true;
     }
 
-    private QuestV2QueueStore.Pending enqueueAcceptance(UUID playerUuid, UUID questDefinitionPublicId,
-                                                        UUID epoch) throws IOException {
+    private QuestV2QueueStore.Pending enqueueAcceptance(UUID playerUuid, UUID questDefinitionPublicId) throws IOException {
         if (!queue.canEnqueue(playerUuid)) {
             sink.message(playerUuid, "The quest request queue is full; try again later.");
             return null;
@@ -398,7 +396,6 @@ public final class QuestV2Loader {
         body.addProperty("acceptance_replay_identity", identity.toString());
         QuestV2QueueStore.Pending pending = pending(playerUuid, QuestV2QueueStore.Kind.ACCEPTANCE, identity, body);
         if (!queue.enqueue(pending)) { sink.message(playerUuid, "The quest request queue is full; try again later."); return null; }
-        if (epoch != null) synchronized (this) { pendingEpochs.put(pending.localId(), epoch); }
         return pending;
     }
 
@@ -429,22 +426,16 @@ public final class QuestV2Loader {
         QuestV2QueueStore.Pending pending = pending(playerUuid, QuestV2QueueStore.Kind.COMMAND, identity, body);
         if (!queue.enqueue(pending)) { sink.message(playerUuid, "The quest request queue is full; try again later."); return false; }
         UUID epoch = currentEpoch(playerUuid);
-        if (epoch != null) synchronized (this) { pendingEpochs.put(pending.localId(), epoch); }
-        send(server, pending);
+        send(server, pending, epoch);
         return true;
     }
 
     public void retryDue(MinecraftServer server, UUID playerUuid) {
         if (sessionBound && serverState != QuestV2Feature.ServerState.ENABLED) return;
-        UUID epoch = compatibleEpoch(playerUuid);
+        UUID epoch = currentEpoch(playerUuid);
         for (QuestV2QueueStore.Pending pending : queue.due(playerUuid, clock.millis())) {
             if (dispatchBlocked.contains(pending.localId())) continue;
-            // A queue entry loaded after restart has no in-memory origin epoch. Once the player
-            // completes a new handshake, bind that durable work to this session so a terminal
-            // replay can perform its required requirements/journal follow-up. putIfAbsent keeps
-            // held work from an older live epoch isolated across reconnect.
-            if (epoch != null) synchronized (this) { pendingEpochs.putIfAbsent(pending.localId(), epoch); }
-            send(server, pending);
+            send(server, pending, epoch);
         }
     }
 
@@ -642,20 +633,20 @@ public final class QuestV2Loader {
                 body.toString().getBytes(StandardCharsets.UTF_8), 0, clock.millis());
     }
 
-    private void send(MinecraftServer server, QuestV2QueueStore.Pending pending) {
+    private void send(MinecraftServer server, QuestV2QueueStore.Pending pending, UUID epoch) {
         if (!inFlight.add(pending.localId())) return;
+        UUID sentEpoch = epoch;
         CompletableFuture<QuestV2Client.Response> future = pending.kind() == QuestV2QueueStore.Kind.COMMAND
                 ? client.command(server, pending.body()) : client.accept(server, pending.body());
         future.whenCompleteAsync((response, failure) -> {
             inFlight.remove(pending.localId());
             handle(server, pending, failure == null ? response
-                    : new QuestV2Client.Response(0, new byte[0], "transport_error"));
+                    : new QuestV2Client.Response(0, new byte[0], "transport_error"), sentEpoch);
         }, completionExecutor(server));
     }
 
-    private void handle(MinecraftServer server, QuestV2QueueStore.Pending pending, QuestV2Client.Response response) {
-        UUID originEpoch;
-        synchronized (this) { originEpoch = pendingEpochs.get(pending.localId()); }
+    private void handle(MinecraftServer server, QuestV2QueueStore.Pending pending,
+                        QuestV2Client.Response response, UUID originEpoch) {
         if (response.retryable()) {
             beginLocalRecovery(server, new LocalRecovery(RecoveryKind.RETRY_SCHEDULE, pending,
                     clock.millis(), response.status(), null, originEpoch));
@@ -722,7 +713,6 @@ public final class QuestV2Loader {
         if (answer.success()) followups.add(pending.playerUuid(), answer.runPublicId());
         boolean removed = queue.retire(pending.localId());
         if (removed) removalLogger.removed(pending, recovery.responseStatus(), answer.reason());
-        synchronized (this) { pendingEpochs.remove(pending.localId()); }
     }
 
     private void applyCommittedTerminal(MinecraftServer server, LocalRecovery recovery) {
@@ -771,11 +761,18 @@ public final class QuestV2Loader {
 
     private void retryRequirements(MinecraftServer server, UUID playerUuid) {
         Set<UUID> due = new HashSet<>();
+        Set<UUID> uncommitted = localRecoveries.values().stream()
+                .filter(recovery -> recovery.kind() == RecoveryKind.TERMINAL
+                        && recovery.answer().success()
+                        && recovery.pending().playerUuid().equals(playerUuid))
+                .map(recovery -> recovery.answer().runPublicId())
+                .collect(java.util.stream.Collectors.toSet());
         synchronized (this) {
             Map<UUID, Long> scheduled = requirementRefreshDue.getOrDefault(playerUuid, Map.of());
             scheduled.entrySet().stream().filter(entry -> entry.getValue() <= clock.millis())
                     .map(Map.Entry::getKey).forEach(due::add);
-            followups.runs(playerUuid).stream().filter(run -> !scheduled.containsKey(run)).forEach(due::add);
+            followups.runs(playerUuid).stream()
+                    .filter(run -> !scheduled.containsKey(run) && !uncommitted.contains(run)).forEach(due::add);
         }
         for (UUID runPublicId : due) {
             readRequirements(server, playerUuid, runPublicId).thenAcceptAsync(success -> {

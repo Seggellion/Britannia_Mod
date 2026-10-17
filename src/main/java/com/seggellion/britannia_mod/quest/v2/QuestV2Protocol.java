@@ -3,7 +3,6 @@ package com.seggellion.britannia_mod.quest.v2;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -48,7 +47,8 @@ public final class QuestV2Protocol {
             JsonObject item = value.getAsJsonObject();
             Set<String> base = Set.of("public_id", "objective_type", "reference_type", "reference_key",
                     "quantity", "comparator", "progress_policy", "activation_public_id", "complete");
-            boolean deliver = string(item, "objective_type").equals("deliver");
+            String objectiveType = string(item, "objective_type");
+            boolean deliver = objectiveType.equals("deliver");
             java.util.HashSet<String> expected = new java.util.HashSet<>(base);
             if (deliver) expected.add("recipient_key");
             exact(item, expected, "requirement objective");
@@ -56,10 +56,22 @@ public final class QuestV2Protocol {
             if (deliver && (quantity < 1 || quantity > 1024)) {
                 throw new IllegalArgumentException("deliver requirement quantity");
             }
+            String comparator = string(item, "comparator");
+            String progressPolicy = string(item, "progress_policy");
+            boolean validDomain = switch (objectiveType) {
+                case "action" -> progressPolicy.equals("event_count")
+                        && Set.of("at_least", "exactly").contains(comparator);
+                case "deliver" -> progressPolicy.equals("consumption")
+                        && Set.of("at_least", "exactly").contains(comparator);
+                case "skill_attainment" -> progressPolicy.equals("current_possession")
+                        && comparator.equals("at_least");
+                default -> false;
+            };
+            if (!validDomain) throw new IllegalArgumentException("requirement objective domain");
             requirements.add(new QuestV2Models.Requirement(uuid(item, "public_id"),
-                    string(item, "objective_type"), string(item, "reference_type"),
-                    nullableString(item, "reference_key"), quantity,
-                    string(item, "comparator"), string(item, "progress_policy"),
+                    objectiveType, string(item, "reference_type"),
+                    string(item, "reference_key"), quantity,
+                    comparator, progressPolicy,
                     nullableUuid(item, "activation_public_id"), bool(item, "complete"),
                     deliver ? uuid(item, "recipient_key").toString() : null));
         }
@@ -351,7 +363,7 @@ public final class QuestV2Protocol {
 
     private static JsonObject object(byte[] body, String name) {
         if (body == null || body.length == 0 || body.length > MAX_BODY_BYTES) throw new IllegalArgumentException(name + " body size");
-        JsonElement value = JsonParser.parseString(new String(body, StandardCharsets.UTF_8));
+        JsonElement value = QuestV2StrictJson.read(body);
         if (!value.isJsonObject()) throw new IllegalArgumentException(name + " is not an object");
         return value.getAsJsonObject();
     }

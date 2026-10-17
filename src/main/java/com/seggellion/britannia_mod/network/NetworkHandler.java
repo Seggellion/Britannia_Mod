@@ -105,11 +105,13 @@ public class NetworkHandler {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     public static void handleQuestV2Hello(ServerPlayer player, QuestV2HelloPayload payload) {
+        if (!currentQuestV2Player(player)) return;
         var loader = QuestV2Runtime.get(player.getServer());
         if (loader != null) loader.confirmHello(player.getServer(), player.getUUID(), payload.protocol());
     }
 
     public static void handleQuestV2Accept(ServerPlayer player, ServerboundQuestV2AcceptPayload payload) {
+        if (!currentQuestV2Player(player)) return;
         var loader = QuestV2Runtime.get(player.getServer());
         if (loader == null) return;
         try { loader.accept(player.getServer(), player.getUUID(), payload.token(), payload.index()); }
@@ -119,6 +121,7 @@ public class NetworkHandler {
     }
 
     public static void handleQuestV2Choose(ServerPlayer player, ServerboundQuestV2ChoosePayload payload) {
+        if (!currentQuestV2Player(player)) return;
         var loader = QuestV2Runtime.get(player.getServer());
         if (loader == null) return;
         try { loader.choose(player.getServer(), player.getUUID(), payload.runPublicId(), payload.choiceKey()); }
@@ -128,9 +131,15 @@ public class NetworkHandler {
     }
 
     public static void handleQuestV2NoticeAck(ServerPlayer player, ServerboundQuestV2NoticeAckPayload payload) {
+        if (!currentQuestV2Player(player)) return;
         var loader = QuestV2Runtime.get(player.getServer());
         if (loader != null) loader.acknowledgeTerminalNotice(player.getServer(), player.getUUID(),
                 payload.runPublicId(), payload.revision(), payload.outcome());
+    }
+
+    private static boolean currentQuestV2Player(ServerPlayer player) {
+        return player != null && !player.hasDisconnected() && player.getServer() != null
+                && player.getServer().getPlayerList().getPlayer(player.getUUID()) == player;
     }
 
     /**

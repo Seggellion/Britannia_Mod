@@ -150,6 +150,75 @@ public final class QuestV2ConsumerGameTests {
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 durable-state setup failed: " + failure.getMessage()); }
     }
 
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_stale_payloads", timeoutTicks = 300)
+    public static void disconnectedServerboundPayloadsChangeNothing(GameTestHelper helper) {
+        QuestGiverEntity giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
+        ServerPlayer player = playerBy(giver, helper);
+        MinecraftServer server = helper.getLevel().getServer();
+        try {
+            Path durable = Files.createTempDirectory("quest-v2-stale-payloads-");
+            ImmediateExchange exchange = new ImmediateExchange();
+            List<String> notices = new ArrayList<>();
+            QuestV2Loader.ClientSink sink = new QuestV2Loader.ClientSink() {
+                @Override public void journal(UUID playerUuid, byte[] projection) {}
+                @Override public boolean terminalNotice(UUID playerUuid, byte[] notice) {
+                    notices.add(new String(notice, StandardCharsets.UTF_8));
+                    return false;
+                }
+                @Override public void message(UUID playerUuid, String message) {}
+            };
+            QuestV2Loader loader = QuestV2Loader.forGameTesting(durable, new QuestV2Client(exchange), sink,
+                    (pending, status, reason) -> {}, Set.of(player.getUUID()), QuestV2Feature.ServerState.ENABLED);
+            QuestV2Runtime.installForGameTesting(server, loader);
+
+            answerJournalCycle(exchange, false);
+            loader.login(null, player.getUUID(), true);
+            loader.confirmHello(null, player.getUUID(), QuestV2HelloPayload.PROTOCOL);
+            exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS,
+                    request -> correlatedSuccess(commandReplay().getAsJsonObject("replay_response"), request));
+            exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS,
+                    fixture("requirements.json").getAsJsonObject("terminal").toString());
+            exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, emptyJournal());
+            check(loader.choose(null, player.getUUID(), RUN, CHOICE), "valid choice was not queued");
+            check(loader.queue().all().isEmpty(), "applied command did not retire");
+            check(notices.size() == 1, "terminal notice was not retained for acknowledgement");
+
+            JsonObject terminal = fixture("requirements.json").getAsJsonObject("terminal")
+                    .getAsJsonObject("terminal_notice").getAsJsonObject("run");
+            int callsBefore = exchange.calls;
+            removePlayers(server, player);
+            NetworkHandler.handleQuestV2Hello(player, new QuestV2HelloPayload(QuestV2HelloPayload.PROTOCOL));
+            NetworkHandler.handleQuestV2Choose(player, new ServerboundQuestV2ChoosePayload(RUN, CHOICE));
+            NetworkHandler.handleQuestV2Accept(player, new ServerboundQuestV2AcceptPayload(UUID.randomUUID(), 0));
+            NetworkHandler.handleQuestV2NoticeAck(player, new ServerboundQuestV2NoticeAckPayload(
+                    UUID.fromString(terminal.get("public_id").getAsString()),
+                    terminal.get("revision").getAsLong(), terminal.get("outcome").getAsString()));
+
+            check(exchange.calls == callsBefore, "a disconnected payload reached Rails");
+            check(loader.queue().all().isEmpty(), "a disconnected choose or accept changed the durable queue");
+            check(!Files.exists(durable.resolve("notices/delivered.log")),
+                    "a disconnected acknowledgement changed durable notice state");
+        } catch (GameTestAssertException failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new GameTestAssertException("quest v2 stale-payload setup failed: " + failure.getMessage());
+        } finally {
+            removePlayers(server, player);
+            QuestV2Runtime.remove(server);
+        }
+        helper.succeed();
+    }
+
+    private static void answerJournalCycle(ImmediateExchange exchange, boolean terminal) {
+        JsonObject journal = fixture("journal.json");
+        exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL,
+                journal.getAsJsonArray("pages").get(0).toString());
+        exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL,
+                journal.getAsJsonArray("pages").get(1).toString());
+        exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS,
+                fixture("requirements.json").getAsJsonObject(terminal ? "terminal" : "open").toString());
+    }
+
     private static final class DurableStateClassificationScenario {
         private final GameTestHelper helper;
         private final MinecraftServer server;
@@ -1310,6 +1379,32 @@ public final class QuestV2ConsumerGameTests {
     }
 
     private record Reply(int status, Function<byte[], String> body, CompletableFuture<Reply> held) {}
+
+    private static final class ImmediateExchange implements QuestV2Client.Exchange {
+        private final Map<RailsApiUrlResolver.Endpoint, ArrayDeque<Function<byte[], String>>> answers =
+                new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
+        private int calls;
+
+        void answer(RailsApiUrlResolver.Endpoint endpoint, String body) {
+            answer(endpoint, ignored -> body);
+        }
+
+        void answer(RailsApiUrlResolver.Endpoint endpoint, Function<byte[], String> body) {
+            answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(body);
+        }
+
+        @Override
+        public CompletableFuture<QuestV2Client.Response> exchange(MinecraftServer server,
+                RailsApiUrlResolver.Endpoint endpoint, Map<String, String> query, byte[] body) {
+            calls++;
+            ArrayDeque<Function<byte[], String>> queued = answers.get(endpoint);
+            if (queued == null || queued.isEmpty()) {
+                return CompletableFuture.failedFuture(new IOException("unexpected immediate call " + endpoint));
+            }
+            return CompletableFuture.completedFuture(new QuestV2Client.Response(
+                    200, queued.removeFirst().apply(body).getBytes(StandardCharsets.UTF_8), null));
+        }
+    }
 
     private static final class LoopbackRails implements QuestV2Client.Exchange, AutoCloseable {
         private final HttpServer server;

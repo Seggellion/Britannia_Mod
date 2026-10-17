@@ -26,7 +26,8 @@ final class QuestV2NoticeStore {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 String[] fields = line.split(" ", -1);
                 if (fields.length != 2) throw new IllegalArgumentException("invalid v2 notice entry");
-                UUID.fromString(fields[0]); UUID.fromString(fields[1]);
+                QuestV2StrictJson.canonicalUuid(fields[0]);
+                QuestV2StrictJson.canonicalUuid(fields[1]);
                 delivered.add(line);
             }
         }
@@ -46,7 +47,7 @@ final class QuestV2NoticeStore {
         if (delivered.contains(key)) return;
         byte[] line = (key + "\n").getBytes(StandardCharsets.UTF_8);
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
-            channel.write(ByteBuffer.wrap(line)); channel.force(true);
+            QuestV2StrictJson.writeFully(channel, ByteBuffer.wrap(line)); channel.force(true);
         }
         delivered.add(key);
     }

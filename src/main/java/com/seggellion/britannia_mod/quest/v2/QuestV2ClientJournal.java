@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -28,15 +30,49 @@ public final class QuestV2ClientJournal {
     }
 
     public static synchronized TerminalReceipt terminal(String json) {
-        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+        JsonElement parsed = QuestV2StrictJson.read(json.getBytes(StandardCharsets.UTF_8));
+        if (!parsed.isJsonObject()) throw new IllegalArgumentException("terminal notice is not an object");
+        JsonObject root = parsed.getAsJsonObject();
+        if (!root.keySet().equals(Set.of("contract_version", "run"))
+                || !root.get("contract_version").isJsonPrimitive()
+                || !root.get("contract_version").getAsJsonPrimitive().isNumber()
+                || root.get("contract_version").getAsInt() != 2
+                || !root.get("run").isJsonObject()) {
+            throw new IllegalArgumentException("terminal notice envelope");
+        }
         JsonObject run = root.getAsJsonObject("run");
-        UUID id = UUID.fromString(run.get("public_id").getAsString());
+        if (!run.keySet().equals(Set.of("public_id", "status", "revision", "outcome"))
+                || !string(run, "status").equals("terminal")) {
+            throw new IllegalArgumentException("terminal notice run");
+        }
+        UUID id = QuestV2StrictJson.canonicalUuid(string(run, "public_id").toLowerCase(java.util.Locale.ROOT));
+        if (!run.get("revision").isJsonPrimitive() || !run.get("revision").getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("terminal notice revision");
+        }
+        long revision;
+        try {
+            revision = run.get("revision").getAsBigDecimal().longValueExact();
+        } catch (ArithmeticException | NumberFormatException malformed) {
+            throw new IllegalArgumentException("terminal notice revision", malformed);
+        }
+        String outcome = string(run, "outcome");
+        if (revision < 0 || !Set.of("success", "failure", "abandoned").contains(outcome)) {
+            throw new IllegalArgumentException("terminal notice values");
+        }
         if (runs != null) runs = runs.stream()
                 .filter(entry -> !UUID.fromString(entry.getAsJsonObject("run").get("public_id").getAsString()).equals(id))
                 .toList();
-        lastOutcome = run.get("outcome").getAsString();
+        lastOutcome = outcome;
         mode = Mode.V2;
-        return new TerminalReceipt(id, run.get("revision").getAsLong(), lastOutcome);
+        return new TerminalReceipt(id, revision, outcome);
+    }
+
+    private static String string(JsonObject object, String field) {
+        JsonElement value = object.get(field);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("terminal notice " + field);
+        }
+        return value.getAsString();
     }
 
     public static synchronized Mode mode() { return mode; }

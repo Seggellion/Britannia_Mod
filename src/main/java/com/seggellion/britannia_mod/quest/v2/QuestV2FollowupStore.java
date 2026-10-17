@@ -3,7 +3,6 @@ package com.seggellion.britannia_mod.quest.v2;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -69,16 +68,32 @@ final class QuestV2FollowupStore {
 
     private void load() throws IOException {
         if (!Files.exists(file)) return;
-        JsonElement root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
-        if (!root.isJsonArray()) throw new IOException("v2 follow-up store is not an array");
-        for (JsonElement value : root.getAsJsonArray()) {
-            JsonObject item = value.getAsJsonObject();
-            if (!item.keySet().equals(Set.of("player_uuid", "run_public_id"))) {
-                throw new IOException("v2 follow-up entry has unexpected fields");
+        try {
+            JsonElement root = QuestV2StrictJson.read(Files.readAllBytes(file));
+            if (!root.isJsonArray()) throw new IOException("v2 follow-up store is not an array");
+            for (JsonElement value : root.getAsJsonArray()) {
+                if (!value.isJsonObject()) throw new IOException("v2 follow-up entry is not an object");
+                JsonObject item = value.getAsJsonObject();
+                if (!item.keySet().equals(Set.of("player_uuid", "run_public_id"))) {
+                    throw new IOException("v2 follow-up entry has unexpected fields");
+                }
+                pending.add(new Pending(
+                        QuestV2StrictJson.canonicalUuid(string(item, "player_uuid")),
+                        QuestV2StrictJson.canonicalUuid(string(item, "run_public_id"))));
             }
-            pending.add(new Pending(UUID.fromString(item.get("player_uuid").getAsString()),
-                    UUID.fromString(item.get("run_public_id").getAsString())));
+        } catch (IOException failure) {
+            throw failure;
+        } catch (RuntimeException malformed) {
+            throw new IOException("malformed v2 follow-up store", malformed);
         }
+    }
+
+    private static String string(JsonObject item, String field) {
+        JsonElement value = item.get(field);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException(field + " is not a string");
+        }
+        return value.getAsString();
     }
 
     private void persist(Set<Pending> snapshot) throws IOException {
@@ -94,7 +109,7 @@ final class QuestV2FollowupStore {
         Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
         try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE,
                 StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-            channel.write(ByteBuffer.wrap(bytes));
+            QuestV2StrictJson.writeFully(channel, ByteBuffer.wrap(bytes));
             channel.force(true);
         }
         try {

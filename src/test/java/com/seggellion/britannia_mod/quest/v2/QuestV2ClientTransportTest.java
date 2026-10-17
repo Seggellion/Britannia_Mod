@@ -108,6 +108,24 @@ class QuestV2ClientTransportTest {
     }
 
     @Test
+    void malformedTerminalNoticeIsFullyValidatedBeforeClientStateChanges() {
+        QuestV2ClientJournal.install(new String(
+                QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))),
+                java.nio.charset.StandardCharsets.UTF_8));
+        List<JsonObject> before = QuestV2ClientJournal.runs();
+        String outcomeBefore = QuestV2ClientJournal.lastOutcome();
+        QuestV2ClientJournal.Mode modeBefore = QuestV2ClientJournal.mode();
+        JsonObject malformed = JsonParser.parseString(QuestV2TestJson.requirements(true)).getAsJsonObject()
+                .getAsJsonObject("terminal_notice").deepCopy();
+        malformed.getAsJsonObject("run").remove("outcome");
+
+        assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.terminal(malformed.toString()));
+        assertEquals(before, QuestV2ClientJournal.runs());
+        assertEquals(outcomeBefore, QuestV2ClientJournal.lastOutcome());
+        assertEquals(modeBefore, QuestV2ClientJournal.mode());
+    }
+
+    @Test
     void unknownUsesTheLegacyJournalUntilTheServerSelectsV2() {
         QuestV2ClientJournal.unknown();
         assertEquals(QuestV2ClientJournal.Mode.UNKNOWN, QuestV2ClientJournal.mode());

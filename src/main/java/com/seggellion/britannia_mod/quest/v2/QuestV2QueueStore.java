@@ -3,7 +3,6 @@ package com.seggellion.britannia_mod.quest.v2;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 
 import java.io.IOException;
@@ -151,7 +150,7 @@ public final class QuestV2QueueStore {
         Set<UUID> replayIdentities = new HashSet<>();
         Map<UUID, Integer> perPlayer = new HashMap<>();
         try {
-            JsonElement parsed = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
+            JsonElement parsed = QuestV2StrictJson.read(Files.readAllBytes(file));
             if (!parsed.isJsonArray()) throw malformed("root is not an array");
             for (JsonElement value : parsed.getAsJsonArray()) {
                 if (!value.isJsonObject()) throw malformed("entry is not an object");
@@ -210,18 +209,9 @@ public final class QuestV2QueueStore {
 
     private static void validateBody(Kind kind, byte[] body, UUID playerUuid,
                                      UUID replayIdentity) throws IOException {
-        final String json;
-        try {
-            json = StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(body)).toString();
-        } catch (CharacterCodingException malformed) {
-            throw malformed("body is not UTF-8", malformed);
-        }
         final JsonElement parsed;
         try {
-            parsed = JsonParser.parseString(json);
+            parsed = QuestV2StrictJson.read(body);
         } catch (RuntimeException malformed) {
             throw malformed("body is not JSON", malformed);
         }
@@ -300,14 +290,11 @@ public final class QuestV2QueueStore {
 
     private static UUID canonicalUuid(JsonObject object, String field) throws IOException {
         String value = string(object, field);
-        final UUID parsed;
         try {
-            parsed = UUID.fromString(value);
+            return QuestV2StrictJson.canonicalUuid(value);
         } catch (IllegalArgumentException malformed) {
             throw malformed(field + " is not a UUID", malformed);
         }
-        if (!parsed.toString().equals(value)) throw malformed(field + " is not canonical");
-        return parsed;
     }
 
     private static int exactInt(JsonObject object, String field) throws IOException {
@@ -352,7 +339,7 @@ public final class QuestV2QueueStore {
         byte[] bytes = root.toString().getBytes(StandardCharsets.UTF_8);
         Path temp = file.resolveSibling(file.getFileName() + ".tmp");
         try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-            channel.write(ByteBuffer.wrap(bytes)); channel.force(true);
+            QuestV2StrictJson.writeFully(channel, ByteBuffer.wrap(bytes)); channel.force(true);
         }
         try { Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
         catch (AtomicMoveNotSupportedException unsupported) { Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING); }

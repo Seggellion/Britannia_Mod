@@ -31,7 +31,7 @@ final class QuestV2ModeStore {
         if (!Files.exists(source)) return Set.of();
         Set<UUID> result = new HashSet<>();
         for (String line : Files.readAllLines(source, StandardCharsets.UTF_8)) {
-            if (!line.isBlank()) result.add(UUID.fromString(line));
+            if (!line.isBlank()) result.add(QuestV2StrictJson.canonicalUuid(line));
         }
         return Set.copyOf(result);
     }
@@ -49,7 +49,7 @@ final class QuestV2ModeStore {
         byte[] line = (player + "\n").getBytes(StandardCharsets.UTF_8);
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE,
                 StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
-            channel.write(ByteBuffer.wrap(line));
+            QuestV2StrictJson.writeFully(channel, ByteBuffer.wrap(line));
             channel.force(true);
         }
         players.add(player);

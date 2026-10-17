@@ -27,6 +27,259 @@ import static org.junit.jupiter.api.Assertions.*;
 class QuestV2LoaderTest {
     @TempDir Path temp;
 
+    private static final String STALE_MESSAGE = "The quest changed; its choices have been refreshed.";
+
+    @Test
+    void auditA1RetryResentAfterReconnectIsToldToTheResendingEpoch() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        initial(http);
+        QuestV2Loader loader = productionLoader(http, sink, clock, temp.resolve("audit-a1"), player, (p, s, r) -> {});
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 503, "");
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertEquals(1, loader.queue().all().size(), "a 503 keeps the command queued");
+        loader.logout(player);
+        clock.millis += 300_001L;
+        loader.login(null, player, true);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 409,
+                body -> QuestV2TestJson.refusal("stale_revision", 1, body));
+        for (int i = 0; i < 3; i++) initial(http);
+        sink.messages.clear();
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        assertEquals(2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS), "the retry was resent in epoch 2");
+        assertTrue(loader.queue().all().isEmpty(), "the terminal refusal retires the command durably");
+        assertTrue(sink.messages.contains(STALE_MESSAGE),
+                "the epoch that resent the command must be told; messages=" + sink.messages);
+    }
+
+    @Test
+    void auditA2RetrySentWhileHelloIsPendingIsToldOnceThatEpochIsCompatible() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        Path durable = temp.resolve("audit-a2");
+        initial(http);
+        QuestV2Loader before = productionLoader(http, sink, clock, durable, player, (p, s, r) -> {});
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 503, "");
+        assertTrue(before.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        FakeExchange restartedHttp = new FakeExchange(); RecordingSink restartedSink = new RecordingSink();
+        QuestV2Loader restarted = new QuestV2Loader(durable, new QuestV2Client(restartedHttp), restartedSink, clock,
+                (p, s, r) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        restarted.login(null, player, true);
+        CompletableFuture<QuestV2Client.Response> answer = restartedHttp.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        restarted.maintain(null, player);
+        assertEquals(1, restartedHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS),
+                "D-0119: an ENABLED server retries queued writes before the hello completes");
+        for (int i = 0; i < 3; i++) initial(restartedHttp);
+        restarted.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        restartedSink.messages.clear();
+        byte[] request = restartedHttp.bodies.getLast();
+        answer.complete(new QuestV2Client.Response(409,
+                QuestV2TestJson.refusal("stale_revision", 1, request).getBytes(StandardCharsets.UTF_8), null));
+        assertTrue(restarted.queue().all().isEmpty(), "the terminal refusal retires the command durably");
+        assertTrue(restartedSink.messages.contains(STALE_MESSAGE),
+                "the same, now compatible, epoch sent it and must be told; messages=" + restartedSink.messages);
+    }
+
+    @Test
+    void auditA3AnOldEpochSendIsNeverReboundToTheNextEpoch() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        Path durable = temp.resolve("audit-a3");
+        initial(http);
+        QuestV2Loader before = productionLoader(http, sink, clock, durable, player, (p, s, r) -> {});
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 503, "");
+        assertTrue(before.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        FakeExchange restartedHttp = new FakeExchange(); RecordingSink restartedSink = new RecordingSink();
+        QuestV2Loader restarted = new QuestV2Loader(durable, new QuestV2Client(restartedHttp), restartedSink, clock,
+                (p, s, r) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        restarted.login(null, player, true);
+        CompletableFuture<QuestV2Client.Response> answer = restartedHttp.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        restarted.maintain(null, player);
+        restarted.logout(player);
+        restarted.login(null, player, true);
+        for (int i = 0; i < 3; i++) initial(restartedHttp);
+        restarted.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        assertEquals(1, restartedHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS), "still in flight, not resent");
+        restartedSink.messages.clear();
+        byte[] request = restartedHttp.bodies.getLast();
+        answer.complete(new QuestV2Client.Response(409,
+                QuestV2TestJson.refusal("stale_revision", 1, request).getBytes(StandardCharsets.UTF_8), null));
+        assertTrue(restarted.queue().all().isEmpty(), "the durable outcome still applies");
+        assertFalse(restartedSink.messages.contains(STALE_MESSAGE),
+                "an answer to an epoch-1 send must not reach epoch 2; messages=" + restartedSink.messages);
+    }
+
+    @Test
+    void auditB1MalformedUtf8JournalKeepsThePreviousJournal() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        initial(http);
+        QuestV2Loader loader = productionLoader(http, sink, clock, temp.resolve("audit-b1"), player, (p, s, r) -> {});
+        List<QuestV2Models.Projection> previous = loader.journal(player);
+        assertNotNull(previous);
+        String text = QuestV2TestJson.journal(null, false);
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        bytes[text.indexOf(QuestV2TestJson.CHOICE)] = (byte) 0xFF;
+        CompletableFuture<QuestV2Client.Response> page = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
+        loader.refresh(null, player);
+        page.complete(new QuestV2Client.Response(200, bytes, null));
+        assertEquals(previous, loader.journal(player), "a malformed UTF-8 page must not replace the journal; now="
+                + loader.journal(player));
+    }
+
+    @Test
+    void auditC1SuccessfulAnswerWithFailedRetireRunsNoFollowupBeforeTheCommit() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        Path durable = temp.resolve("audit-c1");
+        initial(http);
+        CompletableFuture<QuestV2Client.Response> answer = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        QuestV2Loader loader = productionLoader(http, sink, clock, durable, player, (p, s, r) -> {});
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        Path blocker = durable.resolve("queue/pending.json.tmp"); Files.createDirectory(blocker);
+        int readsBefore = http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS);
+        int journalsBefore = sink.journals.size();
+        for (int i = 0; i < 4; i++) initial(http);
+        answer.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.applied(http.bodies.getLast()).getBytes(StandardCharsets.UTF_8), null));
+        loader.maintain(null, player);
+        assertEquals(1, loader.queue().all().size(), "retire failed, so the command is still queued");
+        assertEquals(readsBefore, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS),
+                "no requirements follow-up before the local commit");
+        assertEquals(journalsBefore, sink.journals.size(), "no journal refresh before the local commit");
+        Files.delete(blocker);
+        loader.maintain(null, player);
+        assertTrue(loader.queue().all().isEmpty());
+        assertEquals(readsBefore + 2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS),
+                "the committed command runs one direct read and the refresh's required read");
+        assertEquals(journalsBefore + 1, sink.journals.size(),
+                "the committed command refreshes exactly once");
+    }
+
+    @Test
+    void auditD5SuccessfulAcceptanceWithFailedRetireDefersAllEffectsUntilCommit() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); Path durable = temp.resolve("audit-d5-acceptance");
+        QuestV2Loader loader = productionOfferSession(http, sink, player, durable);
+        CompletableFuture<QuestV2Client.Response> answer = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        assertTrue(loader.accept(null, player, sink.offerTokens.getLast(), 0));
+        Path blocker = durable.resolve("queue/pending.json.tmp"); Files.createDirectory(blocker);
+        int readsBefore = http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS);
+        int journalsBefore = sink.journals.size();
+        int modesBefore = sink.modePlayers.size();
+        for (int i = 0; i < 4; i++) initial(http);
+        answer.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.accepted(http.bodies.getLast()).getBytes(StandardCharsets.UTF_8), null));
+        for (int tick = 0; tick < 10; tick++) loader.maintain(null, player);
+        assertEquals(1, loader.queue().all().size());
+        assertEquals(readsBefore, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS));
+        assertEquals(journalsBefore, sink.journals.size());
+        assertEquals(modesBefore, sink.modePlayers.size(), "MODE is a post-commit session effect");
+        Files.delete(blocker);
+        loader.maintain(null, player);
+        assertTrue(loader.queue().all().isEmpty());
+        assertEquals(readsBefore + 2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS));
+        assertEquals(journalsBefore + 1, sink.journals.size());
+        assertEquals(modesBefore + 2, sink.modePlayers.size(),
+                "the committed MODE effect and its journal refresh both announce v2 mode");
+    }
+
+    @Test
+    void auditS1bEveryRetriedCommandOutcomeUsesTheEpochThatResentIt() throws Exception {
+        RetryScenario unavailable = retriedCommand("choice", 422,
+                body -> QuestV2TestJson.refusal("choice_unavailable", 5, body));
+        assertTrue(unavailable.sink.messages.contains("That choice is no longer available."));
+        assertTrue(unavailable.loader.queue().all().isEmpty());
+
+        RetryScenario unauthorized = retriedCommand("unauthorized", 401,
+                ignored -> "{\"error\":\"unauthorized\"}");
+        assertTrue(unauthorized.sink.messages.stream().anyMatch(value -> value.contains("not authorized")));
+        assertTrue(unauthorized.loader.queue().all().isEmpty());
+
+        RetryScenario applied = retriedCommand("applied", 200, QuestV2TestJson::applied);
+        assertTrue(applied.loader.queue().all().isEmpty());
+        assertTrue(applied.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS)
+                > applied.requirementsBefore, "the resending epoch runs the success follow-up");
+        assertTrue(applied.sink.journals.size() > applied.journalsBefore,
+                "the resending epoch refreshes after success");
+
+        RetryScenario malformed = retriedCommand("malformed", 200, ignored -> "{}");
+        assertEquals(1, malformed.loader.queue().all().size());
+        assertTrue(malformed.loader.queue().all().getFirst().held());
+        assertTrue(malformed.sink.messages.contains(
+                "A quest request could not be confirmed and is waiting for review."));
+    }
+
+    @Test
+    void auditS1cRetriedAcceptanceSuccessAndCapabilityRefusalUseTheResendingEpoch() throws Exception {
+        FakeExchange successHttp = new FakeExchange(); RecordingSink successSink = new RecordingSink();
+        UUID successPlayer = UUID.randomUUID(); MutableClock successClock = new MutableClock(1_000L);
+        Path successDurable = temp.resolve("audit-s1c-success");
+        initial(successHttp);
+        QuestV2Loader success = productionLoader(successHttp, successSink, successClock, successDurable,
+                successPlayer, (p, s, r) -> {});
+        successHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertTrue(success.interact(null, successPlayer, UUID.randomUUID(), () -> true));
+        successHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 503, "");
+        assertTrue(success.accept(null, successPlayer, successSink.offerTokens.getLast(), 0));
+        success.logout(successPlayer); successClock.millis += 300_001L; success.login(null, successPlayer, true);
+        successHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 200, QuestV2TestJson::accepted);
+        for (int i = 0; i < 4; i++) initial(successHttp);
+        successSink.messages.clear();
+        success.confirmHello(null, successPlayer,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        assertTrue(successSink.messages.contains("Quest accepted."));
+        assertTrue(successSink.modePlayers.contains(successPlayer));
+
+        FakeExchange refusalHttp = new FakeExchange(); RecordingSink refusalSink = new RecordingSink();
+        UUID refusalPlayer = UUID.randomUUID(); MutableClock refusalClock = new MutableClock(1_000L);
+        Path refusalDurable = temp.resolve("audit-s1c-refusal");
+        initial(refusalHttp);
+        QuestV2Loader refusal = productionLoader(refusalHttp, refusalSink, refusalClock, refusalDurable,
+                refusalPlayer, (p, s, r) -> {});
+        refusalHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertTrue(refusal.interact(null, refusalPlayer, UUID.randomUUID(), () -> true));
+        refusalHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 503, "");
+        assertTrue(refusal.accept(null, refusalPlayer, refusalSink.offerTokens.getLast(), 0));
+        refusal.logout(refusalPlayer); refusalClock.millis += 300_001L; refusal.login(null, refusalPlayer, true);
+        CompletableFuture<QuestV2Client.Response> held = refusalHttp.hold(
+                RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        for (int i = 0; i < 3; i++) initial(refusalHttp);
+        refusal.confirmHello(null, refusalPlayer,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        refusalHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertTrue(refusal.interact(null, refusalPlayer, UUID.randomUUID(), () -> true));
+        UUID replacementToken = refusalSink.offerTokens.getLast();
+        held.complete(new QuestV2Client.Response(422,
+                "{\"contract_version\":2,\"result\":\"refused\",\"reason\":\"unsupported_capability\"}"
+                        .getBytes(StandardCharsets.UTF_8), null));
+        assertFalse(refusal.accept(null, refusalPlayer, replacementToken, 0),
+                "the capability refusal withdraws the offer session in the resending epoch");
+    }
+
+    private RetryScenario retriedCommand(String suffix, int status, Function<byte[], String> response) throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        initial(http);
+        QuestV2Loader loader = productionLoader(http, sink, clock, temp.resolve("audit-s1b-" + suffix),
+                player, (p, s, r) -> {});
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 503, "");
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        loader.logout(player); clock.millis += 300_001L; loader.login(null, player, true);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, status, response);
+        for (int i = 0; i < 5; i++) initial(http);
+        sink.messages.clear();
+        int requirementsBefore = http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS);
+        int journalsBefore = sink.journals.size();
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        return new RetryScenario(loader, http, sink, requirementsBefore, journalsBefore);
+    }
+
+    private record RetryScenario(QuestV2Loader loader, FakeExchange http, RecordingSink sink,
+                                 int requirementsBefore, int journalsBefore) {}
+
     @Test
     void productionEntryWaitsForHelloThenOpensAndConsumesAGiverBoundOfferSession() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();

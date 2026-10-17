@@ -205,13 +205,53 @@ class QuestV2ProtocolTest {
 
         JsonObject actionWithRecipient = requirements(false);
         requirement(actionWithRecipient).addProperty("objective_type", "action");
+        requirement(actionWithRecipient).addProperty("progress_policy", "event_count");
         assertRequirementsRefused(actionWithRecipient);
 
         JsonObject actionWithoutRecipient = requirements(false);
         requirement(actionWithoutRecipient).addProperty("objective_type", "action");
+        requirement(actionWithoutRecipient).addProperty("progress_policy", "event_count");
         requirement(actionWithoutRecipient).remove("recipient_key");
         QuestV2Models.Requirements parsed = QuestV2Protocol.parseRequirements(bytes(actionWithoutRecipient));
         assertNull(parsed.objectives().getFirst().recipientKey());
+    }
+
+    @Test
+    void requirementsEnforceOnlyTheSettledObjectiveDomainsAndReferenceNullability() throws Exception {
+        JsonObject valid = requirements(false);
+        JsonObject prototype = requirement(valid);
+        JsonArray objectives = new JsonArray();
+        objectives.add(objectiveForDomain(prototype, "action", "event_count", "exactly", false));
+        objectives.add(objectiveForDomain(prototype, "deliver", "consumption", "at_least", true));
+        objectives.add(objectiveForDomain(prototype, "skill_attainment", "current_possession", "at_least", false));
+        valid.add("objectives", objectives);
+        assertEquals(3, QuestV2Protocol.parseRequirements(bytes(valid)).objectives().size(),
+                "all three released objective pairings still parse");
+
+        for (JsonObject malformed : List.of(
+                objectiveForDomain(prototype, "unknown", "event_count", "at_least", false),
+                objectiveForDomain(prototype, "Deliver", "consumption", "at_least", false),
+                objectiveForDomain(prototype, "action", "consumption", "at_least", false),
+                objectiveForDomain(prototype, "skill_attainment", "current_possession", "exactly", false))) {
+            JsonObject envelope = requirements(false);
+            JsonArray one = new JsonArray(); one.add(malformed); envelope.add("objectives", one);
+            assertRequirementsRefused(envelope);
+        }
+
+        JsonObject nullReference = requirements(false);
+        requirement(nullReference).add("reference_key", com.google.gson.JsonNull.INSTANCE);
+        assertRequirementsRefused(nullReference);
+    }
+
+    private static JsonObject objectiveForDomain(JsonObject prototype, String type, String policy,
+                                                  String comparator, boolean recipient) {
+        JsonObject objective = prototype.deepCopy();
+        objective.addProperty("objective_type", type);
+        objective.addProperty("progress_policy", policy);
+        objective.addProperty("comparator", comparator);
+        if (recipient) objective.addProperty("recipient_key", "64000000-0000-4000-8000-000000000001");
+        else objective.remove("recipient_key");
+        return objective;
     }
 
     @Test
