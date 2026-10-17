@@ -148,9 +148,17 @@ public final class QuestV2Loader {
 
     public boolean isV2Player(UUID playerUuid) { return modes.contains(playerUuid); }
 
+    Set<UUID> durablePlayers() {
+        Set<UUID> players = new HashSet<>(modes.players());
+        players.addAll(queue.players());
+        players.addAll(followups.players());
+        players.addAll(notices.players());
+        return Set.copyOf(players);
+    }
+
     public QuestV2Feature.Cohort cohort(UUID playerUuid) {
         if (listedPlayers.contains(playerUuid)) return QuestV2Feature.Cohort.LISTED;
-        return modes.contains(playerUuid) ? QuestV2Feature.Cohort.RETAINED : QuestV2Feature.Cohort.LEGACY;
+        return durablePlayers().contains(playerUuid) ? QuestV2Feature.Cohort.RETAINED : QuestV2Feature.Cohort.LEGACY;
     }
 
     public synchronized boolean hasLoginSession(UUID playerUuid) { return loginSessions.containsKey(playerUuid); }
@@ -309,15 +317,18 @@ public final class QuestV2Loader {
             List<Offer> result = new ArrayList<>();
             try {
                 JsonObject root = QuestV2Protocol.parseEnvelope(response.body());
+                if (!root.keySet().equals(Set.of("contract_version", "offers"))) {
+                    throw new IllegalArgumentException("offers field set");
+                }
                 JsonArray array = root.getAsJsonArray("offers");
                 if (array == null || array.size() > 25) throw new IllegalArgumentException("offer count");
                 for (JsonElement value : array) {
                     JsonObject item = value.getAsJsonObject();
                     if (!item.keySet().equals(Set.of("quest_definition_public_id", "quest_version_public_id",
                             "quest_publication_public_id"))) throw new IllegalArgumentException("offer field set");
-                    result.add(new Offer(UUID.fromString(item.get("quest_definition_public_id").getAsString()),
-                            UUID.fromString(item.get("quest_version_public_id").getAsString()),
-                            UUID.fromString(item.get("quest_publication_public_id").getAsString())));
+                    result.add(new Offer(QuestV2Protocol.uuid(item, "quest_definition_public_id"),
+                            QuestV2Protocol.uuid(item, "quest_version_public_id"),
+                            QuestV2Protocol.uuid(item, "quest_publication_public_id")));
                 }
             } catch (RuntimeException malformed) {
                 LOGGER.warn("Quest v2 offers rejected player={} reason=malformed_response", playerUuid);
@@ -637,20 +648,25 @@ public final class QuestV2Loader {
                 sink.message(pending.playerUuid(), answer.success()
                         ? "Quest accepted." : "The quest could not be accepted (" + reason + ").");
             }
-            if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && applySession
-                    && Set.of("unauthorized", "server_not_authorized").contains(reason)) {
-                sink.message(pending.playerUuid(), "The quest command was not authorized (" + reason + ").");
+            if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && !answer.success() && applySession) {
+                if (Set.of("unauthorized", "server_not_authorized").contains(reason)) {
+                    sink.message(pending.playerUuid(), "The quest command was not authorized (" + reason + ").");
+                } else if ("choice_unavailable".equals(reason)) {
+                    sink.message(pending.playerUuid(), "That choice is no longer available.");
+                } else if ("stale_revision".equals(reason)) {
+                    sink.message(pending.playerUuid(), "The quest changed; its choices have been refreshed.");
+                } else {
+                    sink.message(pending.playerUuid(), "The quest command was refused (" + reason + ").");
+                }
             }
             if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && "choice_unavailable".equals(reason)) {
                 if (applySession) {
-                    sink.message(pending.playerUuid(), "That choice is no longer available.");
                     refresh(server, pending.playerUuid());
                 }
                 return;
             }
             if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && "stale_revision".equals(reason)) {
                 if (applySession) {
-                    sink.message(pending.playerUuid(), "The quest changed; its choices have been refreshed.");
                     refresh(server, pending.playerUuid());
                 }
                 return;

@@ -40,6 +40,10 @@ final class QuestV2ModeStore {
         return players.contains(player);
     }
 
+    synchronized Set<UUID> players() {
+        return Set.copyOf(players);
+    }
+
     synchronized void activate(UUID player) throws IOException {
         if (players.contains(player)) return;
         byte[] line = (player + "\n").getBytes(StandardCharsets.UTF_8);

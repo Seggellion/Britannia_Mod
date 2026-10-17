@@ -133,6 +133,88 @@ public final class QuestV2ConsumerGameTests {
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 semantic recovery setup failed: " + failure.getMessage()); }
     }
 
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_durable_state_classification", timeoutTicks = 300)
+    public static void queueOnlyStateSuspendsAndAnEmptyModeRepairClearsFailClosed(GameTestHelper helper) {
+        try { new DurableStateClassificationScenario(helper).run(); }
+        catch (Throwable failure) { throw new GameTestAssertException("quest v2 durable-state setup failed: " + failure.getMessage()); }
+    }
+
+    private static final class DurableStateClassificationScenario {
+        private final GameTestHelper helper;
+        private final MinecraftServer server;
+        private final QuestGiverEntity giver;
+        private final ServerPlayer player;
+        private final LoopbackRails rails;
+        private final Optional<ServerCredentials> priorCredentials;
+
+        private DurableStateClassificationScenario(GameTestHelper helper) throws Exception {
+            this.helper = helper; this.server = helper.getLevel().getServer(); this.rails = new LoopbackRails();
+            this.giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
+            giver.setQuestGiverApiId("durable-state-giver");
+            this.player = playerBy(giver, helper); this.priorCredentials = ServerAuthRegistry.credentials(server);
+        }
+
+        private void run() throws Exception {
+            try {
+                Path durable = Files.createTempDirectory("quest-v2-durable-state-");
+                Path modes = durable.resolve("modes/players.log");
+                Files.createDirectories(modes.getParent());
+                Files.writeString(modes, "not-a-uuid\n", StandardCharsets.UTF_8);
+                ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                        rails.origin(), UUID.randomUUID(), "durable_state_classification", false, Set.of()));
+                QuestV2Runtime.setDurableDirectoryForGameTesting(server, durable);
+
+                check(QuestV2Runtime.get(server) == null, "malformed empty-cohort mode store constructed a runtime");
+                check(QuestV2Runtime.routeInteract(player, giver.getUUID()),
+                        "malformed mode store allowed giver interaction to fall through to v1");
+
+                Files.writeString(modes, "", StandardCharsets.UTF_8);
+                check(QuestV2Runtime.get(server) == null,
+                        "valid empty state should recover to NEVER_ENABLED without constructing a runtime");
+                check(!QuestV2Runtime.refuseLegacyAction(player),
+                        "valid empty mode repair left the same server failed closed");
+
+                UUID replay = UUID.randomUUID();
+                JsonObject acceptance = new JsonObject(); acceptance.addProperty("contract_version", 2);
+                acceptance.addProperty("player_uuid", player.getUUID().toString());
+                acceptance.addProperty("quest_definition_public_id", UUID.randomUUID().toString());
+                acceptance.addProperty("acceptance_replay_identity", replay.toString());
+                JsonObject entry = SemanticQueueRecoveryScenario.queueEntry(player.getUUID(), "ACCEPTANCE",
+                        replay, acceptance, 0, 0);
+                byte[] original = (" \r\n[" + entry + "]\n").getBytes(StandardCharsets.UTF_8);
+                Path queue = durable.resolve("queue/pending.json");
+                Files.createDirectories(queue.getParent()); Files.write(queue, original);
+
+                QuestV2Loader suspended = QuestV2Runtime.get(server);
+                check(suspended != null, "queue-only durable state was classified as NEVER_ENABLED");
+                check(suspended.cohort(player.getUUID()) == QuestV2Feature.Cohort.RETAINED,
+                        "queued identity was not retained in the v2 cohort");
+                QuestV2QueueStore.Pending loaded = suspended.queue().all().getFirst();
+                check(loaded.replayIdentity().equals(replay), "queue-only load replaced the replay identity");
+                check(java.util.Arrays.equals(loaded.body(), acceptance.toString().getBytes(StandardCharsets.UTF_8)),
+                        "queue-only load changed the request body");
+                check(QuestV2Runtime.routeInteract(player, giver.getUUID()),
+                        "queue-only player fell through to v1");
+                suspended.maintain(server, player.getUUID());
+                int requests = 0;
+                for (RailsApiUrlResolver.Endpoint endpoint : RailsApiUrlResolver.Endpoint.values()) {
+                    requests += rails.calls(endpoint);
+                }
+                check(requests == 0, "suspended queue-only state sent a request");
+                check(java.util.Arrays.equals(original, Files.readAllBytes(queue)),
+                        "suspended queue-only state changed pending.json bytes");
+                check(suspended.queue().all().getFirst().localId().toString()
+                                .equals(entry.get("local_id").getAsString()),
+                        "queue-only load replaced the local identity");
+            } finally {
+                rails.close(); removePlayers(server, player); QuestV2Runtime.remove(server);
+                if (priorCredentials.isPresent()) ServerAuthRegistry.installForGameTesting(server, priorCredentials.get());
+                else ServerAuthRegistry.clear(server);
+            }
+            helper.succeed();
+        }
+    }
+
     private static final class SemanticQueueRecoveryScenario {
         private final GameTestHelper helper;
         private final MinecraftServer server;

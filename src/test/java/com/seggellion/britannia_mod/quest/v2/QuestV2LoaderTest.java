@@ -179,6 +179,53 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void offerResponseRequiresTheExactEnvelopeBeforeOpeningAProductionSession() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, Clock.systemUTC(),
+                (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        initial(http);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        JsonObject response = JsonParser.parseString(QuestV2TestJson.offers()).getAsJsonObject();
+        response.addProperty("unknown", "content");
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, response.toString());
+
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        assertTrue(sink.offerTokens.isEmpty(), "an invalid envelope must not open an offer session");
+        assertTrue(sink.offerCounts.isEmpty(), "an invalid envelope must not send an OFFERS frame");
+        assertTrue(sink.messages.stream().anyMatch(message -> message.contains("offers are unavailable")));
+        assertFalse(loader.accept(null, player, UUID.randomUUID(), 0));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+    }
+
+    @Test
+    void offerResponseUuidsAllowOnlyCanonicalGroupingWithCaseRepair() throws Exception {
+        List<String> malformed = List.of("1-1-1-1-1", "aaaaaaaa00004ccc8dddeeeeeeeeeeee",
+                "{aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee}", "aaaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+        for (int index = 0; index < malformed.size(); index++) {
+            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+            JsonObject response = JsonParser.parseString(QuestV2TestJson.offers()).getAsJsonObject();
+            response.getAsJsonArray("offers").get(0).getAsJsonObject()
+                    .addProperty("quest_definition_public_id", malformed.get(index));
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, response.toString());
+            QuestV2Loader loader = new QuestV2Loader(temp.resolve("offer-uuid-" + index),
+                    new QuestV2Client(http), sink);
+            assertTrue(loader.offers(null, UUID.randomUUID()).join().isEmpty(), malformed.get(index));
+        }
+
+        FakeExchange uppercaseHttp = new FakeExchange(); RecordingSink uppercaseSink = new RecordingSink();
+        JsonObject uppercase = JsonParser.parseString(QuestV2TestJson.offers()).getAsJsonObject();
+        uppercase.getAsJsonArray("offers").get(0).getAsJsonObject()
+                .addProperty("quest_definition_public_id", "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE");
+        uppercaseHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, uppercase.toString());
+        QuestV2Loader uppercaseLoader = new QuestV2Loader(temp.resolve("offer-uuid-uppercase"),
+                new QuestV2Client(uppercaseHttp), uppercaseSink);
+        assertEquals(UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"),
+                uppercaseLoader.offers(null, UUID.randomUUID()).join().getFirst().questDefinitionPublicId());
+    }
+
+    @Test
     void heldOfferResponseCannotCrossLogoutBoundary() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         CompletableFuture<QuestV2Client.Response> held = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS);
@@ -599,6 +646,56 @@ class QuestV2LoaderTest {
                 loader.maintain(null, player);
                 assertEquals(1, http.calls(endpoint),
                         "a later maintenance tick must not resend terminal " + status + " " + kind);
+            }
+        }
+    }
+
+    @Test
+    void everyTerminalCommandRefusalMessagesOnlyItsOriginatingEpochAndNeverResends() throws Exception {
+        record Refusal(int status, String reason) {}
+        List<Refusal> refusals = List.of(
+                new Refusal(400, "invalid_request"), new Refusal(400, "unsupported_version"),
+                new Refusal(400, "invalid_identity"), new Refusal(400, "revision_ahead"),
+                new Refusal(404, "not_found"), new Refusal(409, "conflict"),
+                new Refusal(409, "stale_revision"), new Refusal(422, "choice_unavailable"),
+                new Refusal(422, "unsupported_capability"), new Refusal(401, "unauthorized"),
+                new Refusal(403, "server_not_authorized"));
+
+        for (Refusal refusal : refusals) {
+            for (boolean staleEpoch : List.of(false, true)) {
+                Path durable = temp.resolve("command-refusal-" + refusal.status() + "-" + refusal.reason()
+                        + (staleEpoch ? "-stale" : "-current"));
+                FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+                UUID player = UUID.randomUUID(); List<String> removals = new ArrayList<>();
+                QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink,
+                        Clock.systemUTC(), (pending, status, reason) -> removals.add(status + ":" + reason),
+                        Set.of(player), QuestV2Feature.ServerState.ENABLED);
+                initial(http);
+                loader.login(null, player, true);
+                loader.confirmHello(null, player,
+                        com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+
+                CompletableFuture<QuestV2Client.Response> held =
+                        http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+                assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+                byte[] request = http.bodies.getLast().clone();
+                if (staleEpoch) loader.logout(player);
+                if (!staleEpoch && Set.of("stale_revision", "choice_unavailable").contains(refusal.reason())) {
+                    initial(http);
+                }
+                String response = refusal.status() == 401 || refusal.status() == 403
+                        ? "{\"error\":\"" + refusal.reason() + "\"}"
+                        : QuestV2TestJson.refusal(refusal.reason(), 4, request);
+                held.complete(new QuestV2Client.Response(refusal.status(),
+                        response.getBytes(StandardCharsets.UTF_8), null));
+
+                assertTrue(loader.queue().all().isEmpty(), refusal.reason() + " must retire");
+                assertEquals(List.of(refusal.status() + ":" + refusal.reason()), removals);
+                assertEquals(staleEpoch ? 0 : 1, sink.messages.size(),
+                        refusal.reason() + " message must stay within its originating epoch");
+                loader.maintain(null, player);
+                assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS),
+                        refusal.reason() + " must not resend");
             }
         }
     }

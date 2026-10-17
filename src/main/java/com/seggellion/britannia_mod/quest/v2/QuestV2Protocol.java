@@ -8,13 +8,17 @@ import com.google.gson.JsonPrimitive;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** Strict parsers and the sole client-bound serializer for the v2 consumer contract. */
 public final class QuestV2Protocol {
     public static final int CONTRACT_VERSION = 2;
     public static final int MAX_BODY_BYTES = 64 * 1024;
+    private static final Pattern CANONICAL_UUID = Pattern.compile(
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
     private QuestV2Protocol() {}
 
@@ -379,6 +383,10 @@ public final class QuestV2Protocol {
     }
     private static boolean bool(JsonObject o, String k) { JsonPrimitive p=primitive(o,k); if(!p.isBoolean()) throw new IllegalArgumentException(k); return p.getAsBoolean(); }
     private static JsonPrimitive primitive(JsonObject o,String k){if(!o.has(k)||!o.get(k).isJsonPrimitive())throw new IllegalArgumentException(k);return o.getAsJsonPrimitive(k);}
-    private static UUID uuid(JsonObject o,String k){return UUID.fromString(string(o,k));}
+    static UUID uuid(JsonObject o,String k){
+        String canonical = string(o, k).toLowerCase(Locale.ROOT);
+        if (!CANONICAL_UUID.matcher(canonical).matches()) throw new IllegalArgumentException(k);
+        return UUID.fromString(canonical);
+    }
     private static UUID nullableUuid(JsonObject o,String k){return o.get(k).isJsonNull()?null:uuid(o,k);}
 }

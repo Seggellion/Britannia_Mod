@@ -8,6 +8,7 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -47,6 +48,28 @@ class QuestV2RuntimeTest {
         assertTrue(new QuestV2NoticeStore(durable.resolve("notices")).delivered(player, run));
     }
 
+    @Test
+    void everyLoadedDurableStoreRetainsItsPlayersInTheV2Cohort() throws Exception {
+        Path durable = temp.resolve("all-durable-stores");
+        UUID queued = UUID.randomUUID(); UUID followedUp = UUID.randomUUID();
+        UUID noticed = UUID.randomUUID(); UUID activated = UUID.randomUUID();
+        UUID replayIdentity = UUID.randomUUID();
+        new QuestV2QueueStore(durable.resolve("queue")).enqueue(new QuestV2QueueStore.Pending(
+                UUID.randomUUID(), queued, QuestV2QueueStore.Kind.COMMAND, replayIdentity,
+                commandBody(replayIdentity), 0, 0));
+        new QuestV2FollowupStore(durable.resolve("followups")).add(followedUp, UUID.randomUUID());
+        new QuestV2NoticeStore(durable.resolve("notices")).markDelivered(noticed, UUID.randomUUID());
+        new QuestV2ModeStore(durable.resolve("modes")).activate(activated);
+
+        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(), emptySink(),
+                java.time.Clock.systemUTC(), (pending, status, reason) -> {}, Set.of(),
+                QuestV2Feature.ServerState.SUSPENDED);
+        assertEquals(Set.of(queued, followedUp, noticed, activated), loader.durablePlayers());
+        for (UUID player : loader.durablePlayers()) {
+            assertEquals(QuestV2Feature.Cohort.RETAINED, loader.cohort(player));
+        }
+    }
+
     private static byte[] commandBody(UUID replayIdentity) {
         return ("{\"contract_version\":2,\"run_public_id\":\"30000000-0000-4000-8000-000000000001\"," +
                 "\"command_replay_identity\":\"" + replayIdentity + "\",\"request_uuid\":\"" +
@@ -55,11 +78,15 @@ class QuestV2RuntimeTest {
     }
 
     private static QuestV2Loader loader(Path durable) throws Exception {
-        return new QuestV2Loader(durable, new QuestV2Client(), new QuestV2Loader.ClientSink() {
+        return new QuestV2Loader(durable, new QuestV2Client(), emptySink());
+    }
+
+    private static QuestV2Loader.ClientSink emptySink() {
+        return new QuestV2Loader.ClientSink() {
             @Override public void journal(UUID playerUuid, byte[] allowlistedProjection) {}
             @Override public boolean terminalNotice(UUID playerUuid, byte[] fiveFieldNotice) { return false; }
             @Override public void message(UUID playerUuid, String message) {}
-        });
+        };
     }
 
     @SuppressWarnings("unchecked")

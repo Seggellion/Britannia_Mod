@@ -91,6 +91,10 @@ public final class QuestV2QueueStore {
 
     public synchronized List<Pending> all() { return List.copyOf(pending); }
 
+    synchronized Set<UUID> players() {
+        return pending.stream().map(Pending::playerUuid).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     public synchronized boolean hasPending(UUID player) {
         return pending.stream().anyMatch(item -> item.playerUuid().equals(player));
     }

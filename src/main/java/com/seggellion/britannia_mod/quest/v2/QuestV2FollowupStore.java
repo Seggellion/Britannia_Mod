@@ -63,6 +63,10 @@ final class QuestV2FollowupStore {
         return pending.stream().anyMatch(value -> value.playerUuid().equals(playerUuid));
     }
 
+    synchronized Set<UUID> players() {
+        return pending.stream().map(Pending::playerUuid).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     private void load() throws IOException {
         if (!Files.exists(file)) return;
         JsonElement root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));

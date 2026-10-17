@@ -102,6 +102,50 @@ class QuestV2ProtocolTest {
     }
 
     @Test
+    void journalRequirementsAndWriteAnswersRejectEveryNonCanonicalUuidSpelling() {
+        List<String> malformed = List.of("1-1-1-1-1", "aaaaaaaa00004ccc8dddeeeeeeeeeeee",
+                "{aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee}", "aaaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+        JsonObject request = commandRequest("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+        for (String value : malformed) {
+            JsonObject journal = journal();
+            journal.getAsJsonArray("runs").get(0).getAsJsonObject().getAsJsonObject("run")
+                    .addProperty("public_id", value);
+            assertJournalRefused(journal);
+
+            JsonObject requirements = requirements(false);
+            requirements.addProperty("run_public_id", value);
+            assertRequirementsRefused(requirements);
+
+            JsonObject answer = JsonParser.parseString(QuestV2TestJson.applied(bytes(request))).getAsJsonObject();
+            answer.addProperty("run_public_id", value);
+            assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.terminalAnswer(
+                    QuestV2QueueStore.Kind.COMMAND, bytes(request), 200, bytes(answer)), value);
+        }
+    }
+
+    @Test
+    void journalRequirementsAndWriteAnswersAcceptUppercaseCanonicalUuidsAsLowercase() {
+        String lower = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+        String upper = lower.toUpperCase(java.util.Locale.ROOT);
+        UUID expected = UUID.fromString(lower);
+
+        JsonObject journal = journal();
+        journal.getAsJsonArray("runs").get(0).getAsJsonObject().getAsJsonObject("run")
+                .addProperty("public_id", upper);
+        assertEquals(expected, QuestV2Protocol.parseJournal(bytes(journal)).runs().getFirst().runPublicId());
+
+        JsonObject requirements = requirements(false);
+        requirements.addProperty("run_public_id", upper);
+        assertEquals(expected, QuestV2Protocol.parseRequirements(bytes(requirements)).runPublicId());
+
+        JsonObject request = commandRequest(lower);
+        JsonObject answer = JsonParser.parseString(QuestV2TestJson.applied(bytes(request))).getAsJsonObject();
+        answer.addProperty("run_public_id", upper);
+        assertEquals(expected, QuestV2Protocol.terminalAnswer(QuestV2QueueStore.Kind.COMMAND,
+                bytes(request), 200, bytes(answer)).runPublicId());
+    }
+
+    @Test
     void revisionTwoAcceptedRunAndOptionalGroupRemainRenderable() {
         QuestV2Models.ObjectiveGroup optional = new QuestV2Models.ObjectiveGroup(UUID.randomUUID(),
                 "optional", null, List.of());
@@ -279,6 +323,17 @@ class QuestV2ProtocolTest {
 
     private static JsonObject requirements(boolean terminal) {
         return JsonParser.parseString(QuestV2TestJson.requirements(terminal)).getAsJsonObject();
+    }
+
+    private static JsonObject commandRequest(String runPublicId) {
+        JsonObject request = new JsonObject(); request.addProperty("contract_version", 2);
+        request.addProperty("run_public_id", runPublicId);
+        request.addProperty("command_replay_identity", "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff");
+        request.addProperty("request_uuid", "cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa");
+        request.addProperty("expected_revision", 4);
+        JsonObject command = new JsonObject(); command.addProperty("kind", "choose");
+        command.addProperty("choice_key", "choice"); request.add("command", command);
+        return request;
     }
 
     private static void fillTo(JsonArray values, int size) {

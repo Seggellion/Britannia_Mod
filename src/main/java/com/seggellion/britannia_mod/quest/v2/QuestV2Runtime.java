@@ -40,30 +40,34 @@ public final class QuestV2Runtime {
         if (existing != null) return existing;
         ServerCredentials credentials = ServerAuthRegistry.credentials(server).orElse(null);
         Path durable = durableDirectory(server);
-        final Set<UUID> retained;
-        try {
-            retained = QuestV2ModeStore.readPlayers(durable.resolve("modes"));
-        } catch (IOException | RuntimeException failure) {
-            FAILED_CLOSED.add(server);
-            LOGGER.error("Quest v2 durable mode store is unreadable; routing fails closed", failure);
-            return null;
+        // Load and validate every durable store before deciding that this server was never enabled.
+        // The tentative state controls writability only; it is SUSPENDED for a disabled server, so
+        // validation cannot create or rewrite files while discovering its durable cohort.
+        QuestV2Feature.ServerState tentative = credentials == null
+                ? QuestV2Feature.ServerState.SUSPENDED : QuestV2Feature.state(credentials, Set.of());
+        if (tentative == QuestV2Feature.ServerState.NEVER_ENABLED) {
+            tentative = QuestV2Feature.ServerState.SUSPENDED;
         }
-        // A missing/invalid current credential file cannot erase durable cohort membership.  Such
-        // players remain v2 and suspended until configuration is restored; they never fall into v1.
-        if (credentials == null && retained.isEmpty()) {
-            String unavailable = ServerAuthRegistry.unavailableReason(server);
-            if ("credentials_invalid".equals(unavailable) || "integrated_server_disabled".equals(unavailable)) {
-                FAILED_CLOSED.add(server);
-            }
-            return null;
-        }
-        QuestV2Feature.ServerState state = credentials == null
-                ? QuestV2Feature.ServerState.SUSPENDED : QuestV2Feature.state(credentials, retained);
-        if (state == QuestV2Feature.ServerState.NEVER_ENABLED) return null;
         try {
             QuestV2Loader created = new QuestV2Loader(durable, new QuestV2Client(), new PacketSink(server),
                     Clock.systemUTC(), QuestV2Loader::logRemovalForRuntime,
-                    credentials == null ? Set.of() : credentials.questV2Players(), state);
+                    credentials == null ? Set.of() : credentials.questV2Players(), tentative);
+            Set<UUID> retained = created.durablePlayers();
+            if (credentials == null && retained.isEmpty()) {
+                String unavailable = ServerAuthRegistry.unavailableReason(server);
+                if ("credentials_invalid".equals(unavailable) || "integrated_server_disabled".equals(unavailable)) {
+                    FAILED_CLOSED.add(server);
+                } else {
+                    FAILED_CLOSED.remove(server);
+                }
+                return null;
+            }
+            QuestV2Feature.ServerState state = credentials == null
+                    ? QuestV2Feature.ServerState.SUSPENDED : QuestV2Feature.state(credentials, retained);
+            if (state == QuestV2Feature.ServerState.NEVER_ENABLED) {
+                FAILED_CLOSED.remove(server);
+                return null;
+            }
             LOADERS.put(server, created);
             FAILED_CLOSED.remove(server);
             return created;

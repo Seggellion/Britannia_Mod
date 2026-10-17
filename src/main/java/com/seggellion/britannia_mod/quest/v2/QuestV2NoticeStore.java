@@ -36,6 +36,11 @@ final class QuestV2NoticeStore {
         return delivered.contains(key(player, run));
     }
 
+    synchronized Set<UUID> players() {
+        return delivered.stream().map(line -> UUID.fromString(line.substring(0, line.indexOf(' '))))
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     synchronized void markDelivered(UUID player, UUID run) throws IOException {
         String key = key(player, run);
         if (delivered.contains(key)) return;
