@@ -21,7 +21,7 @@ public final class QuestV2ClientSession {
     public static synchronized boolean compatible() { return compatible; }
 
     public static synchronized boolean accept(UUID token, int index) {
-        if (!compatible) return false;
+        if (!compatible || !QuestV2ClientOffers.beginSubmission(token)) return false;
         NetworkHandler.sendToServer(new ServerboundQuestV2AcceptPayload(token, index));
         return true;
     }

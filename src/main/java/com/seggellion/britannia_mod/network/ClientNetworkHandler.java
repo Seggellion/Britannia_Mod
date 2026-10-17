@@ -86,6 +86,9 @@ public class ClientNetworkHandler {
         if (com.seggellion.britannia_mod.quest.v2.QuestV2ClientOffers.state() != null) {
             Minecraft.getInstance().setScreen(
                     new com.seggellion.britannia_mod.client.gui.QuestV2OfferScreen());
+        } else if (Minecraft.getInstance().screen
+                instanceof com.seggellion.britannia_mod.client.gui.QuestV2OfferScreen) {
+            Minecraft.getInstance().setScreen(null);
         }
     }
 

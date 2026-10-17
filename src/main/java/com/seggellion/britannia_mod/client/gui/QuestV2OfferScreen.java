@@ -27,9 +27,11 @@ public final class QuestV2OfferScreen extends Screen {
         firstOffer = page.firstOffer();
         for (int index : page.offerIndices()) {
             int selected = index;
-            addRenderableWidget(Button.builder(Component.literal("Accept quest " + (index + 1)), button -> {
-                if (QuestV2ClientSession.accept(offers.token(), selected)) onClose();
-            }).bounds(Math.max(8, width / 2 - 75), 30 + (index - page.firstOffer()) * 24, 150, 20).build());
+            Button accept = Button.builder(Component.literal("Accept quest " + (index + 1)), button -> {
+                if (QuestV2ClientSession.accept(offers.token(), selected)) refreshWidgets();
+            }).bounds(Math.max(8, width / 2 - 75), 30 + (index - page.firstOffer()) * 24, 150, 20).build();
+            accept.active = QuestV2ClientOffers.canAccept();
+            addRenderableWidget(accept);
         }
         int bottom = Math.max(8, height - 28);
         if (page.hasPrevious()) addRenderableWidget(Button.builder(Component.literal("Previous"), button -> {

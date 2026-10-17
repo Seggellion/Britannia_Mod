@@ -126,6 +126,88 @@ class QuestV2ClientTransportTest {
     }
 
     @Test
+    void round16TerminalAndJournalNumbersAreExactAndMutationIsAtomic() {
+        QuestV2ClientJournal.install(new String(
+                QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))),
+                java.nio.charset.StandardCharsets.UTF_8));
+        List<JsonObject> terminalBefore = QuestV2ClientJournal.runs();
+        String validNotice = JsonParser.parseString(QuestV2TestJson.requirements(true)).getAsJsonObject()
+                .getAsJsonObject("terminal_notice").toString();
+
+        for (String bad : List.of("2.5", "4294967298", "-2", "\"2\"")) {
+            String frame = validNotice.replaceFirst("\"contract_version\":2", "\"contract_version\":" + bad);
+            assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.terminal(frame), bad);
+            assertEquals(terminalBefore, QuestV2ClientJournal.runs(), bad);
+            assertNull(QuestV2ClientJournal.lastOutcome(), bad);
+        }
+        for (String bad : List.of("4.5", "9223372036854775808")) {
+            String frame = validNotice.replaceFirst("\"revision\":4", "\"revision\":" + bad);
+            assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.terminal(frame), bad);
+            assertEquals(terminalBefore, QuestV2ClientJournal.runs(), bad);
+        }
+        for (String good : List.of("2", "2.0", "2e0")) {
+            QuestV2ClientJournal.install(new String(
+                    QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            String frame = validNotice.replaceFirst("\"contract_version\":2", "\"contract_version\":" + good)
+                    .replaceFirst("\"revision\":4", "\"revision\":4.0");
+            assertNotNull(QuestV2ClientJournal.terminal(frame), good);
+        }
+
+        QuestV2ClientJournal.install(new String(
+                QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))),
+                java.nio.charset.StandardCharsets.UTF_8));
+        List<JsonObject> journalBefore = QuestV2ClientJournal.runs();
+        String journal = new String(QuestV2Protocol.clientJournal(List.of()), java.nio.charset.StandardCharsets.UTF_8);
+        for (String bad : List.of("2.5", "4294967298")) {
+            String frame = journal.replaceFirst("\"contract_version\":2", "\"contract_version\":" + bad);
+            assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.install(frame), bad);
+            assertEquals(journalBefore, QuestV2ClientJournal.runs(), bad);
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> QuestV2ClientJournal.install("{\"contract_version\":2,\"runs\":[}]}"));
+        assertEquals(journalBefore, QuestV2ClientJournal.runs());
+    }
+
+    @Test
+    void round16OffersStateDisablesSubmissionUntilSameTokenReplyAndClosesOnZeroCount() {
+        UUID first = UUID.randomUUID(), replacement = UUID.randomUUID();
+        QuestV2ClientOffers.clear();
+        QuestV2ClientOffers.install(first, 2);
+        assertTrue(beginOfferSubmission(first));
+        assertFalse(beginOfferSubmission(first));
+        assertFalse(canAcceptOffer());
+        QuestV2ClientOffers.install(first, 2);
+        assertTrue(canAcceptOffer());
+        QuestV2ClientOffers.install(first, 0);
+        assertNull(QuestV2ClientOffers.state());
+        QuestV2ClientOffers.install(replacement, 0);
+        assertEquals(replacement, QuestV2ClientOffers.state().token());
+        assertEquals(0, QuestV2ClientOffers.state().count());
+        assertFalse(canAcceptOffer());
+        QuestV2ClientOffers.install(UUID.randomUUID(), 1);
+        assertEquals(1, QuestV2ClientOffers.state().count());
+        assertTrue(canAcceptOffer());
+        QuestV2ClientOffers.clear();
+    }
+
+    private static boolean beginOfferSubmission(UUID token) {
+        try {
+            return (boolean) QuestV2ClientOffers.class.getMethod("beginSubmission", UUID.class).invoke(null, token);
+        } catch (ReflectiveOperationException missing) {
+            throw new AssertionError("client offer state has no submission latch", missing);
+        }
+    }
+
+    private static boolean canAcceptOffer() {
+        try {
+            return (boolean) QuestV2ClientOffers.class.getMethod("canAccept").invoke(null);
+        } catch (ReflectiveOperationException missing) {
+            throw new AssertionError("client offer state cannot expose whether accepting is enabled", missing);
+        }
+    }
+
+    @Test
     void unknownUsesTheLegacyJournalUntilTheServerSelectsV2() {
         QuestV2ClientJournal.unknown();
         assertEquals(QuestV2ClientJournal.Mode.UNKNOWN, QuestV2ClientJournal.mode());

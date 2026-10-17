@@ -3,7 +3,6 @@ package com.seggellion.britannia_mod.quest.v2;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.ArrayList;
@@ -21,10 +20,19 @@ public final class QuestV2ClientJournal {
     private QuestV2ClientJournal() {}
 
     public static synchronized void install(String json) {
-        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-        if (root.get("contract_version").getAsInt() != 2) return;
+        JsonElement parsed = QuestV2StrictJson.read(json.getBytes(StandardCharsets.UTF_8));
+        if (!parsed.isJsonObject()) throw new IllegalArgumentException("journal is not an object");
+        JsonObject root = parsed.getAsJsonObject();
+        if (!root.keySet().equals(Set.of("contract_version", "runs"))
+                || QuestV2Protocol.integer(root, "contract_version") != QuestV2Protocol.CONTRACT_VERSION
+                || !root.get("runs").isJsonArray()) {
+            throw new IllegalArgumentException("journal envelope");
+        }
         List<JsonObject> replacement = new ArrayList<>();
-        for (JsonElement run : root.getAsJsonArray("runs")) replacement.add(run.getAsJsonObject().deepCopy());
+        for (JsonElement run : root.getAsJsonArray("runs")) {
+            if (!run.isJsonObject()) throw new IllegalArgumentException("journal run is not an object");
+            replacement.add(run.getAsJsonObject().deepCopy());
+        }
         mode = Mode.V2;
         runs = List.copyOf(replacement);
     }
@@ -34,9 +42,7 @@ public final class QuestV2ClientJournal {
         if (!parsed.isJsonObject()) throw new IllegalArgumentException("terminal notice is not an object");
         JsonObject root = parsed.getAsJsonObject();
         if (!root.keySet().equals(Set.of("contract_version", "run"))
-                || !root.get("contract_version").isJsonPrimitive()
-                || !root.get("contract_version").getAsJsonPrimitive().isNumber()
-                || root.get("contract_version").getAsInt() != 2
+                || QuestV2Protocol.integer(root, "contract_version") != QuestV2Protocol.CONTRACT_VERSION
                 || !root.get("run").isJsonObject()) {
             throw new IllegalArgumentException("terminal notice envelope");
         }
@@ -46,15 +52,7 @@ public final class QuestV2ClientJournal {
             throw new IllegalArgumentException("terminal notice run");
         }
         UUID id = QuestV2StrictJson.canonicalUuid(string(run, "public_id").toLowerCase(java.util.Locale.ROOT));
-        if (!run.get("revision").isJsonPrimitive() || !run.get("revision").getAsJsonPrimitive().isNumber()) {
-            throw new IllegalArgumentException("terminal notice revision");
-        }
-        long revision;
-        try {
-            revision = run.get("revision").getAsBigDecimal().longValueExact();
-        } catch (ArithmeticException | NumberFormatException malformed) {
-            throw new IllegalArgumentException("terminal notice revision", malformed);
-        }
+        long revision = QuestV2Protocol.longValue(run, "revision");
         String outcome = string(run, "outcome");
         if (revision < 0 || !Set.of("success", "failure", "abandoned").contains(outcome)) {
             throw new IllegalArgumentException("terminal notice values");

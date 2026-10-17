@@ -18,6 +18,7 @@ import com.seggellion.britannia_mod.quest.ServerQuestTable;
 import com.seggellion.britannia_mod.quest.events.QuestEventHandlers;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Client;
 import com.seggellion.britannia_mod.quest.v2.QuestV2ClientJournal;
+import com.seggellion.britannia_mod.quest.v2.QuestV2ClientOffers;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Loader;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Models;
 import com.seggellion.britannia_mod.quest.v2.QuestV2QueueStore;
@@ -725,12 +726,34 @@ public final class QuestV2ConsumerGameTests {
         }
 
         private void accept() {
+            UUID token = sink.offerTokens.getLast();
+            check(QuestV2ClientOffers.beginSubmission(token), "client did not enter submitting state");
+            try {
+                Files.createDirectory(durableDirectory.resolve("queue/pending.json.tmp"));
+            } catch (IOException failure) {
+                cleanup(); helper.fail("could not install acceptance-save blocker: " + failure.getMessage()); return;
+            }
+            NetworkHandler.handleQuestV2Accept(player, new ServerboundQuestV2AcceptPayload(token, 0));
+            await(() -> sink.offerCounts.size() == 2, this::retryAcceptance, 80);
+        }
+
+        private void retryAcceptance() {
+            UUID token = sink.offerTokens.getLast();
+            check(sink.offerTokens.getFirst().equals(token), "failed save did not re-offer the same token");
+            check(QuestV2ClientOffers.canAccept(), "same-token re-offer did not re-enable accepting");
+            check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES) == 0,
+                    "failed persistence sent an acceptance to Rails");
+            try {
+                Files.delete(durableDirectory.resolve("queue/pending.json.tmp"));
+            } catch (IOException failure) {
+                cleanup(); helper.fail("could not remove acceptance-save blocker: " + failure.getMessage()); return;
+            }
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 200, OfferAcceptanceScenario::acceptedJson);
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
                     ignored -> fixture("requirements.json").getAsJsonObject("open").toString());
             journalCycle(rails, false);
-            NetworkHandler.handleQuestV2Accept(player,
-                    new ServerboundQuestV2AcceptPayload(sink.offerTokens.getLast(), 0));
+            check(QuestV2ClientOffers.beginSubmission(token), "client could not submit the preserved offer retry");
+            NetworkHandler.handleQuestV2Accept(player, new ServerboundQuestV2AcceptPayload(token, 0));
             await(() -> loader.isV2Player(player.getUUID()) && loader.queue().all().isEmpty()
                     && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) == 3, this::retained, 100);
         }
@@ -757,7 +780,9 @@ public final class QuestV2ConsumerGameTests {
             check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES) == 1, "accept payload did not enqueue acceptance");
             check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_INTERACT) == 0,
                     "RETAINED interaction fell through to v1 INTERACT");
-            check(sink.offerCounts.equals(List.of(1)), "OFFERS frame did not carry the one interface-only offer");
+            check(sink.offerCounts.equals(List.of(1, 1, 0)),
+                    "OFFERS frames did not open, re-enable, then close the preserved session: " + sink.offerCounts);
+            check(QuestV2ClientOffers.state() == null, "successful retry did not close the client offer session");
             cleanup(); helper.succeed();
         }
 

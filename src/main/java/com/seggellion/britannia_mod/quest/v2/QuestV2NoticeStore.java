@@ -1,19 +1,17 @@
 package com.seggellion.britannia_mod.quest.v2;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
-/** Append-only local proof that a terminal notice has already crossed to this player. */
+/** Local proof that a terminal notice has already crossed to this player. */
 final class QuestV2NoticeStore {
     private final Path file;
+    private final QuestV2AtomicFile.Operations operations;
     private final Set<String> delivered = new HashSet<>();
 
     QuestV2NoticeStore(Path directory) throws IOException {
@@ -21,7 +19,12 @@ final class QuestV2NoticeStore {
     }
 
     QuestV2NoticeStore(Path directory, boolean createDirectories) throws IOException {
+        this(directory, createDirectories, null);
+    }
+
+    QuestV2NoticeStore(Path directory, boolean createDirectories, QuestV2AtomicFile.Operations operations) throws IOException {
         if (createDirectories) Files.createDirectories(directory); file = directory.resolve("delivered.log");
+        this.operations = operations;
         if (Files.exists(file)) {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 String[] fields = line.split(" ", -1);
@@ -45,10 +48,13 @@ final class QuestV2NoticeStore {
     synchronized void markDelivered(UUID player, UUID run) throws IOException {
         String key = key(player, run);
         if (delivered.contains(key)) return;
-        byte[] line = (key + "\n").getBytes(StandardCharsets.UTF_8);
-        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
-            QuestV2StrictJson.writeFully(channel, ByteBuffer.wrap(line)); channel.force(true);
-        }
+        Set<String> replacement = new HashSet<>(delivered);
+        replacement.add(key);
+        String snapshot = replacement.stream().sorted()
+                .collect(java.util.stream.Collectors.joining("\n", "", "\n"));
+        byte[] bytes = snapshot.getBytes(StandardCharsets.UTF_8);
+        if (operations == null) QuestV2AtomicFile.replace(file, bytes);
+        else QuestV2AtomicFile.replace(file, bytes, operations);
         delivered.add(key);
     }
 

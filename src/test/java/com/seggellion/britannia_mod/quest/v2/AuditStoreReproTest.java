@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
@@ -99,5 +100,184 @@ class AuditStoreReproTest {
         Files.write(queue.resolve("pending.json"), original);
         assertThrows(Exception.class, () -> new QuestV2QueueStore(queue));
         assertArrayEquals(original, Files.readAllBytes(queue.resolve("pending.json")));
+    }
+
+    @Test void round16ModeSaveUsesAtomicReplacementAndLeavesLiveSnapshotUntouchedOnFailure() throws Exception {
+        Path directory = temp.resolve("round16-modes");
+        Files.createDirectories(directory);
+        UUID existing = UUID.randomUUID(), added = UUID.randomUUID();
+        Path live = directory.resolve("players.log");
+        byte[] original = (existing + "\n").getBytes(StandardCharsets.UTF_8);
+        Files.write(live, original);
+        Files.createDirectory(directory.resolve("players.log.tmp"));
+        QuestV2ModeStore store = new QuestV2ModeStore(directory);
+
+        assertThrows(java.io.IOException.class, () -> store.activate(added));
+        assertArrayEquals(original, Files.readAllBytes(live));
+        assertFalse(store.contains(added));
+        assertEquals(java.util.Set.of(existing), new QuestV2ModeStore(directory).players());
+    }
+
+    @Test void round16NoticeSaveUsesAtomicReplacementAndLeavesLiveSnapshotUntouchedOnFailure() throws Exception {
+        Path directory = temp.resolve("round16-notices");
+        Files.createDirectories(directory);
+        UUID player = UUID.randomUUID(), existing = UUID.randomUUID(), added = UUID.randomUUID();
+        Path live = directory.resolve("delivered.log");
+        byte[] original = (player + " " + existing + "\n").getBytes(StandardCharsets.UTF_8);
+        Files.write(live, original);
+        Files.createDirectory(directory.resolve("delivered.log.tmp"));
+        QuestV2NoticeStore store = new QuestV2NoticeStore(directory);
+
+        assertThrows(java.io.IOException.class, () -> store.markDelivered(player, added));
+        assertArrayEquals(original, Files.readAllBytes(live));
+        assertFalse(store.delivered(player, added));
+        assertTrue(new QuestV2NoticeStore(directory).delivered(player, existing));
+    }
+
+    @Test void round16StoresIgnoreStaleTemporarySnapshotsAndStillFailClosedOnMalformedLiveData() throws Exception {
+        UUID player = UUID.randomUUID(), run = UUID.randomUUID();
+        Path modes = temp.resolve("round16-stale-modes"); Files.createDirectories(modes);
+        Files.writeString(modes.resolve("players.log"), player + "\n", StandardCharsets.UTF_8);
+        Files.writeString(modes.resolve("players.log.tmp"), "not-state", StandardCharsets.UTF_8);
+        assertEquals(java.util.Set.of(player), new QuestV2ModeStore(modes).players());
+
+        Path notices = temp.resolve("round16-stale-notices"); Files.createDirectories(notices);
+        Files.writeString(notices.resolve("delivered.log"), player + " " + run + "\n", StandardCharsets.UTF_8);
+        Files.writeString(notices.resolve("delivered.log.tmp"), "not-state", StandardCharsets.UTF_8);
+        assertTrue(new QuestV2NoticeStore(notices).delivered(player, run));
+
+        byte[] malformed = "malformed\n".getBytes(StandardCharsets.UTF_8);
+        Files.write(notices.resolve("delivered.log"), malformed);
+        assertThrows(Exception.class, () -> new QuestV2NoticeStore(notices));
+        assertArrayEquals(malformed, Files.readAllBytes(notices.resolve("delivered.log")));
+    }
+
+    @Test void round16AtomicReplacementCompletesOneByteWritesBeforeForceAndMove() throws Exception {
+        Path live = temp.resolve("atomic-one-byte.log");
+        byte[] replacement = "complete replacement\n".getBytes(StandardCharsets.UTF_8);
+        Files.writeString(live, "original\n", StandardCharsets.UTF_8);
+        QuestV2AtomicFile.Operations system = QuestV2AtomicFile.systemOperations();
+        java.util.concurrent.atomic.AtomicInteger writes = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean forced = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean moved = new java.util.concurrent.atomic.AtomicBoolean();
+        QuestV2AtomicFile.Operations oneByteOperations = new QuestV2AtomicFile.Operations() {
+            @Override public QuestV2AtomicFile.DurableChannel open(Path temporary) throws java.io.IOException {
+                QuestV2AtomicFile.DurableChannel delegate = system.open(temporary);
+                return new QuestV2AtomicFile.DurableChannel() {
+                    @Override public int write(ByteBuffer bytes) throws java.io.IOException {
+                        int originalLimit = bytes.limit();
+                        bytes.limit(Math.min(bytes.position() + 1, originalLimit));
+                        try {
+                            writes.incrementAndGet();
+                            return delegate.write(bytes);
+                        } finally {
+                            bytes.limit(originalLimit);
+                        }
+                    }
+                    @Override public void force() throws java.io.IOException {
+                        delegate.force();
+                        forced.set(true);
+                    }
+                    @Override public void close() throws java.io.IOException { delegate.close(); }
+                };
+            }
+            @Override public void move(Path temporary, Path destination, boolean atomic) throws java.io.IOException {
+                system.move(temporary, destination, atomic);
+                moved.set(true);
+            }
+        };
+
+        QuestV2AtomicFile.replace(live, replacement, oneByteOperations);
+
+        assertEquals(replacement.length, writes.get());
+        assertTrue(forced.get());
+        assertTrue(moved.get());
+        assertArrayEquals(replacement, Files.readAllBytes(live));
+    }
+
+    @Test void round16AtomicReplacementRefusesPartialZeroProgressForceAndMoveFailures() throws Exception {
+        for (String failure : List.of("partial", "zero", "force", "move")) {
+            Path live = temp.resolve("atomic-" + failure + ".log");
+            byte[] original = "original\n".getBytes(StandardCharsets.UTF_8);
+            byte[] replacement = "replacement\n".getBytes(StandardCharsets.UTF_8);
+            Files.write(live, original);
+
+            assertThrows(java.io.IOException.class,
+                    () -> QuestV2AtomicFile.replace(live, replacement, failingOperations(failure)), failure);
+            assertArrayEquals(original, Files.readAllBytes(live), failure);
+
+            QuestV2AtomicFile.replace(live, replacement);
+            assertArrayEquals(replacement, Files.readAllBytes(live), failure + " retry");
+        }
+    }
+
+    @Test void round16NoticeStorePartialAndForceFailuresRecoverAndReloadEveryProof() throws Exception {
+        for (String failure : List.of("partial", "force")) {
+            Path directory = temp.resolve("notice-recovery-" + failure); Files.createDirectories(directory);
+            UUID player = UUID.randomUUID(), earlier = UUID.randomUUID(), added = UUID.randomUUID();
+            Path live = directory.resolve("delivered.log");
+            byte[] original = (player + " " + earlier + "\n").getBytes(StandardCharsets.UTF_8);
+            Files.write(live, original);
+            QuestV2NoticeStore store = new QuestV2NoticeStore(directory, true, failOnceOperations(failure));
+
+            assertThrows(java.io.IOException.class, () -> store.markDelivered(player, added), failure);
+            assertArrayEquals(original, Files.readAllBytes(live), failure);
+            assertFalse(store.delivered(player, added), failure);
+
+            store.markDelivered(player, added);
+            assertTrue(store.delivered(player, added), failure + " retry");
+            QuestV2NoticeStore restarted = new QuestV2NoticeStore(directory);
+            assertTrue(restarted.delivered(player, earlier), failure + " earlier reload");
+            assertTrue(restarted.delivered(player, added), failure + " added reload");
+        }
+    }
+
+    private static QuestV2AtomicFile.Operations failingOperations(String failure) {
+        return new QuestV2AtomicFile.Operations() {
+            @Override public QuestV2AtomicFile.DurableChannel open(Path temporary) {
+                return new QuestV2AtomicFile.DurableChannel() {
+                    private int writes;
+                    @Override public int write(ByteBuffer bytes) throws java.io.IOException {
+                        if (failure.equals("zero")) return 0;
+                        if (failure.equals("partial") && writes++ > 0) throw new java.io.IOException("partial write");
+                        int count = failure.equals("partial") ? Math.min(3, bytes.remaining()) : bytes.remaining();
+                        bytes.position(bytes.position() + count);
+                        return count;
+                    }
+                    @Override public void force() throws java.io.IOException {
+                        if (failure.equals("force")) throw new java.io.IOException("force failed");
+                    }
+                    @Override public void close() {}
+                };
+            }
+            @Override public void move(Path temporary, Path live, boolean atomic) throws java.io.IOException {
+                throw new java.io.IOException(failure.equals("move") ? "move failed" : "unexpected move");
+            }
+        };
+    }
+
+    private static QuestV2AtomicFile.Operations failOnceOperations(String failure) {
+        java.util.concurrent.atomic.AtomicBoolean fail = new java.util.concurrent.atomic.AtomicBoolean(true);
+        QuestV2AtomicFile.Operations system = QuestV2AtomicFile.systemOperations();
+        return new QuestV2AtomicFile.Operations() {
+            @Override public QuestV2AtomicFile.DurableChannel open(Path temporary) throws java.io.IOException {
+                if (!fail.getAndSet(false)) return system.open(temporary);
+                return new QuestV2AtomicFile.DurableChannel() {
+                    private int writes;
+                    @Override public int write(ByteBuffer bytes) throws java.io.IOException {
+                        if (failure.equals("partial") && writes++ > 0) throw new java.io.IOException("partial write");
+                        int count = failure.equals("partial") ? Math.min(3, bytes.remaining()) : bytes.remaining();
+                        bytes.position(bytes.position() + count); return count;
+                    }
+                    @Override public void force() throws java.io.IOException {
+                        if (failure.equals("force")) throw new java.io.IOException("force failed");
+                    }
+                    @Override public void close() {}
+                };
+            }
+            @Override public void move(Path temporary, Path live, boolean atomic) throws java.io.IOException {
+                system.move(temporary, live, atomic);
+            }
+        };
     }
 }

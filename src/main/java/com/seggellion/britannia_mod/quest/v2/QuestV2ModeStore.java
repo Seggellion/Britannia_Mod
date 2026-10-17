@@ -1,12 +1,9 @@
 package com.seggellion.britannia_mod.quest.v2;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -14,6 +11,7 @@ import java.util.UUID;
 /** Durable negotiated-mode proof. Legacy players are absent and remain on the v1 journal. */
 final class QuestV2ModeStore {
     private final Path file;
+    private final QuestV2AtomicFile.Operations operations;
     private final Set<UUID> players = new HashSet<>();
 
     QuestV2ModeStore(Path directory) throws IOException {
@@ -21,8 +19,13 @@ final class QuestV2ModeStore {
     }
 
     QuestV2ModeStore(Path directory, boolean createDirectories) throws IOException {
+        this(directory, createDirectories, null);
+    }
+
+    QuestV2ModeStore(Path directory, boolean createDirectories, QuestV2AtomicFile.Operations operations) throws IOException {
         if (createDirectories) Files.createDirectories(directory);
         file = directory.resolve("players.log");
+        this.operations = operations;
         players.addAll(readPlayers(directory));
     }
 
@@ -46,12 +49,13 @@ final class QuestV2ModeStore {
 
     synchronized void activate(UUID player) throws IOException {
         if (players.contains(player)) return;
-        byte[] line = (player + "\n").getBytes(StandardCharsets.UTF_8);
-        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE,
-                StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
-            QuestV2StrictJson.writeFully(channel, ByteBuffer.wrap(line));
-            channel.force(true);
-        }
+        Set<UUID> replacement = new HashSet<>(players);
+        replacement.add(player);
+        String snapshot = replacement.stream().sorted().map(UUID::toString)
+                .collect(java.util.stream.Collectors.joining("\n", "", "\n"));
+        byte[] bytes = snapshot.getBytes(StandardCharsets.UTF_8);
+        if (operations == null) QuestV2AtomicFile.replace(file, bytes);
+        else QuestV2AtomicFile.replace(file, bytes, operations);
         players.add(player);
     }
 }

@@ -375,7 +375,7 @@ public final class QuestV2Protocol {
     private static JsonArray array(JsonObject o, String k) { if (!o.has(k) || !o.get(k).isJsonArray()) throw new IllegalArgumentException(k); return o.getAsJsonArray(k); }
     private static String string(JsonObject o, String k) { if (!o.has(k) || !o.get(k).isJsonPrimitive() || !o.get(k).getAsJsonPrimitive().isString()) throw new IllegalArgumentException(k); return o.get(k).getAsString(); }
     private static String nullableString(JsonObject o, String k) { return o.has(k) && !o.get(k).isJsonNull() ? string(o, k) : null; }
-    private static int integer(JsonObject o, String k) {
+    static int integer(JsonObject o, String k) {
         JsonPrimitive primitive = primitive(o, k);
         if (!primitive.isNumber()) throw new IllegalArgumentException(k);
         try {
@@ -384,7 +384,7 @@ public final class QuestV2Protocol {
             throw new IllegalArgumentException(k, malformed);
         }
     }
-    private static long longValue(JsonObject o, String k) {
+    static long longValue(JsonObject o, String k) {
         JsonPrimitive primitive = primitive(o, k);
         if (!primitive.isNumber()) throw new IllegalArgumentException(k);
         try {
