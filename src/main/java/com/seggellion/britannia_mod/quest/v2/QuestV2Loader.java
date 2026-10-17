@@ -255,7 +255,7 @@ public final class QuestV2Loader {
         return true;
     }
 
-    public boolean accept(MinecraftServer server, UUID playerUuid, UUID token, int index) throws IOException {
+    public synchronized boolean accept(MinecraftServer server, UUID playerUuid, UUID token, int index) throws IOException {
         OfferSession session;
         synchronized (this) {
             session = offerSessions.get(playerUuid);
@@ -264,11 +264,26 @@ public final class QuestV2Loader {
                     || !session.giverValid.getAsBoolean()) {
                 sink.message(playerUuid, "That quest offer is no longer available."); return false;
             }
-            offerSessions.remove(playerUuid);
-            offerGenerations.merge(playerUuid, 1L, Long::sum);
-            offers.remove(playerUuid);
         }
-        return acceptOffered(server, playerUuid, session.offers.get(index).questDefinitionPublicId(), session.epoch);
+        QuestV2QueueStore.Pending pending;
+        try {
+            pending = enqueueAcceptance(playerUuid, session.offers.get(index).questDefinitionPublicId(), session.epoch);
+        } catch (IOException failure) {
+            sink.message(playerUuid, "The quest acceptance could not be saved; try again.");
+            throw failure;
+        }
+        if (pending == null) return false;
+        synchronized (this) {
+            // Enqueue succeeded durably. Only now consume this exact session; a replacement
+            // session installed concurrently must not be withdrawn by the older acceptance.
+            if (offerSessions.get(playerUuid) == session) {
+                offerSessions.remove(playerUuid);
+                offerGenerations.merge(playerUuid, 1L, Long::sum);
+                offers.remove(playerUuid);
+            }
+        }
+        send(server, pending);
+        return true;
     }
 
     public CompletableFuture<List<Offer>> offers(MinecraftServer server, UUID playerUuid) {
@@ -338,21 +353,28 @@ public final class QuestV2Loader {
                 return false;
             }
         }
-        return acceptOffered(server, playerUuid, questDefinitionPublicId, currentEpoch(playerUuid));
+        QuestV2QueueStore.Pending pending = enqueueAcceptance(
+                playerUuid, questDefinitionPublicId, currentEpoch(playerUuid));
+        if (pending == null) return false;
+        send(server, pending);
+        return true;
     }
 
-    private boolean acceptOffered(MinecraftServer server, UUID playerUuid, UUID questDefinitionPublicId,
-                                  UUID epoch) throws IOException {
+    private QuestV2QueueStore.Pending enqueueAcceptance(UUID playerUuid, UUID questDefinitionPublicId,
+                                                        UUID epoch) throws IOException {
+        if (!queue.canEnqueue(playerUuid)) {
+            sink.message(playerUuid, "The quest request queue is full; try again later.");
+            return null;
+        }
         UUID identity = UUID.randomUUID();
         JsonObject body = new JsonObject(); body.addProperty("contract_version", 2);
         body.addProperty("player_uuid", playerUuid.toString());
         body.addProperty("quest_definition_public_id", questDefinitionPublicId.toString());
         body.addProperty("acceptance_replay_identity", identity.toString());
         QuestV2QueueStore.Pending pending = pending(playerUuid, QuestV2QueueStore.Kind.ACCEPTANCE, identity, body);
-        if (!queue.enqueue(pending)) { sink.message(playerUuid, "The quest request queue is full; try again later."); return false; }
+        if (!queue.enqueue(pending)) { sink.message(playerUuid, "The quest request queue is full; try again later."); return null; }
         if (epoch != null) synchronized (this) { pendingEpochs.put(pending.localId(), epoch); }
-        send(server, pending);
-        return true;
+        return pending;
     }
 
     /** Returns false without enqueueing when the key is absent or locked in the installed journal. */
@@ -389,7 +411,15 @@ public final class QuestV2Loader {
 
     public void retryDue(MinecraftServer server, UUID playerUuid) {
         if (sessionBound && serverState != QuestV2Feature.ServerState.ENABLED) return;
-        for (QuestV2QueueStore.Pending pending : queue.due(playerUuid, clock.millis())) send(server, pending);
+        UUID epoch = compatibleEpoch(playerUuid);
+        for (QuestV2QueueStore.Pending pending : queue.due(playerUuid, clock.millis())) {
+            // A queue entry loaded after restart has no in-memory origin epoch. Once the player
+            // completes a new handshake, bind that durable work to this session so a terminal
+            // replay can perform its required requirements/journal follow-up. putIfAbsent keeps
+            // held work from an older live epoch isolated across reconnect.
+            if (epoch != null) synchronized (this) { pendingEpochs.putIfAbsent(pending.localId(), epoch); }
+            send(server, pending);
+        }
     }
 
     /** Runs from the server tick: durable writes and failed/UNKNOWN journal reads both make progress. */

@@ -11,6 +11,7 @@ public final class ServerQuestService {
 
     public static void quitQuest(ServerPlayer player, String questStateId) {
         if (player == null || questStateId == null || questStateId.isBlank()) return;
+        if (com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.refuseLegacyAction(player)) return;
 
         String normalizedId = questStateId.trim();
         if (!ServerQuestTable.hasActiveQuestState(player, normalizedId)) {

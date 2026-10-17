@@ -60,6 +60,16 @@ public final class QuestProxyService {
             return;
         }
 
+        // Once a player belongs to the v2 cohort, no valid v1 intent may mutate legacy state --
+        // including intents sent before the client has received its mode frame. INTERACT is
+        // checked below, after the production entity gate, because a v2 giver still has to be a
+        // live, nearby QuestGiverEntity with the packet UUID.
+        if (request.action() != QuestActionC2SPayload.Action.INTERACT
+                && com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.refuseLegacyAction(player)) {
+            send(player, request.requestId(), 409, "{\"success\":false,\"error\":\"quest_v2_player\"}");
+            return;
+        }
+
         // Milestone 6 (finding Q-05): objective progress is decided by the server. A TRIGGER
         // arriving from a client is either a stale build or someone claiming an objective they
         // have not met, and either way it is not evidence of anything.
@@ -68,15 +78,26 @@ public final class QuestProxyService {
             return;
         }
 
+        if (request.action() == QuestActionC2SPayload.Action.INTERACT) {
+            if (!validInteractGiver(player, request)) {
+                reject(player, request, QuestActionTelemetry.Stage.NPC_RESOLVE, "quest_giver_unresolved");
+                return;
+            }
+            if (com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.routeInteract(
+                    player, request.questGiverUuid())) {
+                send(player, request.requestId(), 200, "{\"success\":false,\"routed_to_v2\":true}");
+                return;
+            }
+        }
         ResolvedIntent intent = resolve(player, request);
         if (intent == null) {
             reject(player, request, QuestActionTelemetry.Stage.NPC_RESOLVE, "quest_giver_unresolved");
             return;
         }
-        if (request.action() == QuestActionC2SPayload.Action.INTERACT
-                && com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.routeInteract(
-                        player, request.questGiverUuid())) {
-            send(player, request.requestId(), 200, "{\"success\":false,\"routed_to_v2\":true}");
+        // The API id is a v1 addressing field. It is deliberately checked only after the v2
+        // route has declined this player, so a valid v2 giver never depends on legacy metadata.
+        if (request.action() == QuestActionC2SPayload.Action.INTERACT && !validArgument(intent.argument())) {
+            reject(player, request, QuestActionTelemetry.Stage.NPC_RESOLVE, "quest_giver_unresolved");
             return;
         }
         if (!authorizedForCurrentJournal(player, request)) {
@@ -497,8 +518,14 @@ public final class QuestProxyService {
         if (!(entity instanceof QuestGiverEntity questGiver) || !entity.isAlive()
             || player.distanceToSqr(entity) > 64.0D || !entity.getUUID().equals(request.questGiverUuid())) return null;
         String apiId = questGiver.resolveQuestGiverApiId();
-        if (!validArgument(apiId)) return null;
         return new ResolvedIntent(apiId, displayName(questGiver.getPersonalName()), entity.getUUID());
+    }
+
+    private static boolean validInteractGiver(ServerPlayer player, QuestActionC2SPayload request) {
+        Entity entity = player.serverLevel().getEntity(request.questGiverEntityId());
+        return entity instanceof QuestGiverEntity && entity.isAlive()
+                && player.distanceToSqr(entity) <= 64.0D
+                && entity.getUUID().equals(request.questGiverUuid());
     }
 
     static boolean isValidShape(QuestActionC2SPayload request) {
@@ -598,6 +625,8 @@ public final class QuestProxyService {
      * decides everything; this only stops the client being handed the answer.
      */
     private static void send(ServerPlayer player, long requestId, int status, String body) {
+        if (player == null || player.connection == null
+                || !player.connection.hasChannel(QuestActionResultS2CPayload.TYPE)) return;
         NetworkHandler.sendToPlayer(player,
                 new QuestActionResultS2CPayload(requestId, status, QuestClientPayload.sanitizeJson(body)));
     }

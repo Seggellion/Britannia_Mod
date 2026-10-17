@@ -48,9 +48,13 @@ public final class QuestV2Protocol {
             java.util.HashSet<String> expected = new java.util.HashSet<>(base);
             if (deliver) expected.add("recipient_key");
             exact(item, expected, "requirement objective");
+            int quantity = integer(item, "quantity");
+            if (deliver && (quantity < 1 || quantity > 1024)) {
+                throw new IllegalArgumentException("deliver requirement quantity");
+            }
             requirements.add(new QuestV2Models.Requirement(uuid(item, "public_id"),
                     string(item, "objective_type"), string(item, "reference_type"),
-                    nullableString(item, "reference_key"), integer(item, "quantity"),
+                    nullableString(item, "reference_key"), quantity,
                     string(item, "comparator"), string(item, "progress_policy"),
                     nullableUuid(item, "activation_public_id"), bool(item, "complete"),
                     deliver ? string(item, "recipient_key") : null));

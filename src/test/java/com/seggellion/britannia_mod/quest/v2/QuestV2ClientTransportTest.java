@@ -4,6 +4,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.seggellion.britannia_mod.client.gui.QuestV2JournalPresentation;
+import com.seggellion.britannia_mod.client.gui.QuestJournalScreen;
 import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -107,12 +108,14 @@ class QuestV2ClientTransportTest {
     }
 
     @Test
-    void unknownAndV2WithoutAProjectionNeverSelectLegacyMode() {
+    void unknownUsesTheLegacyJournalUntilTheServerSelectsV2() {
         QuestV2ClientJournal.unknown();
         assertEquals(QuestV2ClientJournal.Mode.UNKNOWN, QuestV2ClientJournal.mode());
-        assertEquals(List.of("Refreshing quests..."), QuestV2JournalPresentation.lines());
+        assertFalse(QuestJournalScreen.usesV2Presentation(QuestV2ClientJournal.mode()));
         ClientboundQuestV2Payload.handle(ClientboundQuestV2Payload.mode());
         assertEquals(QuestV2ClientJournal.Mode.V2, QuestV2ClientJournal.mode());
+        assertTrue(QuestJournalScreen.usesV2Presentation(QuestV2ClientJournal.mode()));
+        assertEquals(List.of("Refreshing quests..."), QuestV2JournalPresentation.lines());
         assertNull(QuestV2ClientJournal.runs());
         QuestV2ClientJournal.legacyMode();
         assertEquals(QuestV2ClientJournal.Mode.V2, QuestV2ClientJournal.mode(),

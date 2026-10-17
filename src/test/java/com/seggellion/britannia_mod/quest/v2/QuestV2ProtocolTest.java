@@ -207,11 +207,23 @@ class QuestV2ProtocolTest {
         group.addProperty("required_count", Integer.MAX_VALUE);
         assertJournalAccepted(boundaries);
 
-        JsonObject requirementBoundaries = requirements(false);
-        requirementBoundaries.addProperty("run_revision", Long.MAX_VALUE);
-        requirementBoundaries.getAsJsonArray("objectives").get(0).getAsJsonObject()
-                .addProperty("quantity", Integer.MAX_VALUE);
-        assertDoesNotThrow(() -> QuestV2Protocol.parseRequirements(bytes(requirementBoundaries)));
+        JsonObject requirementMinimum = requirements(false);
+        requirementMinimum.addProperty("run_revision", Long.MAX_VALUE);
+        requirementMinimum.getAsJsonArray("objectives").get(0).getAsJsonObject()
+                .addProperty("quantity", 1);
+        assertDoesNotThrow(() -> QuestV2Protocol.parseRequirements(bytes(requirementMinimum)));
+
+        JsonObject requirementMaximum = requirements(false);
+        requirementMaximum.getAsJsonArray("objectives").get(0).getAsJsonObject()
+                .addProperty("quantity", 1024);
+        assertDoesNotThrow(() -> QuestV2Protocol.parseRequirements(bytes(requirementMaximum)));
+
+        for (int refused : new int[]{-1, 0, 1025}) {
+            JsonObject outOfBounds = requirements(false);
+            outOfBounds.getAsJsonArray("objectives").get(0).getAsJsonObject()
+                    .addProperty("quantity", refused);
+            assertRequirementsRefused(outOfBounds);
+        }
 
         JsonObject intOverflow = journal();
         objective(intOverflow).addProperty("progress", 2_147_483_648L);

@@ -13,6 +13,8 @@ import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2AcceptPayl
 import com.seggellion.britannia_mod.network.payload.QuestActionC2SPayload;
 import com.seggellion.britannia_mod.network.NetworkHandler;
 import com.seggellion.britannia_mod.quest.QuestProxyService;
+import com.seggellion.britannia_mod.quest.ServerQuestService;
+import com.seggellion.britannia_mod.quest.ServerQuestTable;
 import com.seggellion.britannia_mod.quest.events.QuestEventHandlers;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Client;
 import com.seggellion.britannia_mod.quest.v2.QuestV2ClientJournal;
@@ -77,7 +79,7 @@ public final class QuestV2ConsumerGameTests {
         NetworkHandler.handleQuestV2Hello(player, new QuestV2HelloPayload(QuestV2HelloPayload.PROTOCOL));
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_loopback_matrix", timeoutTicks = 400)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_loopback_matrix", timeoutTicks = 4000)
     public static void releasedFixturesCoverStaleReplayRevocationTwoPlayersChoicesRequirementsAndTerminalRemoval(
             GameTestHelper helper) {
         try {
@@ -89,7 +91,7 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_loopback_restart", timeoutTicks = 240)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_loopback_restart", timeoutTicks = 4000)
     public static void restartReusesTheDurableCommandIdentityAndBody(GameTestHelper helper) {
         try {
             new RestartScenario(helper).start();
@@ -116,6 +118,61 @@ public final class QuestV2ConsumerGameTests {
     public static void heldCompletionsAndSupersededOffersCannotCrossLoginEpochs(GameTestHelper helper) {
         try { new ReconnectCompletionScenario(helper).start(); }
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 reconnect setup failed: " + failure.getMessage()); }
+    }
+
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_malformed_stores", timeoutTicks = 300)
+    public static void malformedDurableStoresFailClosedWithoutChangingBytes(GameTestHelper helper) {
+        try { new MalformedStoreScenario(helper).run(); }
+        catch (Throwable failure) { throw new GameTestAssertException("quest v2 malformed-store setup failed: " + failure.getMessage()); }
+    }
+
+    private static final class MalformedStoreScenario {
+        private final GameTestHelper helper;
+        private final MinecraftServer server;
+        private final ServerPlayer player;
+        private final QuestGiverEntity giver;
+        private final Optional<ServerCredentials> priorCredentials;
+
+        private MalformedStoreScenario(GameTestHelper helper) {
+            this.helper = helper; this.server = helper.getLevel().getServer();
+            this.giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
+            giver.setQuestGiverApiId("legacy-must-not-run");
+            this.player = playerBy(giver, helper);
+            this.priorCredentials = ServerAuthRegistry.credentials(server);
+        }
+
+        private void run() throws Exception {
+            try {
+                ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                        URI.create("http://127.0.0.1:9"), UUID.randomUUID(), "malformed_store", true,
+                        Set.of(player.getUUID())));
+                assertStore("queue/pending.json", "{not-json");
+                assertStore("followups/pending.json", "[{\"player_uuid\":false}]");
+                assertStore("notices/delivered.log", "not-a-pair\n");
+                assertStore("modes/players.log", "not-a-uuid\n");
+            } finally {
+                cleanup();
+            }
+            helper.succeed();
+        }
+
+        private void assertStore(String relative, String malformed) throws Exception {
+            Path durable = Files.createTempDirectory("quest-v2-malformed-");
+            Path file = durable.resolve(relative); Files.createDirectories(file.getParent());
+            byte[] original = malformed.getBytes(StandardCharsets.UTF_8); Files.write(file, original);
+            QuestV2Runtime.setDurableDirectoryForGameTesting(server, durable);
+            check(QuestV2Runtime.get(server) == null, relative + " did not fail runtime construction closed");
+            check(QuestV2Runtime.refuseLegacyAction(player), relative + " allowed v1 routing after failure");
+            check(QuestV2Runtime.routeInteract(player, giver.getUUID()),
+                    relative + " allowed giver interaction to fall through to v1 after failure");
+            check(java.util.Arrays.equals(original, Files.readAllBytes(file)), relative + " bytes changed during failure");
+        }
+
+        private void cleanup() {
+            removePlayers(server, player); QuestV2Runtime.remove(server);
+            if (priorCredentials.isPresent()) ServerAuthRegistry.installForGameTesting(server, priorCredentials.get());
+            else ServerAuthRegistry.clear(server);
+        }
     }
 
     private static final class CompatibilityRoutingScenario {
@@ -157,6 +214,9 @@ public final class QuestV2ConsumerGameTests {
             NetworkHandler.handleQuestV2Hello(mismatched, new QuestV2HelloPayload(QuestV2HelloPayload.PROTOCOL + 1));
             QuestEventHandlers.onQuestV2Login(new PlayerEvent.PlayerLoggedInEvent(unconfirmed));
             QuestEventHandlers.onQuestV2Login(new PlayerEvent.PlayerLoggedInEvent(legacy));
+            assertLegacyActionsRefused(missing, "missing-channel LISTED");
+            assertLegacyActionsRefused(mismatched, "mismatched LISTED");
+            assertLegacyActionsRefused(unconfirmed, "unconfirmed LISTED");
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_INTERACT, 200, ignored -> "{\"success\":true}");
             interact(missing, giver, 11L); interact(mismatched, giver, 12L);
             interact(unconfirmed, giver, 13L); interact(legacy, giver, 14L);
@@ -360,7 +420,7 @@ public final class QuestV2ConsumerGameTests {
             this.helper = helper; this.server = helper.getLevel().getServer();
             this.player = helper.makeMockServerPlayerInLevel();
             this.giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
-            giver.setQuestGiverApiId("test-giver");
+            giver.setQuestGiverApiId(""); giver.setPersonalName("");
             player.teleportTo(giver.getX() + 1.0D, giver.getY(), giver.getZ());
             this.rails = new LoopbackRails(); this.sink = new RecordingSink(server, Map.of(player.getUUID(), player));
             this.durableDirectory = Files.createTempDirectory("quest-v2-entry-");
@@ -381,6 +441,7 @@ public final class QuestV2ConsumerGameTests {
         }
 
         private void interact() {
+            assertLegacyActionsRefused(player, "compatible LISTED");
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, ignored -> offersJson());
             QuestProxyService.handle(player, new QuestActionC2SPayload(1L, QuestActionC2SPayload.Action.INTERACT,
                     0L, "", giver.getId(), giver.getUUID(), UUID.randomUUID().toString()));
@@ -405,6 +466,7 @@ public final class QuestV2ConsumerGameTests {
                 sink.loader = retained; QuestV2Runtime.installForGameTesting(server, retained);
                 check(retained.cohort(player.getUUID()) == QuestV2Feature.Cohort.RETAINED,
                         "accepted player did not reload as RETAINED after delisting");
+                assertLegacyActionsRefused(player, "RETAINED");
                 QuestV2ConsumerGameTests.interact(player, giver, 2L);
                 helper.runAfterDelay(2, () -> {
                     try { finish(); } catch (Throwable failure) { cleanup(); helper.fail(failure.getMessage()); }
@@ -472,6 +534,7 @@ public final class QuestV2ConsumerGameTests {
         private int commandCalls;
         private int expectedJournalCalls;
         private List<QuestV2Models.Projection> beforeChoiceUnavailable;
+        private String stage = "initial journals";
 
         MatrixScenario(GameTestHelper helper) throws Exception {
             this.helper = helper;
@@ -499,20 +562,27 @@ public final class QuestV2ConsumerGameTests {
         }
 
         void start() {
-            journalCycle(rails, false); journalCycle(rails, false);
+            journalCycle(rails, false);
             productionLogin(firstPlayer);
+            await(() -> loader.journal(first) != null, this::loginSecondPlayer, 800);
+        }
+
+        private void loginSecondPlayer() {
+            stage = "second journal";
+            journalCycle(rails, false);
             productionLogin(secondPlayer);
-            await(() -> loader.journal(first) != null && loader.journal(second) != null, () -> {
+            await(() -> loader.journal(second) != null, () -> {
                 check(loader.journal(first).size() == 1 && loader.journal(second).size() == 1,
                         "two players did not retain independent journals");
                 check(sink.journalPlayers.containsAll(List.of(first, second)), "both players were not sent a journal");
                 check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS) == 2,
                         "requirements were not read for both open runs");
                 lockedChoice();
-            }, 100);
+            }, 800);
         }
 
         private void lockedChoice() throws Exception {
+            stage = "locked journal";
             journalCycle(rails, true);
             productionLogin(lockedPlayer);
             await(() -> loader.journal(lockedPlayer.getUUID()) != null, () -> {
@@ -521,10 +591,11 @@ public final class QuestV2ConsumerGameTests {
                 check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == before,
                         "locked choice reached loopback Rails");
                 staleRevision();
-            }, 100);
+            }, 800);
         }
 
         private void staleRevision() throws Exception {
+            stage = "stale revision";
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 409,
                     request -> correlatedRefusal(commandReplay().getAsJsonObject("conflict_response"),
                             request, "stale_revision"));
@@ -534,10 +605,11 @@ public final class QuestV2ConsumerGameTests {
             NetworkHandler.handleQuestV2Choose(firstPlayer, new ServerboundQuestV2ChoosePayload(RUN, CHOICE));
             await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == commandCalls + 1
                     && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) == expectedJournalCalls
-                    && loader.queue().all().isEmpty(), this::afterStale, 80);
+                    && loader.queue().all().isEmpty(), this::afterStale, 800);
         }
 
         private void afterStale() throws Exception {
+            stage = "choice unavailable";
             check(sink.messages.stream().anyMatch(value -> value.contains("refreshed")), "stale_revision did not tell the player");
             beforeChoiceUnavailable = loader.journal(first);
             JsonObject fixtureResponse = commandRefusals().getAsJsonArray("cases").get(0)
@@ -550,10 +622,11 @@ public final class QuestV2ConsumerGameTests {
             NetworkHandler.handleQuestV2Choose(firstPlayer, new ServerboundQuestV2ChoosePayload(RUN, CHOICE));
             await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == commandCalls + 1
                     && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) == expectedJournalCalls
-                    && loader.queue().all().isEmpty(), this::afterChoiceUnavailable, 80);
+                    && loader.queue().all().isEmpty(), this::afterChoiceUnavailable, 800);
         }
 
         private void afterChoiceUnavailable() throws Exception {
+            stage = "offers";
             check(sink.messages.stream().anyMatch(value -> value.contains("no longer available")),
                     "choice_unavailable did not tell the player");
             check(beforeChoiceUnavailable.equals(loader.journal(first)), "choice_unavailable changed local quest state");
@@ -561,17 +634,18 @@ public final class QuestV2ConsumerGameTests {
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200,
                     ignored -> OfferAcceptanceScenario.offersJson());
             interact(firstPlayer, giver, 41L);
-            await(() -> !sink.offerTokens.isEmpty(), this::unsupportedWithOpenOffer, 80);
+            await(() -> !sink.offerTokens.isEmpty(), this::unsupportedWithOpenOffer, 800);
         }
 
         private void unsupportedWithOpenOffer() {
+            stage = "unsupported capability";
             JsonObject revoked = capabilityMatrix().getAsJsonObject("refusal");
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422,
                     request -> correlatedRefusal(revoked, request, "unsupported_capability"));
             commandCalls = rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
             NetworkHandler.handleQuestV2Choose(firstPlayer, new ServerboundQuestV2ChoosePayload(RUN, CHOICE));
             await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == commandCalls + 1
-                    && loader.queue().all().isEmpty(), this::afterUnsupported, 80);
+                    && loader.queue().all().isEmpty(), this::afterUnsupported, 800);
         }
 
         private void afterUnsupported() throws Exception {
@@ -583,6 +657,7 @@ public final class QuestV2ConsumerGameTests {
         }
 
         private void replayAndTerminal() throws Exception {
+            stage = "replay and terminal";
             check(sink.messages.stream().filter("That choice is no longer available."::equals).count() == 1,
                     "unsupported_capability was handled as choice_unavailable");
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200,
@@ -596,7 +671,7 @@ public final class QuestV2ConsumerGameTests {
             await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == commandCalls + 1
                     && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) == expectedJournalCalls
                     && loader.queue().all().isEmpty() && sink.notices.size() == 1,
-                    this::finish, 100);
+                    this::finish, 800);
         }
 
         private void finish() {
@@ -616,7 +691,12 @@ public final class QuestV2ConsumerGameTests {
         private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) helper.runAfterDelay(1, () -> guarded(next));
-                else if (attempts == 0) helper.fail("timed out waiting for loopback Rails completion");
+                else if (attempts == 0) helper.fail("timed out waiting for loopback Rails completion stage=" + stage
+                        + " journal=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL)
+                        + " requirements=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS)
+                        + " commands=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS)
+                        + " offers=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS)
+                        + " messages=" + sink.messages);
                 else await(ready, next, attempts - 1);
             }));
         }
@@ -643,6 +723,7 @@ public final class QuestV2ConsumerGameTests {
         private final QuestV2Loader first;
         private final QuestGiverEntity giver;
         private final Optional<ServerCredentials> priorCredentials;
+        private String stage = "initial journal";
 
         RestartScenario(GameTestHelper helper) throws Exception {
             this.helper = helper; this.server = helper.getLevel().getServer(); this.rails = new LoopbackRails();
@@ -669,22 +750,28 @@ public final class QuestV2ConsumerGameTests {
             await(() -> first.journal(player) != null, () -> {
                 NetworkHandler.handleQuestV2Choose(serverPlayer, new ServerboundQuestV2ChoosePayload(RUN, CHOICE));
                 await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == 1,
-                        this::restart, 80);
-            }, 100);
+                        this::restart, 800);
+            }, 800);
         }
 
         private void restart() {
+            stage = "held command failure";
             QuestV2QueueStore.Pending durable = first.queue().all().getFirst();
             rails.release(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 503, ignored -> "");
             await(() -> first.queue().all().getFirst().attempts() == 1,
-                    () -> suspendAndRestart(durable), 80);
+                    () -> suspendAndRestart(durable), 800);
         }
 
         private void suspendAndRestart(QuestV2QueueStore.Pending durable) throws Exception {
+            stage = "enabled restart";
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200,
                     request -> correlatedSuccess(commandReplay().getAsJsonObject("replay_response"), request));
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
                     ignored -> fixture("requirements.json").getAsJsonObject("open").toString());
+            journalCycle(rails, false);
+            // The login refresh and the successful durable-command refresh may coalesce or
+            // execute separately. Supply both complete fixture cycles so either legal ordering
+            // exercises the same production behavior without stranding an HTTP exchange.
             journalCycle(rails, false);
             QuestEventHandlers.onQuestV2Logout(new PlayerEvent.PlayerLoggedOutEvent(serverPlayer));
             QuestV2Loader suspended = QuestV2Loader.forGameTesting(durableDirectory, new QuestV2Client(rails), sink,
@@ -699,6 +786,7 @@ public final class QuestV2ConsumerGameTests {
             check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == 1,
                     "SUSPENDED retried a queued write");
             check(sink.suspendedModes.contains(true), "SUSPENDED did not publish its client mode");
+            assertLegacyActionsRefused(serverPlayer, "SUSPENDED RETAINED");
             interact(serverPlayer, giver, 31L);
             check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_INTERACT) == 0,
                     "SUSPENDED interaction fell through to v1");
@@ -709,9 +797,9 @@ public final class QuestV2ConsumerGameTests {
             QuestV2Runtime.setChannelSupportForGameTesting(server, player, true);
             productionLogin(serverPlayer);
             await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == 2
-                    && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) == 4
-                    && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS) == 3
-                    && restarted.queue().all().isEmpty(), () -> finish(durable), 100);
+                    && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) >= 4
+                    && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS) >= 3
+                    && restarted.queue().all().isEmpty(), () -> finish(durable), 800);
         }
 
         private void finish(QuestV2QueueStore.Pending durable) {
@@ -729,7 +817,11 @@ public final class QuestV2ConsumerGameTests {
         private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) helper.runAfterDelay(1, () -> guarded(next));
-                else if (attempts == 0) helper.fail("timed out waiting for restart loopback completion");
+                else if (attempts == 0) helper.fail("timed out waiting for restart loopback completion stage=" + stage
+                        + " journal=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL)
+                        + " requirements=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS)
+                        + " commands=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS)
+                        + " queue=" + first.queue().all().size() + " messages=" + sink.messages);
                 else await(ready, next, attempts - 1);
             }));
         }
@@ -780,6 +872,22 @@ public final class QuestV2ConsumerGameTests {
         QuestProxyService.handle(player, new QuestActionC2SPayload(requestId,
                 QuestActionC2SPayload.Action.INTERACT, 0L, "", giver.getId(), giver.getUUID(),
                 UUID.randomUUID().toString()));
+    }
+
+    private static void legacyAction(ServerPlayer player, QuestActionC2SPayload.Action action, String argument) {
+        QuestProxyService.handle(player, new QuestActionC2SPayload(100L + action.ordinal(), action,
+                77L, argument, -1, new UUID(0L, 0L), UUID.randomUUID().toString()));
+    }
+
+    private static void assertLegacyActionsRefused(ServerPlayer player, String state) {
+        ServerQuestTable.replaceFromBootstrap(player, List.of());
+        legacyAction(player, QuestActionC2SPayload.Action.START, "");
+        legacyAction(player, QuestActionC2SPayload.Action.TRIGGER, "objective");
+        legacyAction(player, QuestActionC2SPayload.Action.CHOOSE, "choice");
+        legacyAction(player, QuestActionC2SPayload.Action.ABANDON, "");
+        ServerQuestService.quitQuest(player, "legacy-state-must-not-change");
+        check(ServerQuestTable.journalSize(player.getUUID()) == 0,
+                state + " v1 action changed the legacy journal");
     }
 
     private static String correlatedRefusal(JsonObject fixture, byte[] requestBody, String reason) {

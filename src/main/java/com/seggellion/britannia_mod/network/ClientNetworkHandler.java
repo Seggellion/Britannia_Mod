@@ -81,6 +81,14 @@ public class ClientNetworkHandler {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Gson GSON = new Gson();
 
+    /** Client-only screen boundary; common network registration must not verify a Screen subtype. */
+    public static void openQuestV2Offers() {
+        if (com.seggellion.britannia_mod.quest.v2.QuestV2ClientOffers.state() != null) {
+            Minecraft.getInstance().setScreen(
+                    new com.seggellion.britannia_mod.client.gui.QuestV2OfferScreen());
+        }
+    }
+
     private static final TextColor GRAY_848484 = TextColor.fromRgb(0x848484);
     private static final ResourceLocation FONT_UO_CLASSIC =
             ResourceLocation.fromNamespaceAndPath("britannia_mod", "uo_classic");

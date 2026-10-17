@@ -22,7 +22,14 @@ final class QuestV2NoticeStore {
 
     QuestV2NoticeStore(Path directory, boolean createDirectories) throws IOException {
         if (createDirectories) Files.createDirectories(directory); file = directory.resolve("delivered.log");
-        if (Files.exists(file)) delivered.addAll(Files.readAllLines(file, StandardCharsets.UTF_8));
+        if (Files.exists(file)) {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                String[] fields = line.split(" ", -1);
+                if (fields.length != 2) throw new IllegalArgumentException("invalid v2 notice entry");
+                UUID.fromString(fields[0]); UUID.fromString(fields[1]);
+                delivered.add(line);
+            }
+        }
     }
 
     synchronized boolean delivered(UUID player, UUID run) {

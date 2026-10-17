@@ -31,6 +31,7 @@ public final class QuestV2Runtime {
     private static final Map<MinecraftServer, QuestV2Loader> LOADERS = new WeakHashMap<>();
     private static final Set<MinecraftServer> FAILED_CLOSED = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private static final Map<MinecraftServer, Map<UUID, Boolean>> TEST_CHANNELS = new WeakHashMap<>();
+    private static final Map<MinecraftServer, Path> TEST_DURABLE_DIRECTORIES = new WeakHashMap<>();
     private QuestV2Runtime() {}
 
     public static synchronized QuestV2Loader get(MinecraftServer server) {
@@ -65,11 +66,27 @@ public final class QuestV2Runtime {
                     credentials == null ? Set.of() : credentials.questV2Players(), state);
             LOADERS.put(server, created);
             return created;
-        } catch (IOException failure) {
+        } catch (IOException | RuntimeException failure) {
             FAILED_CLOSED.add(server);
             LOGGER.error("Quest v2 durable store unavailable; routing fails closed", failure);
             return null;
         }
+    }
+
+    /** Refuses a legacy action for every known v2 cohort and for an unreadable durable runtime. */
+    public static boolean refuseLegacyAction(ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        QuestV2Loader loader = get(server);
+        boolean refused;
+        synchronized (QuestV2Runtime.class) {
+            ServerCredentials credentials = ServerAuthRegistry.credentials(server).orElse(null);
+            refused = FAILED_CLOSED.contains(server)
+                    || loader != null && loader.cohort(player.getUUID()) != QuestV2Feature.Cohort.LEGACY
+                    || loader == null && credentials != null
+                    && credentials.questV2Players().contains(player.getUUID());
+        }
+        if (refused) player.sendSystemMessage(Component.literal("This character uses the new quest system."));
+        return refused;
     }
 
     public static boolean routeInteract(ServerPlayer player, UUID giverUuid) {
@@ -123,12 +140,19 @@ public final class QuestV2Runtime {
         TEST_CHANNELS.computeIfAbsent(server, ignored -> new java.util.HashMap<>()).put(player, supported);
     }
 
-    public static synchronized void remove(MinecraftServer server) {
+    public static synchronized void setDurableDirectoryForGameTesting(MinecraftServer server, Path directory) {
         LOADERS.remove(server); FAILED_CLOSED.remove(server); TEST_CHANNELS.remove(server);
+        TEST_DURABLE_DIRECTORIES.put(server, directory);
     }
 
-    private static Path durableDirectory(MinecraftServer server) {
-        return server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("britannia-quest-v2");
+    public static synchronized void remove(MinecraftServer server) {
+        LOADERS.remove(server); FAILED_CLOSED.remove(server); TEST_CHANNELS.remove(server);
+        TEST_DURABLE_DIRECTORIES.remove(server);
+    }
+
+    private static synchronized Path durableDirectory(MinecraftServer server) {
+        return TEST_DURABLE_DIRECTORIES.getOrDefault(server,
+                server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("britannia-quest-v2"));
     }
 
     private record PacketSink(MinecraftServer server) implements QuestV2Loader.ClientSink {

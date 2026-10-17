@@ -66,12 +66,12 @@ public class QuestJournalScreen extends Screen {
 
     private void refreshWidgets() {
         this.clearWidgets();
-        if (QuestV2ClientJournal.mode() != QuestV2ClientJournal.Mode.LEGACY) {
+        if (usesV2Presentation(QuestV2ClientJournal.mode())) {
             refreshV2Widgets();
             return;
         }
         this.quests = ClientQuestTable.snapshot();
-        this.lastSignature = signature(this.quests);
+        this.lastSignature = "legacy:" + signature(this.quests);
         if (confirmingIndex >= this.quests.size()) {
             confirmingIndex = -1;
         }
@@ -116,6 +116,10 @@ public class QuestJournalScreen extends Screen {
         }
     }
 
+    public static boolean usesV2Presentation(QuestV2ClientJournal.Mode mode) {
+        return mode == QuestV2ClientJournal.Mode.V2 || mode == QuestV2ClientJournal.Mode.SUSPENDED;
+    }
+
     private void refreshV2Widgets() {
         this.layout = null;
         this.quests = List.of();
@@ -145,8 +149,7 @@ public class QuestJournalScreen extends Screen {
     private String currentSignature() {
         List<com.google.gson.JsonObject> v2 = QuestV2ClientJournal.runs();
         return switch (QuestV2ClientJournal.mode()) {
-            case LEGACY -> "legacy:" + signature(ClientQuestTable.snapshot());
-            case UNKNOWN -> "unknown";
+            case LEGACY, UNKNOWN -> "legacy:" + signature(ClientQuestTable.snapshot());
             case V2 -> "v2:" + v2 + ":" + QuestV2ClientJournal.lastOutcome();
             case SUSPENDED -> "suspended";
         };

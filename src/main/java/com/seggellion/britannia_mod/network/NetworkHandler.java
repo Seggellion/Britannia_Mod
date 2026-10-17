@@ -114,7 +114,7 @@ public class NetworkHandler {
         if (loader == null) return;
         try { loader.accept(player.getServer(), player.getUUID(), payload.token(), payload.index()); }
         catch (java.io.IOException failure) {
-            player.sendSystemMessage(Component.literal("The quest acceptance could not be saved."));
+            LOGGER.error("Quest v2 acceptance persistence failed player={}", player.getStringUUID(), failure);
         }
     }
 
@@ -603,9 +603,8 @@ registrar.playToClient(
                 if (!QuestV2ClientSession.compatible()) return;
                 ServerboundQuestV2NoticeAckPayload acknowledgement = ClientboundQuestV2Payload.handle(payload);
                 if (acknowledgement != null) QuestV2ClientSession.acknowledge(acknowledgement);
-                if (payload.kind() == ClientboundQuestV2Payload.Kind.OFFERS
-                        && com.seggellion.britannia_mod.quest.v2.QuestV2ClientOffers.state() != null) {
-                    Minecraft.getInstance().setScreen(new com.seggellion.britannia_mod.client.gui.QuestV2OfferScreen());
+                if (payload.kind() == ClientboundQuestV2Payload.Kind.OFFERS) {
+                    ClientNetworkHandler.openQuestV2Offers();
                 }
             })
             : (p, c) -> {});

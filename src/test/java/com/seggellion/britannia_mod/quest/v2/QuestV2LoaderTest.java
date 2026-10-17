@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -264,6 +265,48 @@ class QuestV2LoaderTest {
         loader.maintain(null, player);
         assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES),
                 "a later maintenance pass must not send an identity whose save failed");
+    }
+
+    @Test
+    void fullQueueKeepsOfferTokenValidForASuccessfulRetry() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        QuestV2Loader loader = productionOfferSession(http, sink, player, temp.resolve("queue-full-retry"));
+        UUID token = sink.offerTokens.getLast();
+        for (int index = 0; index < QuestV2QueueStore.MAX_PENDING_PER_PLAYER; index++) {
+            UUID identity = UUID.randomUUID();
+            assertTrue(loader.queue().enqueue(new QuestV2QueueStore.Pending(UUID.randomUUID(), player,
+                    QuestV2QueueStore.Kind.COMMAND, identity, new byte[]{(byte) index}, 0, 0L)));
+        }
+
+        assertFalse(loader.accept(null, player, token, 0));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        assertTrue(sink.messages.stream().anyMatch(message -> message.contains("queue is full")));
+
+        assertTrue(loader.queue().retire(loader.queue().all().getFirst().localId()));
+        CompletableFuture<QuestV2Client.Response> accepted = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        assertTrue(loader.accept(null, player, token, 0), "the same offer token must survive queue refusal");
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        accepted.complete(new QuestV2Client.Response(503, new byte[0], null));
+    }
+
+    @Test
+    void persistenceFailureKeepsOfferTokenValidForASuccessfulRetry() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        Path durable = temp.resolve("persistence-retry");
+        QuestV2Loader loader = productionOfferSession(http, sink, player, durable);
+        UUID token = sink.offerTokens.getLast();
+        Path blockingTemporary = durable.resolve("queue").resolve("pending.json.tmp");
+        Files.createDirectory(blockingTemporary);
+
+        assertThrows(IOException.class, () -> loader.accept(null, player, token, 0));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        assertTrue(sink.messages.stream().anyMatch(message -> message.contains("could not be saved")));
+
+        Files.delete(blockingTemporary);
+        CompletableFuture<QuestV2Client.Response> accepted = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        assertTrue(loader.accept(null, player, token, 0), "the same offer token must survive persistence failure");
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        accepted.complete(new QuestV2Client.Response(503, new byte[0], null));
     }
 
     @Test
@@ -736,6 +779,19 @@ class QuestV2LoaderTest {
 
     private QuestV2Loader loader(FakeExchange exchange, RecordingSink sink) throws Exception {
         return new QuestV2Loader(temp, new QuestV2Client(exchange), sink);
+    }
+    private static QuestV2Loader productionOfferSession(FakeExchange http, RecordingSink sink, UUID player,
+                                                        Path durable) throws Exception {
+        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink, Clock.systemUTC(),
+                (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        initial(http);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        assertEquals(1, sink.offerTokens.size());
+        return loader;
     }
     private static void initial(FakeExchange http) {
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal(null, false));

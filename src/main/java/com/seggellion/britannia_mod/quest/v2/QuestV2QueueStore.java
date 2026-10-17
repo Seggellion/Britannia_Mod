@@ -65,6 +65,11 @@ public final class QuestV2QueueStore {
         return true;
     }
 
+    public synchronized boolean canEnqueue(UUID player) {
+        return pending.stream().filter(item -> item.playerUuid().equals(player)).count()
+                < MAX_PENDING_PER_PLAYER;
+    }
+
     public synchronized List<Pending> due(UUID player, long now) {
         return pending.stream().filter(item -> item.playerUuid().equals(player) && item.nextAttemptEpochMillis() <= now)
                 .sorted(Comparator.comparingLong(Pending::nextAttemptEpochMillis)).toList();
