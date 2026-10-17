@@ -1,10 +1,18 @@
 package com.seggellion.britannia_mod.quest.v2;
 
+import com.seggellion.britannia_mod.quest.events.QuestEventHandlers;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
@@ -17,7 +25,7 @@ class QuestV2RuntimeTest {
     @TempDir Path temp;
 
     @Test
-    void serverStopReleasesRuntimeEntryAndDurableStoresRecover() throws Exception {
+    void realStoppingLogoutStoppedOrderNeverRecreatesAndFinallyReleasesRuntime() throws Exception {
         UUID player = UUID.randomUUID();
         UUID run = UUID.randomUUID();
         UUID replayIdentity = UUID.randomUUID();
@@ -30,15 +38,38 @@ class QuestV2RuntimeTest {
         assertTrue(first.queue().enqueue(queued));
         new QuestV2ModeStore(durable.resolve("modes")).activate(player);
         new QuestV2NoticeStore(durable.resolve("notices")).markDelivered(player, run);
+        QuestV2Loader runtime = new QuestV2Loader(durable, new QuestV2Client(), emptySink(),
+                java.time.Clock.systemUTC(), (pending, status, reason) -> {}, Set.of(player),
+                QuestV2Feature.ServerState.ENABLED);
 
+        MinecraftServer server = fakeServer();
+        ServerPlayer serverPlayer = fakePlayer(server, player);
         Map<MinecraftServer, QuestV2Loader> loaders = runtimeLoaders();
+        QuestV2Runtime.setDurableDirectoryForGameTesting(server, durable);
+        QuestV2Runtime.installForGameTesting(server, runtime);
+        QuestV2Runtime.setChannelSupportForGameTesting(server, player, true);
+
+        QuestEventHandlers.onQuestV2Login(new PlayerEvent.PlayerLoggedInEvent(serverPlayer));
+        assertTrue(runtime.hasLoginSession(player), "normal login on a running server is unchanged");
+        QuestEventHandlers.onQuestV2Logout(new PlayerEvent.PlayerLoggedOutEvent(serverPlayer));
+        assertFalse(runtime.hasLoginSession(player), "normal logout clears the running session");
+        assertSame(runtime, loaders.get(server), "normal logout on a running server keeps the runtime");
+
+        QuestEventHandlers.onQuestV2ServerStopping(new ServerStoppingEvent(server));
+        assertSame(runtime, loaders.get(server), "stopping marks the runtime but final cleanup waits for stopped");
+        assertTrue(runtimeSet("STOPPING").contains(server));
+
+        QuestEventHandlers.onQuestV2Logout(new PlayerEvent.PlayerLoggedOutEvent(serverPlayer));
+        assertSame(runtime, loaders.get(server), "shutdown logout must not recreate or replace the runtime");
+
+        Method stopped = QuestEventHandlers.class.getMethod("onQuestV2ServerStopped", ServerStoppedEvent.class);
+        stopped.invoke(null, new ServerStoppedEvent(server));
         synchronized (QuestV2Runtime.class) {
-            loaders.clear();
-            loaders.put(null, first);
-        }
-        QuestV2Runtime.remove(null);
-        synchronized (QuestV2Runtime.class) {
-            assertFalse(loaders.containsKey(null), "the stopped server runtime must be released");
+            assertFalse(loaders.containsKey(server), "the WeakHashMap must hold no stopped-server entry");
+            assertFalse(runtimeSet("FAILED_CLOSED").contains(server));
+            assertFalse(runtimeSet("STOPPING").contains(server));
+            assertFalse(runtimeMap("TEST_CHANNELS").containsKey(server));
+            assertFalse(runtimeMap("TEST_DURABLE_DIRECTORIES").containsKey(server));
         }
 
         QuestV2Loader restarted = loader(durable);
@@ -91,8 +122,52 @@ class QuestV2RuntimeTest {
 
     @SuppressWarnings("unchecked")
     private static Map<MinecraftServer, QuestV2Loader> runtimeLoaders() throws Exception {
-        Field field = QuestV2Runtime.class.getDeclaredField("LOADERS");
+        return runtimeMap("LOADERS");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <V> Map<MinecraftServer, V> runtimeMap(String name) throws Exception {
+        Field field = QuestV2Runtime.class.getDeclaredField(name);
         field.setAccessible(true);
-        return (Map<MinecraftServer, QuestV2Loader>) field.get(null);
+        return (Map<MinecraftServer, V>) field.get(null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<MinecraftServer> runtimeSet(String name) throws Exception {
+        Field field = QuestV2Runtime.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return (Set<MinecraftServer>) field.get(null);
+    }
+
+    private static MinecraftServer fakeServer() throws Exception {
+        return (MinecraftServer) unsafe().allocateInstance(DedicatedServer.class);
+    }
+
+    private static ServerPlayer fakePlayer(MinecraftServer server, UUID playerUuid) throws Exception {
+        Unsafe unsafe = unsafe();
+        FakeServerPlayer player = (FakeServerPlayer) unsafe.allocateInstance(FakeServerPlayer.class);
+        putObject(unsafe, FakeServerPlayer.class.getDeclaredField("fakeServer"), player, server);
+        putObject(unsafe, FakeServerPlayer.class.getDeclaredField("fakeUuid"), player, playerUuid);
+        return player;
+    }
+
+    private static final class FakeServerPlayer extends ServerPlayer {
+        private MinecraftServer fakeServer;
+        private UUID fakeUuid;
+
+        private FakeServerPlayer() { super(null, null, null, null); }
+
+        @Override public MinecraftServer getServer() { return fakeServer; }
+        @Override public UUID getUUID() { return fakeUuid; }
+    }
+
+    private static void putObject(Unsafe unsafe, Field field, Object target, Object value) {
+        unsafe.putObject(target, unsafe.objectFieldOffset(field), value);
+    }
+
+    private static Unsafe unsafe() throws Exception {
+        Field field = Unsafe.class.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        return (Unsafe) field.get(null);
     }
 }

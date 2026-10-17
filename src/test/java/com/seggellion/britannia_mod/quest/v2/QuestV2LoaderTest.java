@@ -799,6 +799,210 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void failedRetryScheduleSaveRetriesOnlyTheLocalSaveUntilItRecovers() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        Path durable = temp.resolve("failed-retry-schedule"); List<String> removals = new ArrayList<>();
+        initial(http);
+        CompletableFuture<QuestV2Client.Response> answer = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        QuestV2Loader loader = productionLoader(http, sink, clock, durable, player,
+                (pending, status, reason) -> removals.add(status + ":" + reason));
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        QuestV2QueueStore.Pending original = loader.queue().all().getFirst();
+        Path blocker = durable.resolve("queue/pending.json.tmp"); Files.createDirectory(blocker);
+
+        answer.complete(new QuestV2Client.Response(503, new byte[0], null));
+        maintainPastEveryBackoff(loader, clock, player);
+
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertPendingUnchanged(original, loader.queue().all().getFirst());
+        assertTrue(dispatchBlocked(loader, original.localId()));
+
+        Files.delete(blocker);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
+        initial(http);
+        loader.maintain(null, player);
+
+        assertEquals(2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS),
+                "only the recovered durable retry schedule may permit a later Rails retry");
+        assertArrayEquals(original.body(), http.bodies.getLast());
+        assertTrue(loader.queue().all().isEmpty());
+        assertEquals(List.of("200:"), removals);
+        assertFalse(dispatchBlocked(loader, original.localId()));
+    }
+
+    @Test
+    void failedModeActivationRetriesOnlyTerminalLocalEffectsUntilCommitted() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        Path durable = temp.resolve("failed-mode-activation"); List<String> removals = new ArrayList<>();
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.emptyJournal());
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        CompletableFuture<QuestV2Client.Response> answer = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        QuestV2Loader loader = productionLoader(http, sink, clock, durable, player,
+                (pending, status, reason) -> removals.add(status + ":" + reason));
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        assertTrue(loader.accept(null, player, sink.offerTokens.getLast(), 0));
+        QuestV2QueueStore.Pending original = loader.queue().all().getFirst();
+        Path blocker = durable.resolve("modes/players.log"); Files.createDirectory(blocker);
+
+        answer.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.accepted(original.body()).getBytes(StandardCharsets.UTF_8), null));
+        maintainPastEveryBackoff(loader, clock, player);
+
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        assertPendingUnchanged(original, loader.queue().all().getFirst());
+        assertFalse(loader.isV2Player(player));
+        assertTrue(dispatchBlocked(loader, original.localId()));
+
+        Files.delete(blocker); initial(http); loader.maintain(null, player);
+
+        assertTrue(loader.isV2Player(player));
+        assertTrue(loader.queue().all().isEmpty());
+        assertEquals(List.of("200:"), removals);
+        assertFalse(dispatchBlocked(loader, original.localId()));
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        assertEquals(2, sink.modePlayers.size(), "the answer's session effect applies once, after local commit");
+    }
+
+    @Test
+    void failedFollowupSaveRetriesOnlyTerminalLocalEffectsUntilCommitted() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        Path durable = temp.resolve("failed-followup"); List<String> removals = new ArrayList<>();
+        initial(http);
+        CompletableFuture<QuestV2Client.Response> answer = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        QuestV2Loader loader = productionLoader(http, sink, clock, durable, player,
+                (pending, status, reason) -> removals.add(status + ":" + reason));
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        QuestV2QueueStore.Pending original = loader.queue().all().getFirst();
+        Path blocker = durable.resolve("followups/pending.json.tmp"); Files.createDirectory(blocker);
+
+        answer.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.applied(original.body()).getBytes(StandardCharsets.UTF_8), null));
+        maintainPastEveryBackoff(loader, clock, player);
+
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertPendingUnchanged(original, loader.queue().all().getFirst());
+        assertTrue(dispatchBlocked(loader, original.localId()));
+
+        Files.delete(blocker); initial(http); loader.maintain(null, player);
+
+        assertTrue(loader.queue().all().isEmpty());
+        assertEquals(List.of("200:"), removals);
+        assertFalse(dispatchBlocked(loader, original.localId()));
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+    }
+
+    @Test
+    void failedRetirementSurvivesReadsLoginAndReconnectUntilLocalRecovery() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        Path durable = temp.resolve("failed-retirement"); List<String> removals = new ArrayList<>();
+        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink, clock,
+                (pending, status, reason) -> removals.add(status + ":" + reason), Set.of(player),
+                QuestV2Feature.ServerState.ENABLED);
+        initial(http); loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        CompletableFuture<QuestV2Client.Response> answer = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        QuestV2QueueStore.Pending original = loader.queue().all().getFirst();
+        Path blocker = durable.resolve("queue/pending.json.tmp"); Files.createDirectory(blocker);
+
+        answer.complete(new QuestV2Client.Response(422,
+                QuestV2TestJson.refusal("unsupported_capability", 4, original.body())
+                        .getBytes(StandardCharsets.UTF_8), null));
+        assertTrue(dispatchBlocked(loader, original.localId()));
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertEquals(1, loader.offers(null, player).join().size(), "a successful offers read does not unblock");
+        initial(http); assertTrue(loader.refresh(null, player).join(), "journal and requirements reads may succeed");
+        loader.logout(player);
+        initial(http); loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        maintainPastEveryBackoff(loader, clock, player);
+
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertPendingUnchanged(original, loader.queue().all().getFirst());
+        assertTrue(dispatchBlocked(loader, original.localId()));
+
+        Files.delete(blocker); loader.maintain(null, player);
+
+        assertTrue(loader.queue().all().isEmpty());
+        assertEquals(List.of("422:unsupported_capability"), removals);
+        assertFalse(dispatchBlocked(loader, original.localId()));
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+    }
+
+    @Test
+    void failedHoldSaveRetriesOnlyTheLocalHoldUntilItIsDurable() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        Path durable = temp.resolve("failed-hold-recovery");
+        initial(http);
+        CompletableFuture<QuestV2Client.Response> answer = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink, clock);
+        assertTrue(loader.refresh(null, player).join());
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        QuestV2QueueStore.Pending original = loader.queue().all().getFirst();
+        Path blocker = durable.resolve("queue/pending.json.tmp"); Files.createDirectory(blocker);
+
+        answer.complete(new QuestV2Client.Response(200, new byte[0], null));
+        maintainPastEveryBackoff(loader, clock, player);
+
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertPendingUnchanged(original, loader.queue().all().getFirst());
+        assertTrue(dispatchBlocked(loader, original.localId()));
+
+        Files.delete(blocker); loader.maintain(null, player);
+
+        QuestV2QueueStore.Pending held = loader.queue().all().getFirst();
+        assertTrue(held.held()); assertPendingIdentityAndBody(original, held);
+        assertFalse(dispatchBlocked(loader, original.localId()));
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertTrue(sink.messages.contains("A quest request could not be confirmed and is waiting for review."));
+    }
+
+    @Test
+    void permittedWriteRetriesKeepTheSettledImmediateThenBackoffSchedule() throws Exception {
+        for (String failure : List.of("transport", "429", "503")) {
+            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+            UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+            initial(http);
+            for (int attempt = 0; attempt < 8; attempt++) {
+                if (failure.equals("transport")) http.failTransport(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+                else http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS,
+                        Integer.parseInt(failure), "garbage");
+            }
+            QuestV2Loader loader = new QuestV2Loader(temp.resolve("schedule-" + failure),
+                    new QuestV2Client(http), sink, clock);
+            assertTrue(loader.refresh(null, player).join());
+            assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+            byte[] body = loader.queue().all().getFirst().body();
+            UUID identity = loader.queue().all().getFirst().replayIdentity();
+            long[] gaps = {0L, 10_000L, 30_000L, 60_000L, 120_000L, 300_000L, 300_000L};
+
+            for (int retry = 0; retry < gaps.length; retry++) {
+                QuestV2QueueStore.Pending scheduled = loader.queue().all().getFirst();
+                long due = clock.millis + gaps[retry];
+                assertEquals(due, scheduled.nextAttemptEpochMillis(), failure + " retry " + retry);
+                if (gaps[retry] > 0) {
+                    clock.millis = due - 1; loader.maintain(null, player);
+                    assertEquals(retry + 1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+                }
+                clock.millis = due; loader.maintain(null, player);
+                assertEquals(retry + 2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+                assertPendingIdentityAndBody(
+                        new QuestV2QueueStore.Pending(scheduled.localId(), player, scheduled.kind(), identity,
+                                body, scheduled.attempts(), scheduled.nextAttemptEpochMillis()),
+                        loader.queue().all().getFirst());
+            }
+        }
+    }
+
+    @Test
     void authenticationRefusalsAreTerminalForAcceptancesAndCommands() throws Exception {
         for (int status : List.of(401, 403)) {
             String reason = status == 401 ? "unauthorized" : "server_not_authorized";
@@ -1199,6 +1403,46 @@ class QuestV2LoaderTest {
         assertTrue(loader.refresh(null, first).join()); assertTrue(loader.refresh(null, second).join());
         assertNotSame(loader.journal(first), loader.journal(second));
         assertEquals(List.of(first, second), sink.journalPlayers);
+    }
+
+    private static void maintainPastEveryBackoff(QuestV2Loader loader, MutableClock clock, UUID player) {
+        for (int tick = 0; tick < 10; tick++) {
+            clock.millis += 300_001L;
+            loader.maintain(null, player);
+        }
+    }
+
+    private static void assertPendingUnchanged(QuestV2QueueStore.Pending expected,
+                                               QuestV2QueueStore.Pending actual) {
+        assertEquals(expected.localId(), actual.localId());
+        assertEquals(expected.attempts(), actual.attempts());
+        assertEquals(expected.nextAttemptEpochMillis(), actual.nextAttemptEpochMillis());
+        assertEquals(expected.held(), actual.held());
+        assertPendingIdentityAndBody(expected, actual);
+    }
+
+    private static void assertPendingIdentityAndBody(QuestV2QueueStore.Pending expected,
+                                                     QuestV2QueueStore.Pending actual) {
+        assertEquals(expected.replayIdentity(), actual.replayIdentity());
+        assertArrayEquals(expected.body(), actual.body());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean dispatchBlocked(QuestV2Loader loader, UUID localId) throws Exception {
+        java.lang.reflect.Field field = QuestV2Loader.class.getDeclaredField("dispatchBlocked");
+        field.setAccessible(true);
+        return ((Set<UUID>) field.get(loader)).contains(localId);
+    }
+
+    private static QuestV2Loader productionLoader(FakeExchange http, RecordingSink sink,
+                                                   MutableClock clock, Path durable, UUID player,
+                                                   QuestV2Loader.QueueRemovalLogger removalLogger) throws Exception {
+        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink, clock,
+                removalLogger, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        return loader;
     }
 
     private QuestV2Loader loader(FakeExchange exchange, RecordingSink sink) throws Exception {

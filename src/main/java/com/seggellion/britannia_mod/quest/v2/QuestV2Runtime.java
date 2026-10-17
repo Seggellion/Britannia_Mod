@@ -30,6 +30,7 @@ public final class QuestV2Runtime {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<MinecraftServer, QuestV2Loader> LOADERS = new WeakHashMap<>();
     private static final Set<MinecraftServer> FAILED_CLOSED = java.util.Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<MinecraftServer> STOPPING = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private static final Map<MinecraftServer, Map<UUID, Boolean>> TEST_CHANNELS = new WeakHashMap<>();
     private static final Map<MinecraftServer, Path> TEST_DURABLE_DIRECTORIES = new WeakHashMap<>();
     private QuestV2Runtime() {}
@@ -38,6 +39,7 @@ public final class QuestV2Runtime {
         if (server == null) return null;
         QuestV2Loader existing = LOADERS.get(server);
         if (existing != null) return existing;
+        if (STOPPING.contains(server)) return null;
         ServerCredentials credentials = ServerAuthRegistry.credentials(server).orElse(null);
         Path durable = durableDirectory(server);
         // Load and validate every durable store before deciding that this server was never enabled.
@@ -132,12 +134,21 @@ public final class QuestV2Runtime {
     }
 
     public static void logout(ServerPlayer player) {
-        QuestV2Loader loader = get(player.getServer());
+        QuestV2Loader loader = find(player.getServer());
         if (loader != null) loader.logout(player.getUUID());
     }
 
+    /** Returns only an already-created runtime; event paths use this once shutdown has begun. */
+    public static synchronized QuestV2Loader find(MinecraftServer server) {
+        return server == null ? null : LOADERS.get(server);
+    }
+
+    public static synchronized void stopping(MinecraftServer server) {
+        if (server != null) STOPPING.add(server);
+    }
+
     public static synchronized void installForGameTesting(MinecraftServer server, QuestV2Loader loader) {
-        LOADERS.put(server, loader); FAILED_CLOSED.remove(server);
+        LOADERS.put(server, loader); FAILED_CLOSED.remove(server); STOPPING.remove(server);
     }
 
     public static synchronized void setChannelSupportForGameTesting(MinecraftServer server, UUID player,
@@ -146,12 +157,12 @@ public final class QuestV2Runtime {
     }
 
     public static synchronized void setDurableDirectoryForGameTesting(MinecraftServer server, Path directory) {
-        LOADERS.remove(server); FAILED_CLOSED.remove(server); TEST_CHANNELS.remove(server);
+        LOADERS.remove(server); FAILED_CLOSED.remove(server); STOPPING.remove(server); TEST_CHANNELS.remove(server);
         TEST_DURABLE_DIRECTORIES.put(server, directory);
     }
 
     public static synchronized void remove(MinecraftServer server) {
-        LOADERS.remove(server); FAILED_CLOSED.remove(server); TEST_CHANNELS.remove(server);
+        LOADERS.remove(server); FAILED_CLOSED.remove(server); STOPPING.remove(server); TEST_CHANNELS.remove(server);
         TEST_DURABLE_DIRECTORIES.remove(server);
     }
 

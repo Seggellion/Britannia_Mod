@@ -38,6 +38,7 @@ import net.neoforged.neoforge.event.entity.item.ItemExpireEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.fml.loading.FMLLoader;
 
@@ -76,6 +77,11 @@ public class QuestEventHandlers {
 
     @SubscribeEvent
     public static void onQuestV2ServerStopping(ServerStoppingEvent event) {
+        QuestV2Runtime.stopping(event.getServer());
+    }
+
+    @SubscribeEvent
+    public static void onQuestV2ServerStopped(ServerStoppedEvent event) {
         QuestV2Runtime.remove(event.getServer());
     }
 
@@ -94,7 +100,7 @@ public class QuestEventHandlers {
 
         if (serverPlayer.tickCount % 20 == 0) {
             processPendingQuestItemReturns(serverPlayer);
-            var loader = QuestV2Runtime.get(serverPlayer.getServer());
+            var loader = QuestV2Runtime.find(serverPlayer.getServer());
             if (loader != null && (loader.hasLoginSession(serverPlayer.getUUID())
                     || loader.isV2Player(serverPlayer.getUUID()) || loader.hasPendingRequests(serverPlayer.getUUID()))) {
                 loader.maintain(serverPlayer.getServer(), serverPlayer.getUUID());

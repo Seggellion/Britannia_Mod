@@ -73,6 +73,7 @@ public final class QuestV2Loader {
     private final Map<NoticeKey, UUID> relayedNotices = new HashMap<>();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
     private final Set<UUID> dispatchBlocked = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, LocalRecovery> localRecoveries = new ConcurrentHashMap<>();
     private final Set<UUID> journalRefreshInFlight = ConcurrentHashMap.newKeySet();
     private final Set<UUID> journalRefreshRequested = new HashSet<>();
     private final Map<UUID, Long> journalRefreshDue = new HashMap<>();
@@ -82,6 +83,10 @@ public final class QuestV2Loader {
 
     private record RequirementKey(UUID playerUuid, UUID runPublicId) {}
     private record NoticeKey(UUID playerUuid, UUID runPublicId) {}
+    private enum RecoveryKind { RETRY_SCHEDULE, TERMINAL, HOLD }
+    private record LocalRecovery(RecoveryKind kind, QuestV2QueueStore.Pending pending,
+                                 long retryFailureAt, int responseStatus,
+                                 QuestV2Protocol.TerminalAnswer answer, UUID originEpoch) {}
     private enum Compatibility { WAITING, COMPATIBLE, INCOMPATIBLE }
     private static final class LoginSession {
         private final UUID epoch = UUID.randomUUID();
@@ -446,6 +451,7 @@ public final class QuestV2Loader {
     /** Runs from the server tick: durable writes and failed/UNKNOWN journal reads both make progress. */
     public void maintain(MinecraftServer server, UUID playerUuid) {
         checkHelloTimeout(playerUuid);
+        retryLocalSaves(server, playerUuid);
         if (sessionBound && serverState != QuestV2Feature.ServerState.ENABLED) return;
         retryDue(server, playerUuid);
         if (sessionBound && compatibleEpoch(playerUuid) == null) return;
@@ -648,75 +654,111 @@ public final class QuestV2Loader {
     }
 
     private void handle(MinecraftServer server, QuestV2QueueStore.Pending pending, QuestV2Client.Response response) {
+        UUID originEpoch;
+        synchronized (this) { originEpoch = pendingEpochs.get(pending.localId()); }
+        if (response.retryable()) {
+            beginLocalRecovery(server, new LocalRecovery(RecoveryKind.RETRY_SCHEDULE, pending,
+                    clock.millis(), response.status(), null, originEpoch));
+            return;
+        }
+        QuestV2Protocol.TerminalAnswer answer;
         try {
-            if (response.retryable()) { queue.retryLater(pending.localId(), clock.millis()); return; }
-            QuestV2Protocol.TerminalAnswer answer;
-            try {
-                answer = QuestV2Protocol.terminalAnswer(pending.kind(), pending.body(), response.status(), response.body());
-            } catch (RuntimeException malformed) {
-                LOGGER.warn("Quest v2 write answer rejected player={} local_id={} kind={} status={} reason=malformed_or_uncorrelated",
-                        pending.playerUuid(), pending.localId(), pending.kind(), response.status());
-                try {
-                    queue.hold(pending.localId());
-                    UUID originEpoch;
-                    synchronized (this) { originEpoch = pendingEpochs.get(pending.localId()); }
-                    if (sessionApplies(pending.playerUuid(), originEpoch)) {
-                        sink.message(pending.playerUuid(), HELD_MESSAGE);
-                    }
-                } catch (IOException durableFailure) {
-                    dispatchBlocked.add(pending.localId());
-                    LOGGER.error("Quest v2 durable hold failed closed player={} local_id={}",
-                            pending.playerUuid(), pending.localId(), durableFailure);
-                }
-                return;
-            }
-            String reason = answer.reason();
-            UUID originEpoch;
-            synchronized (this) { originEpoch = pendingEpochs.get(pending.localId()); }
-            boolean applySession = sessionApplies(pending.playerUuid(), originEpoch);
-            if (applySession && "unsupported_capability".equals(reason)) withdrawOffers(pending.playerUuid());
-            if (answer.success() && pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE) {
-                modes.activate(pending.playerUuid());
-                if (applySession) sink.mode(pending.playerUuid(), false);
-            }
-            if (answer.success()) followups.add(pending.playerUuid(), answer.runPublicId());
-            boolean removed = queue.retire(pending.localId());
-            synchronized (this) { pendingEpochs.remove(pending.localId()); }
-            if (removed) removalLogger.removed(pending, response.status(), reason);
-            if (pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE && applySession) {
-                sink.message(pending.playerUuid(), answer.success()
-                        ? "Quest accepted." : "The quest could not be accepted (" + reason + ").");
-            }
-            if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && !answer.success() && applySession) {
-                if (Set.of("unauthorized", "server_not_authorized").contains(reason)) {
-                    sink.message(pending.playerUuid(), "The quest command was not authorized (" + reason + ").");
-                } else if ("choice_unavailable".equals(reason)) {
-                    sink.message(pending.playerUuid(), "That choice is no longer available.");
-                } else if ("stale_revision".equals(reason)) {
-                    sink.message(pending.playerUuid(), "The quest changed; its choices have been refreshed.");
-                } else {
-                    sink.message(pending.playerUuid(), "The quest command was refused (" + reason + ").");
-                }
-            }
-            if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && "choice_unavailable".equals(reason)) {
-                if (applySession) {
-                    refresh(server, pending.playerUuid());
-                }
-                return;
-            }
-            if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && "stale_revision".equals(reason)) {
-                if (applySession) {
-                    refresh(server, pending.playerUuid());
-                }
-                return;
-            }
-            if (answer.success() && applySession) {
-                readRequirementsForRuns(server, pending.playerUuid(), List.of(answer.runPublicId()), originEpoch).thenAcceptAsync(requirementsRead -> {
-                    if (requirementsRead) refresh(server, pending.playerUuid());
-                }, completionExecutor(server));
+            answer = QuestV2Protocol.terminalAnswer(pending.kind(), pending.body(), response.status(), response.body());
+        } catch (RuntimeException malformed) {
+            LOGGER.warn("Quest v2 write answer rejected player={} local_id={} kind={} status={} reason=malformed_or_uncorrelated",
+                    pending.playerUuid(), pending.localId(), pending.kind(), response.status());
+            beginLocalRecovery(server, new LocalRecovery(RecoveryKind.HOLD, pending, 0L,
+                    response.status(), null, originEpoch));
+            return;
+        }
+        beginLocalRecovery(server, new LocalRecovery(RecoveryKind.TERMINAL, pending, 0L,
+                response.status(), answer, originEpoch));
+    }
+
+    private void beginLocalRecovery(MinecraftServer server, LocalRecovery recovery) {
+        UUID localId = recovery.pending().localId();
+        dispatchBlocked.add(localId);
+        localRecoveries.put(localId, recovery);
+        retryLocalSave(server, recovery);
+    }
+
+    private void retryLocalSaves(MinecraftServer server, UUID playerUuid) {
+        localRecoveries.values().stream()
+                .filter(recovery -> recovery.pending().playerUuid().equals(playerUuid))
+                .toList().forEach(recovery -> retryLocalSave(server, recovery));
+    }
+
+    private void retryLocalSave(MinecraftServer server, LocalRecovery recovery) {
+        UUID localId = recovery.pending().localId();
+        if (localRecoveries.get(localId) != recovery) return;
+        try {
+            switch (recovery.kind()) {
+                case RETRY_SCHEDULE -> queue.retryLater(localId, recovery.retryFailureAt());
+                case HOLD -> queue.hold(localId);
+                case TERMINAL -> commitTerminal(recovery);
             }
         } catch (IOException durableFailure) {
-            LOGGER.error("Quest v2 durable queue update failed player={} local_id={}", pending.playerUuid(), pending.localId(), durableFailure);
+            LOGGER.error("Quest v2 local {} save failed closed player={} local_id={}",
+                    recovery.kind(), recovery.pending().playerUuid(), localId, durableFailure);
+            return;
+        }
+        if (!localRecoveries.remove(localId, recovery)) return;
+        dispatchBlocked.remove(localId);
+        if (recovery.kind() == RecoveryKind.HOLD) {
+            if (sessionApplies(recovery.pending().playerUuid(), recovery.originEpoch())) {
+                sink.message(recovery.pending().playerUuid(), HELD_MESSAGE);
+            }
+        } else if (recovery.kind() == RecoveryKind.TERMINAL) {
+            applyCommittedTerminal(server, recovery);
+        }
+    }
+
+    private void commitTerminal(LocalRecovery recovery) throws IOException {
+        QuestV2QueueStore.Pending pending = recovery.pending();
+        QuestV2Protocol.TerminalAnswer answer = recovery.answer();
+        if (answer.success() && pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE) {
+            modes.activate(pending.playerUuid());
+        }
+        if (answer.success()) followups.add(pending.playerUuid(), answer.runPublicId());
+        boolean removed = queue.retire(pending.localId());
+        if (removed) removalLogger.removed(pending, recovery.responseStatus(), answer.reason());
+        synchronized (this) { pendingEpochs.remove(pending.localId()); }
+    }
+
+    private void applyCommittedTerminal(MinecraftServer server, LocalRecovery recovery) {
+        QuestV2QueueStore.Pending pending = recovery.pending();
+        QuestV2Protocol.TerminalAnswer answer = recovery.answer();
+        String reason = answer.reason();
+        boolean applySession = sessionApplies(pending.playerUuid(), recovery.originEpoch());
+        if (applySession && "unsupported_capability".equals(reason)) withdrawOffers(pending.playerUuid());
+        if (answer.success() && pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE && applySession) {
+            sink.mode(pending.playerUuid(), false);
+        }
+        if (pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE && applySession) {
+            sink.message(pending.playerUuid(), answer.success()
+                    ? "Quest accepted." : "The quest could not be accepted (" + reason + ").");
+        }
+        if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && !answer.success() && applySession) {
+            if (Set.of("unauthorized", "server_not_authorized").contains(reason)) {
+                sink.message(pending.playerUuid(), "The quest command was not authorized (" + reason + ").");
+            } else if ("choice_unavailable".equals(reason)) {
+                sink.message(pending.playerUuid(), "That choice is no longer available.");
+            } else if ("stale_revision".equals(reason)) {
+                sink.message(pending.playerUuid(), "The quest changed; its choices have been refreshed.");
+            } else {
+                sink.message(pending.playerUuid(), "The quest command was refused (" + reason + ").");
+            }
+        }
+        if (pending.kind() == QuestV2QueueStore.Kind.COMMAND
+                && Set.of("choice_unavailable", "stale_revision").contains(reason)) {
+            if (applySession) refresh(server, pending.playerUuid());
+            return;
+        }
+        if (answer.success() && applySession) {
+            readRequirementsForRuns(server, pending.playerUuid(), List.of(answer.runPublicId()),
+                    recovery.originEpoch()).thenAcceptAsync(requirementsRead -> {
+                if (requirementsRead) refresh(server, pending.playerUuid());
+            }, completionExecutor(server));
         }
     }
 
