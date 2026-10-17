@@ -37,11 +37,21 @@ final class QuestV2FollowupStore {
     }
 
     synchronized void add(UUID playerUuid, UUID runPublicId) throws IOException {
-        if (pending.add(new Pending(playerUuid, runPublicId))) persist();
+        Pending entry = new Pending(playerUuid, runPublicId);
+        if (pending.contains(entry)) return;
+        Set<Pending> replacement = new HashSet<>(pending);
+        replacement.add(entry);
+        persist(replacement);
+        pending.add(entry);
     }
 
     synchronized void complete(UUID playerUuid, UUID runPublicId) throws IOException {
-        if (pending.remove(new Pending(playerUuid, runPublicId))) persist();
+        Pending entry = new Pending(playerUuid, runPublicId);
+        if (!pending.contains(entry)) return;
+        Set<Pending> replacement = new HashSet<>(pending);
+        replacement.remove(entry);
+        persist(replacement);
+        pending.remove(entry);
     }
 
     synchronized List<UUID> runs(UUID playerUuid) {
@@ -67,9 +77,9 @@ final class QuestV2FollowupStore {
         }
     }
 
-    private void persist() throws IOException {
+    private void persist(Set<Pending> snapshot) throws IOException {
         JsonArray root = new JsonArray();
-        pending.stream().sorted(java.util.Comparator.comparing(Pending::playerUuid)
+        snapshot.stream().sorted(java.util.Comparator.comparing(Pending::playerUuid)
                         .thenComparing(Pending::runPublicId)).forEach(entry -> {
             JsonObject item = new JsonObject();
             item.addProperty("player_uuid", entry.playerUuid().toString());

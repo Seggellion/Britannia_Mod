@@ -590,6 +590,26 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void unsupportedCapabilityCommandWithdrawsAnExistingProductionOfferSession() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, Clock.systemUTC(),
+                (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        initial(http);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        UUID token = sink.offerTokens.getLast();
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422,
+                body -> QuestV2TestJson.refusal("unsupported_capability", 4, body));
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+
+        assertFalse(loader.accept(null, player, token, 0));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+    }
+
+    @Test
     void staleRevisionRetiresOldIntentAndRereadsWhileReplay200RefreshesNormally() throws Exception {
         FakeExchange staleHttp = new FakeExchange(); RecordingSink staleSink = new RecordingSink(); UUID player = UUID.randomUUID();
         initial(staleHttp);

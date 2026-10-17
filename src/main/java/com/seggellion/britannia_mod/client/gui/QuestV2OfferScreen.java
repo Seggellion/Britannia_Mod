@@ -9,25 +9,52 @@ import net.minecraft.network.chat.Component;
 
 /** Interface-only offer picker: Rails quest text and identifiers never reach the client. */
 public final class QuestV2OfferScreen extends Screen {
+    private int firstOffer;
+
     public QuestV2OfferScreen() { super(Component.literal("Available quests")); }
 
     @Override protected void init() {
+        super.init();
+        refreshWidgets();
+    }
+
+    private void refreshWidgets() {
+        clearWidgets();
         QuestV2ClientOffers.State offers = QuestV2ClientOffers.state();
         if (offers == null) { onClose(); return; }
-        int visible = Math.min(offers.count(), Math.max(0, (height - 70) / 24));
-        for (int index = 0; index < visible; index++) {
+        int capacity = Math.max(1, (Math.max(94, height) - 70) / 24);
+        QuestV2OfferPresentation.Page page = QuestV2OfferPresentation.page(offers.count(), firstOffer, capacity);
+        firstOffer = page.firstOffer();
+        for (int index : page.offerIndices()) {
             int selected = index;
             addRenderableWidget(Button.builder(Component.literal("Accept quest " + (index + 1)), button -> {
                 if (QuestV2ClientSession.accept(offers.token(), selected)) onClose();
-            }).bounds(Math.max(8, width / 2 - 75), 30 + index * 24, 150, 20).build());
+            }).bounds(Math.max(8, width / 2 - 75), 30 + (index - page.firstOffer()) * 24, 150, 20).build());
         }
+        int bottom = Math.max(8, height - 28);
+        if (page.hasPrevious()) addRenderableWidget(Button.builder(Component.literal("Previous"), button -> {
+            firstOffer = page.previousFirst(); refreshWidgets();
+        }).bounds(Math.max(8, width / 2 - 126), bottom, 80, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Close"), button -> onClose())
-                .bounds(Math.max(8, width / 2 - 40), Math.max(8, height - 28), 80, 20).build());
+                .bounds(Math.max(8, width / 2 - 40), bottom, 80, 20).build());
+        if (page.hasNext()) addRenderableWidget(Button.builder(Component.literal("Next"), button -> {
+            firstOffer = page.nextFirst(); refreshWidgets();
+        }).bounds(Math.max(8, width / 2 + 46), bottom, 80, 20).build());
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
+        QuestV2ClientOffers.State offers = QuestV2ClientOffers.state();
+        if (offers != null) {
+            QuestV2OfferPresentation.Page page = QuestV2OfferPresentation.page(offers.count(), firstOffer,
+                    Math.max(1, (Math.max(94, height) - 70) / 24));
+            if (page.totalOffers() > page.capacity()) {
+                graphics.drawString(font, Component.literal((page.firstOffer() + 1) + "-"
+                                + page.lastOfferExclusive() + " / " + page.totalOffers()),
+                        8, Math.max(8, height - 42), 0xFFFFFF, false);
+            }
+        }
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 

@@ -587,6 +587,7 @@ public final class QuestV2Loader {
                 return;
             }
             String reason = answer.reason();
+            if ("unsupported_capability".equals(reason)) withdrawOffers(pending.playerUuid());
             UUID originEpoch;
             synchronized (this) { originEpoch = pendingEpochs.get(pending.localId()); }
             boolean applySession = sessionApplies(pending.playerUuid(), originEpoch);
@@ -624,6 +625,13 @@ public final class QuestV2Loader {
         } catch (IOException durableFailure) {
             LOGGER.error("Quest v2 durable queue update failed player={} local_id={}", pending.playerUuid(), pending.localId(), durableFailure);
         }
+    }
+
+    private synchronized void withdrawOffers(UUID playerUuid) {
+        offerGenerations.merge(playerUuid, 1L, Long::sum);
+        offers.remove(playerUuid);
+        successfulOfferGenerations.remove(playerUuid);
+        offerSessions.remove(playerUuid);
     }
 
     private void retryRequirements(MinecraftServer server, UUID playerUuid) {

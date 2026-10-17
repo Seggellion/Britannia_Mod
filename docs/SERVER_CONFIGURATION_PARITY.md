@@ -44,7 +44,8 @@ explicit loopback (`localhost`, `127.0.0.1`, `::1`), which may use `http` for lo
 config/britannia_mod-server.properties
 ```
 
-Same filename, format and keys as Fabric. Resolved relative to the game directory.
+Same filename and format as Fabric, with the same first six keys. NeoForge additionally accepts
+the two v2 rollout keys shown below. The file is resolved relative to the game directory.
 
 ```properties
 shard_name=Britannia
