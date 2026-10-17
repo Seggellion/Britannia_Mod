@@ -74,6 +74,26 @@ class QuestV2ProtocolTest {
     }
 
     @Test
+    void requirementsAcceptOnlyActiveWithObjectivesOrTerminalWithoutObjectives() {
+        JsonObject active = requirements(false);
+        assertFalse(active.getAsJsonArray("objectives").isEmpty());
+        assertDoesNotThrow(() -> QuestV2Protocol.parseRequirements(bytes(active)));
+
+        JsonObject terminal = requirements(true);
+        assertTrue(terminal.getAsJsonArray("objectives").isEmpty());
+        assertDoesNotThrow(() -> QuestV2Protocol.parseRequirements(bytes(terminal)));
+
+        JsonObject accepted = active.deepCopy();
+        accepted.addProperty("run_status", "accepted");
+        assertRequirementsRefused(accepted);
+
+        JsonObject terminalWithObjectives = terminal.deepCopy();
+        terminalWithObjectives.getAsJsonArray("objectives")
+                .add(active.getAsJsonArray("objectives").get(0).deepCopy());
+        assertRequirementsRefused(terminalWithObjectives);
+    }
+
+    @Test
     void unknownProjectionFieldIsRejectedInsteadOfLeaked() {
         JsonObject root = JsonParser.parseString(QuestV2TestJson.journal(null, false)).getAsJsonObject();
         root.getAsJsonArray("runs").get(0).getAsJsonObject().addProperty("recipient_key", "secret");

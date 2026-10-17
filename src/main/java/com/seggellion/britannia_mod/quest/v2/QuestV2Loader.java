@@ -140,6 +140,10 @@ public final class QuestV2Loader {
         return journals.containsKey(playerUuid) ? List.copyOf(journals.get(playerUuid)) : null;
     }
 
+    synchronized QuestV2Models.Requirements requirements(UUID playerUuid, UUID runPublicId) {
+        return requirements.getOrDefault(playerUuid, Map.of()).get(runPublicId);
+    }
+
     public QuestV2QueueStore queue() { return queue; }
 
     public boolean isV2Player(UUID playerUuid) { return modes.contains(playerUuid); }
@@ -617,10 +621,10 @@ public final class QuestV2Loader {
                 return;
             }
             String reason = answer.reason();
-            if ("unsupported_capability".equals(reason)) withdrawOffers(pending.playerUuid());
             UUID originEpoch;
             synchronized (this) { originEpoch = pendingEpochs.get(pending.localId()); }
             boolean applySession = sessionApplies(pending.playerUuid(), originEpoch);
+            if (applySession && "unsupported_capability".equals(reason)) withdrawOffers(pending.playerUuid());
             if (answer.success() && pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE) {
                 modes.activate(pending.playerUuid());
                 if (applySession) sink.mode(pending.playerUuid(), false);
@@ -632,6 +636,10 @@ public final class QuestV2Loader {
             if (pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE && applySession) {
                 sink.message(pending.playerUuid(), answer.success()
                         ? "Quest accepted." : "The quest could not be accepted (" + reason + ").");
+            }
+            if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && applySession
+                    && Set.of("unauthorized", "server_not_authorized").contains(reason)) {
+                sink.message(pending.playerUuid(), "The quest command was not authorized (" + reason + ").");
             }
             if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && "choice_unavailable".equals(reason)) {
                 if (applySession) {

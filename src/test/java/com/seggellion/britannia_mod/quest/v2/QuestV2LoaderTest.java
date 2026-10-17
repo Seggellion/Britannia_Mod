@@ -220,6 +220,43 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void staleCapabilityRefusalRetiresItsWriteWithoutWithdrawingReplacementSessionOffers() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        List<String> removals = new ArrayList<>();
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, Clock.systemUTC(),
+                (pending, status, reason) -> removals.add(status + ":" + reason), Set.of(player),
+                QuestV2Feature.ServerState.ENABLED);
+        initial(http);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+
+        CompletableFuture<QuestV2Client.Response> oldRefusal =
+                http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        byte[] oldRequest = http.bodies.getLast().clone();
+
+        loader.logout(player);
+        initial(http);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player, com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertTrue(loader.interact(null, player, UUID.randomUUID(), () -> true));
+        UUID replacementToken = sink.offerTokens.getLast();
+
+        oldRefusal.complete(new QuestV2Client.Response(422,
+                QuestV2TestJson.refusal("unsupported_capability", 4, oldRequest)
+                        .getBytes(StandardCharsets.UTF_8), null));
+
+        assertTrue(loader.queue().all().isEmpty(), "the old terminal answer still retires its durable write");
+        assertEquals(List.of("422:unsupported_capability"), removals);
+        CompletableFuture<QuestV2Client.Response> accepted =
+                http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        assertTrue(loader.accept(null, player, replacementToken, 0),
+                "the old refusal must not revoke the replacement epoch's offer token or session");
+        accepted.complete(new QuestV2Client.Response(503, new byte[0], null));
+    }
+
+    @Test
     void revokedCapabilityOfferIsNotExposedAndCannotBeAccepted() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
@@ -511,6 +548,95 @@ class QuestV2LoaderTest {
         loader.refresh(null, player).join();
         loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
         assertEquals(1, loader.queue().all().size(), "uncorrelated 200 must remain durable");
+    }
+
+    @Test
+    void authenticationRefusalsAreTerminalForAcceptancesAndCommands() throws Exception {
+        for (int status : List.of(401, 403)) {
+            String reason = status == 401 ? "unauthorized" : "server_not_authorized";
+            String response = "{\"error\":\"" + reason + "\"}";
+            for (QuestV2QueueStore.Kind kind : QuestV2QueueStore.Kind.values()) {
+                Path durable = temp.resolve(status + "-" + kind.name().toLowerCase());
+                FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+                UUID player = UUID.randomUUID();
+                List<QuestV2QueueStore.Pending> removals = new ArrayList<>();
+                QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink,
+                        (pending, removedStatus, removedReason) -> {
+                            assertEquals(status, removedStatus);
+                            assertEquals(reason, removedReason);
+                            removals.add(pending);
+                        });
+
+                RailsApiUrlResolver.Endpoint endpoint;
+                if (kind == QuestV2QueueStore.Kind.ACCEPTANCE) {
+                    endpoint = RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES;
+                    http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+                    assertEquals(1, loader.offers(null, player).join().size());
+                    http.answer(endpoint, status, response);
+                    assertTrue(loader.accept(null, player,
+                            UUID.fromString("20000000-0000-4000-8000-000000000001")));
+                } else {
+                    endpoint = RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS;
+                    initial(http);
+                    assertTrue(loader.refresh(null, player).join());
+                    http.answer(endpoint, status, response);
+                    assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+                }
+
+                assertTrue(loader.queue().all().isEmpty(), kind + " " + status + " must be retired");
+                assertEquals(1, removals.size(), "terminal removal must be logged");
+                assertArrayEquals(http.bodies.getLast(), removals.getFirst().body(),
+                        "the removal evidence retains the exact durable request");
+                JsonObject durableBody = JsonParser.parseString(
+                        new String(removals.getFirst().body(), StandardCharsets.UTF_8)).getAsJsonObject();
+                String identityField = kind == QuestV2QueueStore.Kind.ACCEPTANCE
+                        ? "acceptance_replay_identity" : "command_replay_identity";
+                assertEquals(removals.getFirst().replayIdentity().toString(),
+                        durableBody.get(identityField).getAsString());
+                assertTrue(sink.messages.stream().anyMatch(message -> message.contains(reason)),
+                        "the current player must be told about " + reason);
+
+                loader.maintain(null, player);
+                assertEquals(1, http.calls(endpoint),
+                        "a later maintenance tick must not resend terminal " + status + " " + kind);
+            }
+        }
+    }
+
+    @Test
+    void malformedRequirementsPreserveSnapshotAndDurableFollowup() throws Exception {
+        for (boolean acceptedStatus : List.of(true, false)) {
+            Path durable = temp.resolve(acceptedStatus ? "accepted-requirements" : "terminal-objectives");
+            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+            initial(http);
+            QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink);
+            assertTrue(loader.refresh(null, player).join());
+            QuestV2Models.Requirements retained = loader.requirements(player, QuestV2TestJson.RUN);
+            assertNotNull(retained);
+
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
+            CompletableFuture<QuestV2Client.Response> held =
+                    http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS);
+            assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+            assertTrue(loader.hasPendingRequests(player), "the successful write creates a durable follow-up");
+
+            JsonObject malformed = JsonParser.parseString(QuestV2TestJson.requirements(!acceptedStatus)).getAsJsonObject();
+            if (acceptedStatus) {
+                malformed.addProperty("run_status", "accepted");
+            } else {
+                JsonObject active = JsonParser.parseString(QuestV2TestJson.requirements(false)).getAsJsonObject();
+                malformed.getAsJsonArray("objectives").add(
+                        active.getAsJsonArray("objectives").get(0).deepCopy());
+            }
+            held.complete(new QuestV2Client.Response(200,
+                    malformed.toString().getBytes(StandardCharsets.UTF_8), null));
+
+            assertEquals(retained, loader.requirements(player, QuestV2TestJson.RUN),
+                    "a malformed response must not replace the retained requirements snapshot");
+            assertTrue(loader.hasPendingRequests(player),
+                    "a malformed response must not complete the durable follow-up");
+            assertTrue(sink.notices.isEmpty());
+        }
     }
 
     @Test

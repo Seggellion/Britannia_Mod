@@ -63,8 +63,11 @@ public final class QuestV2Protocol {
         long revision = longValue(root, "run_revision");
         String status = string(root, "run_status");
         String outcome = nullableString(root, "run_outcome");
-        if (revision < 0 || !Set.of("accepted", "active", "terminal").contains(status)) {
+        if (revision < 0 || !Set.of("active", "terminal").contains(status)) {
             throw new IllegalArgumentException("requirements run state");
+        }
+        if (status.equals("terminal") && !requirements.isEmpty()) {
+            throw new IllegalArgumentException("terminal requirements objectives");
         }
         if (outcome != null && !Set.of("success", "failure", "abandoned").contains(outcome)) {
             throw new IllegalArgumentException("requirements outcome");
@@ -117,6 +120,9 @@ public final class QuestV2Protocol {
         UUID definition = uuid(request, "quest_definition_public_id");
         UUID replayIdentity = uuid(request, "acceptance_replay_identity");
 
+        TerminalAnswer authentication = authenticationAnswer(status, response);
+        if (authentication != null) return authentication;
+
         if (status == 200) {
             exact(response, Set.of("contract_version", "result", "replayed", "run_public_id",
                     "quest_definition_public_id", "quest_version_public_id", "quest_publication_public_id",
@@ -152,6 +158,9 @@ public final class QuestV2Protocol {
         UUID run = uuid(request, "run_public_id");
         UUID replayIdentity = uuid(request, "command_replay_identity");
         UUID requestUuid = uuid(request, "request_uuid");
+
+        TerminalAnswer authentication = authenticationAnswer(status, response);
+        if (authentication != null) return authentication;
 
         if (status == 200) {
             boolean replayed = response.has("replayed") && bool(response, "replayed");
@@ -192,6 +201,19 @@ public final class QuestV2Protocol {
             throw new IllegalArgumentException("command refusal status");
         }
         return new TerminalAnswer(false, reason, response.has("run_public_id") ? run : null);
+    }
+
+    private static TerminalAnswer authenticationAnswer(int status, JsonObject response) {
+        String expected = switch (status) {
+            case 401 -> "unauthorized";
+            case 403 -> "server_not_authorized";
+            default -> null;
+        };
+        if (expected == null) return null;
+        exact(response, Set.of("error"), "authentication refusal");
+        String reason = string(response, "error");
+        if (!expected.equals(reason)) throw new IllegalArgumentException("authentication refusal status");
+        return new TerminalAnswer(false, reason, null);
     }
 
     private static boolean acceptanceRefusalMatches(int status, String reason) {
