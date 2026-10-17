@@ -53,6 +53,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -124,6 +125,119 @@ public final class QuestV2ConsumerGameTests {
     public static void malformedDurableStoresFailClosedWithoutChangingBytes(GameTestHelper helper) {
         try { new MalformedStoreScenario(helper).run(); }
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 malformed-store setup failed: " + failure.getMessage()); }
+    }
+
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_semantic_queue_recovery", timeoutTicks = 300)
+    public static void semanticQueueFailureRepairsInPlaceWithoutLosingCohorts(GameTestHelper helper) {
+        try { new SemanticQueueRecoveryScenario(helper).run(); }
+        catch (Throwable failure) { throw new GameTestAssertException("quest v2 semantic recovery setup failed: " + failure.getMessage()); }
+    }
+
+    private static final class SemanticQueueRecoveryScenario {
+        private final GameTestHelper helper;
+        private final MinecraftServer server;
+        private final QuestGiverEntity giver;
+        private final ServerPlayer listed;
+        private final ServerPlayer retained;
+        private final ServerPlayer legacy;
+        private final LoopbackRails rails;
+        private final Optional<ServerCredentials> priorCredentials;
+
+        private SemanticQueueRecoveryScenario(GameTestHelper helper) throws Exception {
+            this.helper = helper; this.server = helper.getLevel().getServer(); this.rails = new LoopbackRails();
+            this.giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
+            giver.setQuestGiverApiId("semantic-recovery-giver");
+            this.listed = playerBy(giver, helper); this.retained = playerBy(giver, helper);
+            this.legacy = playerBy(giver, helper); this.priorCredentials = ServerAuthRegistry.credentials(server);
+        }
+
+        private void run() throws Exception {
+            try {
+                Path durable = Files.createTempDirectory("quest-v2-semantic-recovery-");
+                Path queue = durable.resolve("queue/pending.json");
+                Path modes = durable.resolve("modes/players.log");
+                Files.createDirectories(queue.getParent()); Files.createDirectories(modes.getParent());
+                Files.writeString(modes, retained.getUUID() + "\n", StandardCharsets.UTF_8);
+
+                UUID commandReplay = UUID.randomUUID();
+                JsonObject valid = queueEntry(listed.getUUID(), "COMMAND", commandReplay,
+                        validCommand(commandReplay), 0, 0);
+                JsonObject malformed = queueEntry(listed.getUUID(), "ACCEPTANCE", UUID.randomUUID(),
+                        new JsonObject(), 0, 0);
+                com.google.gson.JsonArray stored = new com.google.gson.JsonArray();
+                stored.add(valid); stored.add(malformed);
+                byte[] original = (" \r\n" + stored + "\n").getBytes(StandardCharsets.UTF_8);
+                Files.write(queue, original);
+
+                ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                        rails.origin(), UUID.randomUUID(), "semantic_queue_recovery", true,
+                        Set.of(listed.getUUID())));
+                QuestV2Runtime.setDurableDirectoryForGameTesting(server, durable);
+
+                check(QuestV2Runtime.get(server) == null,
+                        "semantically malformed queue constructed a runtime");
+                check(QuestV2Runtime.routeInteract(listed, giver.getUUID()),
+                        "failed queue load allowed LISTED interaction to fall through to v1");
+                check(java.util.Arrays.equals(original, Files.readAllBytes(queue)),
+                        "failed queue load changed pending.json bytes");
+                check(totalCalls() == 0, "failed queue load sent a request");
+
+                Files.writeString(queue, "[]", StandardCharsets.UTF_8);
+                QuestV2Loader recovered = QuestV2Runtime.get(server);
+                check(recovered != null, "repaired queue did not recover in the same server");
+                check(recovered.cohort(listed.getUUID()) == QuestV2Feature.Cohort.LISTED,
+                        "recovery lost LISTED membership");
+                check(recovered.cohort(retained.getUUID()) == QuestV2Feature.Cohort.RETAINED,
+                        "recovery lost RETAINED membership");
+                check(recovered.cohort(legacy.getUUID()) == QuestV2Feature.Cohort.LEGACY,
+                        "recovery changed LEGACY membership");
+                check(!QuestV2Runtime.refuseLegacyAction(legacy),
+                        "recovery left LEGACY actions failed closed");
+                check(QuestV2Runtime.refuseLegacyAction(listed),
+                        "recovery routed LISTED player to v1");
+                check(QuestV2Runtime.refuseLegacyAction(retained),
+                        "recovery routed RETAINED player to v1");
+                check(totalCalls() == 0, "recovery classification sent an unexpected request");
+            } finally {
+                cleanup();
+            }
+            helper.succeed();
+        }
+
+        private int totalCalls() {
+            int total = 0;
+            for (RailsApiUrlResolver.Endpoint endpoint : RailsApiUrlResolver.Endpoint.values()) {
+                total += rails.calls(endpoint);
+            }
+            return total;
+        }
+
+        private void cleanup() {
+            rails.close(); removePlayers(server, listed, retained, legacy); QuestV2Runtime.remove(server);
+            if (priorCredentials.isPresent()) ServerAuthRegistry.installForGameTesting(server, priorCredentials.get());
+            else ServerAuthRegistry.clear(server);
+        }
+
+        private static JsonObject queueEntry(UUID player, String kind, UUID replay, JsonObject body,
+                                             int attempts, long nextAttempt) {
+            JsonObject item = new JsonObject(); item.addProperty("local_id", UUID.randomUUID().toString());
+            item.addProperty("player_uuid", player.toString()); item.addProperty("kind", kind);
+            item.addProperty("replay_identity", replay.toString());
+            item.addProperty("body", Base64.getEncoder().encodeToString(
+                    body.toString().getBytes(StandardCharsets.UTF_8)));
+            item.addProperty("attempts", attempts); item.addProperty("next_attempt_at", nextAttempt);
+            return item;
+        }
+
+        private static JsonObject validCommand(UUID replay) {
+            JsonObject body = new JsonObject(); body.addProperty("contract_version", 2);
+            body.addProperty("run_public_id", UUID.randomUUID().toString());
+            body.addProperty("command_replay_identity", replay.toString());
+            body.addProperty("request_uuid", UUID.randomUUID().toString());
+            body.addProperty("expected_revision", 0);
+            JsonObject command = new JsonObject(); command.addProperty("kind", "choose");
+            command.addProperty("choice_key", "choice"); body.add("command", command); return body;
+        }
     }
 
     private static final class MalformedStoreScenario {
@@ -670,7 +784,8 @@ public final class QuestV2ConsumerGameTests {
             NetworkHandler.handleQuestV2Choose(firstPlayer, new ServerboundQuestV2ChoosePayload(RUN, CHOICE));
             await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == commandCalls + 1
                     && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) == expectedJournalCalls
-                    && loader.queue().all().isEmpty() && sink.notices.size() == 1,
+                    && loader.queue().all().isEmpty() && sink.notices.size() == 1
+                    && loader.journal(first) != null && loader.journal(first).isEmpty(),
                     this::finish, 800);
         }
 

@@ -2,6 +2,7 @@ package com.seggellion.britannia_mod.quest.v2;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import com.google.gson.JsonObject;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -15,23 +16,26 @@ class QuestV2QueueStoreTest {
         QuestV2QueueStore first = new QuestV2QueueStore(temp);
         UUID player = UUID.randomUUID();
         UUID identity = UUID.randomUUID();
-        byte[] body = "{\"identity\":\"durable\"}".getBytes(StandardCharsets.UTF_8);
+        byte[] body = commandBody(identity, 0, "durable");
         assertTrue(first.enqueue(entry(player, identity, body, 0)));
 
         QuestV2QueueStore restarted = new QuestV2QueueStore(temp);
         assertEquals(identity, restarted.all().getFirst().replayIdentity());
         assertArrayEquals(body, restarted.all().getFirst().body());
         for (int index = 1; index < QuestV2QueueStore.MAX_PENDING_PER_PLAYER; index++) {
-            assertTrue(restarted.enqueue(entry(player, UUID.randomUUID(), new byte[]{(byte) index}, index)));
+            UUID replay = UUID.randomUUID();
+            assertTrue(restarted.enqueue(entry(player, replay, commandBody(replay, index, "choice-" + index), index)));
         }
-        assertFalse(restarted.enqueue(entry(player, UUID.randomUUID(), new byte[]{99}, 99)));
+        UUID replay = UUID.randomUUID();
+        assertFalse(restarted.enqueue(entry(player, replay, commandBody(replay, 99, "refused"), 99)));
         assertEquals(64, restarted.all().size());
     }
 
     @Test
     void retryKeepsReplayIdentityAndRetirementIsDurable() throws Exception {
         QuestV2QueueStore store = new QuestV2QueueStore(temp);
-        QuestV2QueueStore.Pending entry = entry(UUID.randomUUID(), UUID.randomUUID(), new byte[]{1,2,3}, 0);
+        UUID replay = UUID.randomUUID();
+        QuestV2QueueStore.Pending entry = entry(UUID.randomUUID(), replay, commandBody(replay, 0, "retry"), 0);
         store.enqueue(entry);
         store.retryLater(entry.localId(), 1_000);
         assertEquals(entry.replayIdentity(), store.all().getFirst().replayIdentity());
@@ -43,7 +47,8 @@ class QuestV2QueueStoreTest {
     @Test
     void retryScheduleStartsImmediatelyThenBacksOffAndCapsAtFiveMinutes() throws Exception {
         QuestV2QueueStore store = new QuestV2QueueStore(temp);
-        QuestV2QueueStore.Pending entry = entry(UUID.randomUUID(), UUID.randomUUID(), new byte[]{1}, 0);
+        UUID replay = UUID.randomUUID();
+        QuestV2QueueStore.Pending entry = entry(UUID.randomUUID(), replay, commandBody(replay, 0, "schedule"), 0);
         assertTrue(store.enqueue(entry));
         long now = 1_000_000;
         long[] delays = {0, 10_000, 30_000, 60_000, 120_000, 300_000, 300_000};
@@ -59,5 +64,19 @@ class QuestV2QueueStoreTest {
     private static QuestV2QueueStore.Pending entry(UUID player, UUID identity, byte[] body, long due) {
         return new QuestV2QueueStore.Pending(UUID.randomUUID(), player, QuestV2QueueStore.Kind.COMMAND,
                 identity, body, 0, due);
+    }
+
+    private static byte[] commandBody(UUID replay, long revision, String choice) {
+        JsonObject body = new JsonObject();
+        body.addProperty("contract_version", 2);
+        body.addProperty("run_public_id", UUID.randomUUID().toString());
+        body.addProperty("command_replay_identity", replay.toString());
+        body.addProperty("request_uuid", UUID.randomUUID().toString());
+        body.addProperty("expected_revision", revision);
+        JsonObject command = new JsonObject();
+        command.addProperty("kind", "choose");
+        command.addProperty("choice_key", choice);
+        body.add("command", command);
+        return body.toString().getBytes(StandardCharsets.UTF_8);
     }
 }

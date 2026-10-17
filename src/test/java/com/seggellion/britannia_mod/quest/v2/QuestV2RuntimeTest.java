@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
@@ -22,8 +23,9 @@ class QuestV2RuntimeTest {
         Path durable = temp.resolve("britannia-quest-v2");
 
         QuestV2Loader first = loader(durable);
+        byte[] body = commandBody(replayIdentity);
         QuestV2QueueStore.Pending queued = new QuestV2QueueStore.Pending(UUID.randomUUID(), player,
-                QuestV2QueueStore.Kind.COMMAND, replayIdentity, new byte[]{1, 2, 3}, 0, 0);
+                QuestV2QueueStore.Kind.COMMAND, replayIdentity, body, 0, 0);
         assertTrue(first.queue().enqueue(queued));
         new QuestV2ModeStore(durable.resolve("modes")).activate(player);
         new QuestV2NoticeStore(durable.resolve("notices")).markDelivered(player, run);
@@ -43,6 +45,13 @@ class QuestV2RuntimeTest {
         assertArrayEquals(queued.body(), restarted.queue().all().getFirst().body());
         assertTrue(restarted.isV2Player(player));
         assertTrue(new QuestV2NoticeStore(durable.resolve("notices")).delivered(player, run));
+    }
+
+    private static byte[] commandBody(UUID replayIdentity) {
+        return ("{\"contract_version\":2,\"run_public_id\":\"30000000-0000-4000-8000-000000000001\"," +
+                "\"command_replay_identity\":\"" + replayIdentity + "\",\"request_uuid\":\"" +
+                UUID.randomUUID() + "\",\"expected_revision\":0,\"command\":{\"kind\":\"choose\"," +
+                "\"choice_key\":\"choice\"}}").getBytes(StandardCharsets.UTF_8);
     }
 
     private static QuestV2Loader loader(Path durable) throws Exception {

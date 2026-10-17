@@ -65,6 +65,7 @@ public final class QuestV2Runtime {
                     Clock.systemUTC(), QuestV2Loader::logRemovalForRuntime,
                     credentials == null ? Set.of() : credentials.questV2Players(), state);
             LOADERS.put(server, created);
+            FAILED_CLOSED.remove(server);
             return created;
         } catch (IOException | RuntimeException failure) {
             FAILED_CLOSED.add(server);
