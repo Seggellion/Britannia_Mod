@@ -61,6 +61,37 @@ class QuestV2QueueStoreTest {
         }
     }
 
+    @Test
+    void retryCounterSaturatesAtTheLargestAcceptedIntegerAndRemainsReloadable() throws Exception {
+        QuestV2QueueStore store = new QuestV2QueueStore(temp);
+        UUID player = UUID.randomUUID();
+        UUID replay = UUID.randomUUID();
+        QuestV2QueueStore.Pending maximum = new QuestV2QueueStore.Pending(UUID.randomUUID(), player,
+                QuestV2QueueStore.Kind.COMMAND, replay, commandBody(replay, 0, "maximum"),
+                Integer.MAX_VALUE, 0);
+        assertTrue(store.enqueue(maximum));
+
+        store.retryLater(maximum.localId(), 1_000_000);
+
+        QuestV2QueueStore.Pending saturated = store.all().getFirst();
+        assertEquals(Integer.MAX_VALUE, saturated.attempts());
+        assertEquals(1_300_000, saturated.nextAttemptEpochMillis());
+        assertEquals(Integer.MAX_VALUE, new QuestV2QueueStore(temp).all().getFirst().attempts());
+    }
+
+    @Test
+    void retryCounterReachesTheLargestIntegerWithoutOverflow() throws Exception {
+        QuestV2QueueStore store = new QuestV2QueueStore(temp);
+        UUID replay = UUID.randomUUID();
+        QuestV2QueueStore.Pending penultimate = new QuestV2QueueStore.Pending(UUID.randomUUID(),
+                UUID.randomUUID(), QuestV2QueueStore.Kind.COMMAND, replay,
+                commandBody(replay, 0, "penultimate"), Integer.MAX_VALUE - 1, 0);
+        assertTrue(store.enqueue(penultimate));
+        store.retryLater(penultimate.localId(), 2_000_000);
+        assertEquals(Integer.MAX_VALUE, store.all().getFirst().attempts());
+        assertEquals(2_300_000, store.all().getFirst().nextAttemptEpochMillis());
+    }
+
     private static QuestV2QueueStore.Pending entry(UUID player, UUID identity, byte[] body, long due) {
         return new QuestV2QueueStore.Pending(UUID.randomUUID(), player, QuestV2QueueStore.Kind.COMMAND,
                 identity, body, 0, due);

@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
+import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 
@@ -28,6 +29,9 @@ import java.util.function.BooleanSupplier;
 /** Coordinates durable writes, atomic journal paging, requirements reads, and client redaction. */
 public final class QuestV2Loader {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int MAX_JOURNAL_PAGES = 64;
+    private static final String HELD_MESSAGE =
+            "A quest request could not be confirmed and is waiting for review.";
     public interface ClientSink {
         default void v2Mode(UUID playerUuid) {}
         default void mode(UUID playerUuid, boolean suspended) { if (!suspended) v2Mode(playerUuid); }
@@ -68,6 +72,7 @@ public final class QuestV2Loader {
     private final Map<UUID, UUID> pendingEpochs = new HashMap<>();
     private final Map<NoticeKey, UUID> relayedNotices = new HashMap<>();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> dispatchBlocked = ConcurrentHashMap.newKeySet();
     private final Set<UUID> journalRefreshInFlight = ConcurrentHashMap.newKeySet();
     private final Set<UUID> journalRefreshRequested = new HashSet<>();
     private final Map<UUID, Long> journalRefreshDue = new HashMap<>();
@@ -428,6 +433,7 @@ public final class QuestV2Loader {
         if (sessionBound && serverState != QuestV2Feature.ServerState.ENABLED) return;
         UUID epoch = compatibleEpoch(playerUuid);
         for (QuestV2QueueStore.Pending pending : queue.due(playerUuid, clock.millis())) {
+            if (dispatchBlocked.contains(pending.localId())) continue;
             // A queue entry loaded after restart has no in-memory origin epoch. Once the player
             // completes a new handshake, bind that durable work to this session so a terminal
             // replay can perform its required requirements/journal follow-up. putIfAbsent keeps
@@ -461,24 +467,32 @@ public final class QuestV2Loader {
             }
         }
         List<QuestV2Models.Projection> assembled = new ArrayList<>();
-        CompletableFuture<Boolean> attempt = readPage(server, playerUuid, null, assembled, epoch).thenComposeAsync(complete -> {
+        CompletableFuture<Boolean> attempt = readPage(server, playerUuid, null, assembled, epoch,
+                new HashSet<>(), 0).thenComposeAsync(complete -> {
             if (!complete || !sessionApplies(playerUuid, epoch)) return CompletableFuture.completedFuture(false);
-            try {
-                if (!assembled.isEmpty()) {
-                    modes.activate(playerUuid);
-                    sink.v2Mode(playerUuid);
+            return readAllRequirements(server, playerUuid, assembled, epoch).thenComposeAsync(requirementsRead -> {
+                if (!requirementsRead || !sessionApplies(playerUuid, epoch)) {
+                    return CompletableFuture.completedFuture(false);
                 }
-            } catch (IOException durableFailure) {
-                return CompletableFuture.failedFuture(durableFailure);
-            }
-            return readAllRequirements(server, playerUuid, assembled, epoch).thenApplyAsync(requirementsRead -> {
-                if (!requirementsRead || !sessionApplies(playerUuid, epoch)) return false;
+                List<QuestV2Models.Projection> visible = withoutTerminalRuns(playerUuid, assembled);
+                byte[] clientJournal = QuestV2Protocol.clientJournal(visible);
+                if (!fitsClientFraming(clientJournal)) {
+                    LOGGER.warn("Quest v2 journal rejected player={} reason=response_too_large", playerUuid);
+                    return CompletableFuture.completedFuture(false);
+                }
+                try {
+                    if (!assembled.isEmpty()) {
+                        modes.activate(playerUuid);
+                        sink.v2Mode(playerUuid);
+                    }
+                } catch (IOException durableFailure) {
+                    return CompletableFuture.failedFuture(durableFailure);
+                }
                 if (sessionBound || modes.contains(playerUuid)) {
-                    List<QuestV2Models.Projection> visible = withoutTerminalRuns(playerUuid, assembled);
+                    sink.journal(playerUuid, clientJournal);
                     synchronized (this) { journals.put(playerUuid, visible); }
-                    sink.journal(playerUuid, QuestV2Protocol.clientJournal(visible));
                 }
-                return true;
+                return CompletableFuture.completedFuture(true);
             }, completionExecutor(server));
         }, completionExecutor(server));
         return attempt.whenCompleteAsync((complete, failure) -> {
@@ -504,20 +518,34 @@ public final class QuestV2Loader {
     }
 
     private CompletableFuture<Boolean> readPage(MinecraftServer server, UUID playerUuid, String cursor,
-                                                List<QuestV2Models.Projection> assembled, UUID epoch) {
+                                                List<QuestV2Models.Projection> assembled, UUID epoch,
+                                                Set<String> cursors, int pagesRead) {
         return client.journal(server, playerUuid, cursor).thenComposeAsync(response -> {
             if (!sessionApplies(playerUuid, epoch)) return CompletableFuture.completedFuture(false);
             if (response.status() != 200) return CompletableFuture.completedFuture(false);
             try {
                 QuestV2Models.JournalPage page = QuestV2Protocol.parseJournal(response.body());
                 assembled.addAll(page.runs());
-                return page.nextCursor() == null ? CompletableFuture.completedFuture(true)
-                        : readPage(server, playerUuid, page.nextCursor(), assembled, epoch);
+                if (page.nextCursor() == null) return CompletableFuture.completedFuture(true);
+                int pageCount = pagesRead + 1;
+                if (page.runs().isEmpty() || pageCount >= MAX_JOURNAL_PAGES
+                        || !cursors.add(page.nextCursor())) {
+                    LOGGER.warn("Quest v2 journal page rejected player={} reason=invalid_pagination", playerUuid);
+                    return CompletableFuture.completedFuture(false);
+                }
+                return readPage(server, playerUuid, page.nextCursor(), assembled, epoch,
+                        cursors, pageCount);
             } catch (RuntimeException malformed) {
                 LOGGER.warn("Quest v2 journal page rejected player={} reason=malformed_response", playerUuid);
                 return CompletableFuture.completedFuture(false);
             }
         }, completionExecutor(server));
+    }
+
+    private static boolean fitsClientFraming(byte[] body) {
+        long maximum = (long) ClientboundQuestV2Payload.MAX_CHUNKS
+                * ClientboundQuestV2Payload.MAX_CHUNK_BYTES;
+        return body.length <= maximum;
     }
 
     private CompletableFuture<Boolean> readAllRequirements(MinecraftServer server, UUID playerUuid,
@@ -628,7 +656,18 @@ public final class QuestV2Loader {
             } catch (RuntimeException malformed) {
                 LOGGER.warn("Quest v2 write answer rejected player={} local_id={} kind={} status={} reason=malformed_or_uncorrelated",
                         pending.playerUuid(), pending.localId(), pending.kind(), response.status());
-                queue.retryLater(pending.localId(), clock.millis());
+                try {
+                    queue.hold(pending.localId());
+                    UUID originEpoch;
+                    synchronized (this) { originEpoch = pendingEpochs.get(pending.localId()); }
+                    if (sessionApplies(pending.playerUuid(), originEpoch)) {
+                        sink.message(pending.playerUuid(), HELD_MESSAGE);
+                    }
+                } catch (IOException durableFailure) {
+                    dispatchBlocked.add(pending.localId());
+                    LOGGER.error("Quest v2 durable hold failed closed player={} local_id={}",
+                            pending.playerUuid(), pending.localId(), durableFailure);
+                }
                 return;
             }
             String reason = answer.reason();

@@ -18,6 +18,8 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class QuestV2QueueStoreValidationTest {
@@ -100,6 +102,43 @@ class QuestV2QueueStoreValidationTest {
         JsonObject valid = entryJson("COMMAND", REPLAY, validCommandJson(REPLAY).toString(), 0, 0);
         JsonObject malformed = entryJson("ACCEPTANCE", UUID.randomUUID(), "{}", 0, 0);
         assertMalformed(queue(valid, malformed));
+    }
+
+    @Test
+    void heldIsAnOptionalStrictBooleanAndHeldEntriesStillConsumeCapacity() throws Exception {
+        JsonArray heldEntries = new JsonArray();
+        for (int index = 0; index < QuestV2QueueStore.MAX_PENDING_PER_PLAYER; index++) {
+            UUID replay = UUID.randomUUID();
+            JsonObject held = entryJson("COMMAND", replay, validCommandJson(replay).toString(), 0, index);
+            held.addProperty("held", true);
+            heldEntries.add(held);
+        }
+        Files.writeString(temp.resolve("pending.json"), heldEntries.toString(), StandardCharsets.UTF_8);
+        QuestV2QueueStore loaded = new QuestV2QueueStore(temp);
+        assertEquals(QuestV2QueueStore.MAX_PENDING_PER_PLAYER, loaded.all().size());
+        assertFalse(loaded.canEnqueue(PLAYER));
+
+        for (JsonObject invalid : List.of(
+                heldEntryWith("true"), heldEntryWith(1), heldEntryWithNull())) {
+            assertMalformed(queue(invalid));
+        }
+
+        JsonObject legacy = entryJson("COMMAND", REPLAY, validCommandJson(REPLAY).toString(), 0, 0);
+        Files.writeString(temp.resolve("pending.json"), queue(legacy).toString(), StandardCharsets.UTF_8);
+        assertEquals(1, new QuestV2QueueStore(temp).all().size(), "missing held must default to false");
+    }
+
+    private static JsonObject heldEntryWith(Object value) {
+        UUID replay = UUID.randomUUID();
+        JsonObject entry = entryJson("COMMAND", replay, validCommandJson(replay).toString(), 0, 0);
+        if (value instanceof String text) entry.addProperty("held", text);
+        else if (value instanceof Number number) entry.addProperty("held", number);
+        else entry.add("held", com.google.gson.JsonNull.INSTANCE);
+        return entry;
+    }
+
+    private static JsonObject heldEntryWithNull() {
+        return heldEntryWith(null);
     }
 
     private MalformedCase bodyCase(String name, UnaryOperator<JsonObject> mutation) {

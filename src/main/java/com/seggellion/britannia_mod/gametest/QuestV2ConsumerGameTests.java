@@ -103,6 +103,17 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_held_restart", timeoutTicks = 1200)
+    public static void malformedWriteAnswerStaysHeldAcrossRestart(GameTestHelper helper) {
+        try {
+            new HeldRestartScenario(helper).start();
+        } catch (GameTestAssertException failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new GameTestAssertException("quest v2 held-restart setup failed: " + failure.getMessage());
+        }
+    }
+
     @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_production_entry", timeoutTicks = 300)
     public static void listedPlayerOffersAndAcceptsThroughProductionEntryPoints(GameTestHelper helper) {
         try { new OfferAcceptanceScenario(helper).start(); }
@@ -1019,6 +1030,103 @@ public final class QuestV2ConsumerGameTests {
                         + " requirements=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS)
                         + " commands=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS)
                         + " queue=" + first.queue().all().size() + " messages=" + sink.messages);
+                else await(ready, next, attempts - 1);
+            }));
+        }
+
+        private void guarded(ThrowingRunnable action) {
+            try { action.run(); }
+            catch (Throwable failure) { cleanup(); helper.fail(failure.getMessage()); }
+        }
+
+        private void cleanup() {
+            rails.close(); removePlayers(server, serverPlayer); QuestV2Runtime.remove(server);
+            if (priorCredentials.isPresent()) ServerAuthRegistry.installForGameTesting(server, priorCredentials.get());
+            else ServerAuthRegistry.clear(server);
+        }
+    }
+
+    private static final class HeldRestartScenario {
+        private final GameTestHelper helper;
+        private final MinecraftServer server;
+        private final LoopbackRails rails;
+        private final RecordingSink sink;
+        private final Path durableDirectory;
+        private final ServerPlayer serverPlayer;
+        private final UUID player;
+        private final QuestV2Loader first;
+        private final Optional<ServerCredentials> priorCredentials;
+        private String stage = "initial journal";
+
+        HeldRestartScenario(GameTestHelper helper) throws Exception {
+            this.helper = helper; this.server = helper.getLevel().getServer(); this.rails = new LoopbackRails();
+            this.serverPlayer = helper.makeMockServerPlayerInLevel(); this.player = serverPlayer.getUUID();
+            this.sink = new RecordingSink(server, Map.of(player, serverPlayer));
+            this.durableDirectory = Files.createTempDirectory("quest-v2-held-restart-");
+            this.first = QuestV2Loader.forGameTesting(durableDirectory, new QuestV2Client(rails), sink,
+                    (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+            sink.loader = first;
+            QuestV2Runtime.installForGameTesting(server, first);
+            QuestV2Runtime.setChannelSupportForGameTesting(server, player, true);
+            this.priorCredentials = ServerAuthRegistry.credentials(server);
+            ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                    rails.origin(), UUID.randomUUID(), "quest_v2_held_restart", true, Set.of(player)));
+        }
+
+        void start() {
+            journalCycle(rails, false);
+            rails.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+            productionLogin(serverPlayer);
+            await(() -> first.journal(player) != null, () -> {
+                NetworkHandler.handleQuestV2Choose(serverPlayer,
+                        new ServerboundQuestV2ChoosePayload(RUN, CHOICE));
+                await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == 1,
+                        this::malform, 400);
+            }, 400);
+        }
+
+        private void malform() {
+            stage = "durable hold";
+            rails.release(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, ignored -> "{}");
+            await(() -> first.queue().all().size() == 1 && first.queue().all().getFirst().held(),
+                    this::restart, 400);
+        }
+
+        private void restart() throws Exception {
+            stage = "restart suppression";
+            QuestV2QueueStore.Pending held = first.queue().all().getFirst();
+            byte[] exactBody = held.body(); UUID exactIdentity = held.replayIdentity();
+            check(sink.messages.contains("A quest request could not be confirmed and is waiting for review."),
+                    "the held operation did not tell the player");
+            QuestEventHandlers.onQuestV2Logout(new PlayerEvent.PlayerLoggedOutEvent(serverPlayer));
+            journalCycle(rails, false);
+            QuestV2Loader restarted = QuestV2Loader.forGameTesting(durableDirectory,
+                    new QuestV2Client(rails), sink, (pending, status, reason) -> {}, Set.of(),
+                    QuestV2Feature.ServerState.ENABLED);
+            sink.loader = restarted;
+            QuestV2Runtime.installForGameTesting(server, restarted);
+            QuestV2Runtime.setChannelSupportForGameTesting(server, player, true);
+            productionLogin(serverPlayer);
+            for (int tick = 0; tick < 10; tick++) restarted.maintain(server, player);
+            helper.runAfterDelay(20, () -> guarded(() -> {
+                check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == 1,
+                        "restart or maintenance resent a held operation");
+                check(restarted.queue().all().size() == 1 && restarted.queue().all().getFirst().held(),
+                        "restart did not retain the durable hold");
+                check(java.util.Arrays.equals(exactBody, restarted.queue().all().getFirst().body()),
+                        "holding changed the request bytes");
+                check(exactIdentity.equals(restarted.queue().all().getFirst().replayIdentity()),
+                        "holding changed the replay identity");
+                cleanup(); helper.succeed();
+            }));
+        }
+
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+            helper.runAfterDelay(1, () -> guarded(() -> {
+                if (ready.get()) helper.runAfterDelay(1, () -> guarded(next));
+                else if (attempts == 0) helper.fail("timed out waiting for held restart stage=" + stage
+                        + " commands=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS)
+                        + " queue=" + first.queue().all().size());
                 else await(ready, next, attempts - 1);
             }));
         }

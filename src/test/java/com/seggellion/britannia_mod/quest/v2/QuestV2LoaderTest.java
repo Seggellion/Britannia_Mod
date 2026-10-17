@@ -447,6 +447,110 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void repeatedAndCyclicJournalCursorsAreRejectedWithoutReplacingTheSnapshot() throws Exception {
+        for (List<String> cursors : List.of(
+                List.of("cursor-a", "cursor-a"),
+                List.of("cursor-a", "cursor-b", "cursor-c", "cursor-a"))) {
+            Path durable = temp.resolve("cursor-" + cursors.size());
+            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+            UUID player = UUID.randomUUID(); initial(http);
+            QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink);
+            assertTrue(loader.refresh(null, player).join());
+            List<QuestV2Models.Projection> previous = loader.journal(player);
+            int previousFrames = sink.journals.size();
+
+            for (String cursor : cursors) {
+                http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, journalPage(cursor, 1));
+            }
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, journalPage(null, 1));
+            for (int index = 0; index <= cursors.size(); index++) {
+                http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                        QuestV2TestJson.requirements(false));
+            }
+
+            assertFalse(loader.refresh(null, player).join());
+            assertEquals(cursors.size(), http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) - 1,
+                    "the repeated cursor must be rejected before another request");
+            assertEquals(previous, loader.journal(player));
+            assertEquals(previousFrames, sink.journals.size());
+        }
+    }
+
+    @Test
+    void journalReadStopsAtSixtyFourNonFinalPagesAndRefetchesLater() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000);
+        for (int page = 0; page < 64; page++) {
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200,
+                    journalPage("cursor-" + page, 1));
+        }
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, journalPage(null, 1));
+        for (int page = 0; page < 65; page++) {
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                    QuestV2TestJson.requirements(false));
+        }
+        QuestV2Loader loader = new QuestV2Loader(temp.resolve("page-limit"), new QuestV2Client(http), sink, clock);
+        assertFalse(loader.refresh(null, player).join());
+        assertEquals(64, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+        assertNull(loader.journal(player));
+        assertTrue(sink.journals.isEmpty());
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, journalPage(null, 1));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                QuestV2TestJson.requirements(false));
+        clock.millis += 10_001;
+        loader.maintain(null, player);
+        assertNotNull(loader.journal(player));
+        assertEquals(65, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+    }
+
+    @Test
+    void emptyNonFinalJournalPageIsRejectedButThreeFullPagesInstall() throws Exception {
+        FakeExchange emptyHttp = new FakeExchange(); RecordingSink emptySink = new RecordingSink();
+        UUID player = UUID.randomUUID();
+        emptyHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, journalPage("more", 0));
+        emptyHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, journalPage(null, 1));
+        QuestV2Loader empty = new QuestV2Loader(temp.resolve("empty-non-final"),
+                new QuestV2Client(emptyHttp), emptySink);
+        assertFalse(empty.refresh(null, player).join());
+        assertEquals(1, emptyHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+        assertNull(empty.journal(player));
+
+        FakeExchange validHttp = new FakeExchange(); RecordingSink validSink = new RecordingSink();
+        validHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, journalPage("second", 50));
+        validHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, journalPage("third", 50));
+        validHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, journalPage(null, 20));
+        for (int run = 0; run < 120; run++) {
+            validHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                    QuestV2TestJson.requirements(false));
+        }
+        QuestV2Loader valid = new QuestV2Loader(temp.resolve("three-pages"),
+                new QuestV2Client(validHttp), validSink);
+        assertTrue(valid.refresh(null, player).join());
+        assertEquals(120, valid.journal(player).size());
+        assertEquals(3, validHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+        assertEquals(1, validSink.journals.size());
+    }
+
+    @Test
+    void journalExceedingClientFramingIsRejectedBeforeEitherInstall() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        int pages = 50, runsPerPage = QuestV2Models.MAX_RUNS_PER_PAGE;
+        for (int page = 0; page < pages; page++) {
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200,
+                    journalPage(page + 1 == pages ? null : "oversized-" + page, runsPerPage));
+        }
+        for (int run = 0; run < pages * runsPerPage; run++) {
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                    QuestV2TestJson.requirements(false));
+        }
+        QuestV2Loader loader = new QuestV2Loader(temp.resolve("framing-limit"), new QuestV2Client(http), sink);
+        assertFalse(loader.refresh(null, player).join());
+        assertNull(loader.journal(player));
+        assertTrue(sink.journals.isEmpty());
+    }
+
+    @Test
     void unknownJournalIdlesThenRefetchesAfterFailure() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         MutableClock clock = new MutableClock(1_000);
@@ -571,30 +675,127 @@ class QuestV2LoaderTest {
     }
 
     @Test
-    void malformedEmptyAndUncorrelatedAnswersRemainQueued() throws Exception {
-        for (String answer : List.of("", "{}", "{\"error\":\"server_not_authorized\"}")) {
-            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
-            initial(http);
-            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, answer.isEmpty() ? 200 : 422, answer);
-            QuestV2Loader loader = new QuestV2Loader(temp.resolve(UUID.randomUUID().toString()),
-                    new QuestV2Client(http), sink);
-            loader.refresh(null, player).join();
-            loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
-            assertEquals(1, loader.queue().all().size(), "non-contract answer must not retire " + answer);
-            assertEquals(1, loader.queue().all().getFirst().attempts());
-        }
+    void malformedUncorrelatedAndUnexpectedWriteAnswersAreHeldAcrossTicksAndRestart() throws Exception {
+        record Uncertain(int status, Function<byte[], String> body) {}
+        List<Uncertain> cases = List.of(
+                new Uncertain(200, ignored -> ""),
+                new Uncertain(200, body -> {
+                    JsonObject response = JsonParser.parseString(QuestV2TestJson.applied(body)).getAsJsonObject();
+                    response.addProperty("request_uuid", UUID.randomUUID().toString());
+                    return response.toString();
+                }),
+                new Uncertain(400, ignored -> "{}"), new Uncertain(401, ignored -> "{}"),
+                new Uncertain(403, ignored -> "{}"), new Uncertain(422, ignored -> "{}"),
+                new Uncertain(302, ignored -> "{}"), new Uncertain(418, ignored -> "{}"));
 
-        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        for (int index = 0; index < cases.size(); index++) {
+            Uncertain uncertain = cases.get(index);
+            Path durable = temp.resolve("held-" + index);
+            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+            UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000);
+            initial(http);
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, uncertain.status(), uncertain.body());
+            QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink, clock);
+            assertTrue(loader.refresh(null, player).join());
+            assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+            QuestV2QueueStore.Pending held = loader.queue().all().getFirst();
+            byte[] exactBody = held.body(); UUID exactIdentity = held.replayIdentity();
+            JsonObject stored = JsonParser.parseString(Files.readString(
+                    durable.resolve("queue/pending.json"), StandardCharsets.UTF_8))
+                    .getAsJsonArray().get(0).getAsJsonObject();
+            assertTrue(stored.get("held").getAsBoolean(), "uncertain status must be durably held: " + uncertain.status());
+            assertEquals(0, held.attempts(), "holding is not a retry attempt");
+            assertArrayEquals(exactBody, held.body()); assertEquals(exactIdentity, held.replayIdentity());
+            assertTrue(sink.messages.contains("A quest request could not be confirmed and is waiting for review."));
+
+            for (int tick = 0; tick < 10; tick++) {
+                clock.millis += 300_001;
+                loader.maintain(null, player);
+            }
+            assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+
+            FakeExchange restartedHttp = new FakeExchange();
+            QuestV2Loader restarted = new QuestV2Loader(durable, new QuestV2Client(restartedHttp),
+                    new RecordingSink(), clock);
+            restarted.retryDue(null, player);
+            assertEquals(0, restartedHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+            assertArrayEquals(exactBody, restarted.queue().all().getFirst().body());
+            assertEquals(exactIdentity, restarted.queue().all().getFirst().replayIdentity());
+        }
+    }
+
+    @Test
+    void malformedAcceptanceIsHeldWithoutChangingItsIdentityOrRequestBytes() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); Path durable = temp.resolve("held-acceptance");
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 200, "{}");
+        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink);
+        assertEquals(1, loader.offers(null, player).join().size());
+        assertTrue(loader.accept(null, player,
+                UUID.fromString("20000000-0000-4000-8000-000000000001")));
+        QuestV2QueueStore.Pending held = loader.queue().all().getFirst();
+        assertTrue(held.held()); assertEquals(0, held.attempts());
+        assertArrayEquals(http.bodies.getLast(), held.body());
+        JsonObject request = JsonParser.parseString(new String(held.body(), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(held.replayIdentity().toString(),
+                request.get("acceptance_replay_identity").getAsString());
+        loader.maintain(null, player);
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+    }
+
+    @Test
+    void onlyTransport429And5xxRetryWithTheSameIdentityAndBody() throws Exception {
+        for (String failure : List.of("transport", "429", "503")) {
+            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+            UUID player = UUID.randomUUID(); Path durable = temp.resolve("retry-" + failure);
+            initial(http); initial(http);
+            if (failure.equals("transport")) {
+                http.failTransport(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+            } else {
+                http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS,
+                        Integer.parseInt(failure), "garbage");
+            }
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
+            QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink);
+            assertTrue(loader.refresh(null, player).join());
+            assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+            QuestV2QueueStore.Pending retried = loader.queue().all().getFirst();
+            assertEquals(1, retried.attempts());
+            byte[] exactBody = retried.body(); UUID exactIdentity = retried.replayIdentity();
+
+            loader.maintain(null, player);
+
+            assertTrue(loader.queue().all().isEmpty());
+            assertEquals(2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+            assertArrayEquals(http.bodies.get(http.bodies.size() - 2), http.bodies.getLast());
+            JsonObject resent = JsonParser.parseString(
+                    new String(http.bodies.getLast(), StandardCharsets.UTF_8)).getAsJsonObject();
+            assertArrayEquals(exactBody, http.bodies.getLast());
+            assertEquals(exactIdentity.toString(), resent.get("command_replay_identity").getAsString());
+        }
+    }
+
+    @Test
+    void failedHoldPersistenceFailsClosedWithoutAnyLaterDispatch() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); Path durable = temp.resolve("failed-hold");
         initial(http);
-        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, body -> {
-            JsonObject response = JsonParser.parseString(QuestV2TestJson.applied(body)).getAsJsonObject();
-            response.addProperty("request_uuid", UUID.randomUUID().toString());
-            return response.toString();
-        });
-        QuestV2Loader loader = new QuestV2Loader(temp.resolve("uncorrelated"), new QuestV2Client(http), sink);
-        loader.refresh(null, player).join();
-        loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
-        assertEquals(1, loader.queue().all().size(), "uncorrelated 200 must remain durable");
+        CompletableFuture<QuestV2Client.Response> answer = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink);
+        assertTrue(loader.refresh(null, player).join());
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        Files.createDirectory(durable.resolve("queue/pending.json.tmp"));
+
+        answer.complete(new QuestV2Client.Response(200, new byte[0], null));
+        for (int tick = 0; tick < 10; tick++) loader.maintain(null, player);
+
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertEquals(1, loader.queue().all().size());
+        JsonObject stored = JsonParser.parseString(Files.readString(
+                durable.resolve("queue/pending.json"), StandardCharsets.UTF_8))
+                .getAsJsonArray().get(0).getAsJsonObject();
+        assertFalse(stored.has("held"), "a failed atomic save must not claim the hold is established");
     }
 
     @Test
@@ -1021,6 +1222,15 @@ class QuestV2LoaderTest {
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
     }
 
+    private static String journalPage(String cursor, int runCount) {
+        JsonObject page = JsonParser.parseString(QuestV2TestJson.journal(cursor, false)).getAsJsonObject();
+        JsonObject prototype = page.getAsJsonArray("runs").get(0).getAsJsonObject();
+        JsonArray runs = new JsonArray();
+        for (int index = 0; index < runCount; index++) runs.add(prototype.deepCopy());
+        page.add("runs", runs);
+        return page.toString();
+    }
+
     private static JsonObject fixture(String name) throws Exception {
         var url = QuestV2LoaderTest.class.getClassLoader()
                 .getResource("quest_platform_contract/v2-r2/" + name);
@@ -1044,6 +1254,10 @@ class QuestV2LoaderTest {
         CompletableFuture<QuestV2Client.Response> hold(RailsApiUrlResolver.Endpoint endpoint) {
             CompletableFuture<QuestV2Client.Response> held = new CompletableFuture<>();
             answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(request -> held); return held;
+        }
+        void failTransport(RailsApiUrlResolver.Endpoint endpoint) {
+            answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(request ->
+                    CompletableFuture.failedFuture(new IOException("transport failure")));
         }
         int calls(RailsApiUrlResolver.Endpoint endpoint) { return calls.getOrDefault(endpoint, 0); }
         @Override public CompletableFuture<QuestV2Client.Response> exchange(net.minecraft.server.MinecraftServer server,

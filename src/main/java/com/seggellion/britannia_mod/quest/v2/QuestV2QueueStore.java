@@ -33,6 +33,8 @@ public final class QuestV2QueueStore {
     public static final int MAX_PENDING_PER_PLAYER = 64;
     private static final Set<String> ENTRY_FIELDS = Set.of("local_id", "player_uuid", "kind",
             "replay_identity", "body", "attempts", "next_attempt_at");
+    private static final Set<String> HELD_ENTRY_FIELDS = Set.of("local_id", "player_uuid", "kind",
+            "replay_identity", "body", "attempts", "next_attempt_at", "held");
     private static final Set<String> ACCEPTANCE_FIELDS = Set.of("contract_version", "player_uuid",
             "quest_definition_public_id", "acceptance_replay_identity");
     private static final Set<String> COMMAND_FIELDS = Set.of("contract_version", "run_public_id",
@@ -41,17 +43,25 @@ public final class QuestV2QueueStore {
 
     public enum Kind { ACCEPTANCE, COMMAND }
     public record Pending(UUID localId, UUID playerUuid, Kind kind, UUID replayIdentity,
-                          byte[] body, int attempts, long nextAttemptEpochMillis) {
+                          byte[] body, int attempts, long nextAttemptEpochMillis, boolean held) {
+        public Pending(UUID localId, UUID playerUuid, Kind kind, UUID replayIdentity,
+                       byte[] body, int attempts, long nextAttemptEpochMillis) {
+            this(localId, playerUuid, kind, replayIdentity, body, attempts, nextAttemptEpochMillis, false);
+        }
         public Pending {
             Objects.requireNonNull(localId); Objects.requireNonNull(playerUuid); Objects.requireNonNull(kind);
             Objects.requireNonNull(replayIdentity); body = body.clone();
         }
         @Override public byte[] body() { return body.clone(); }
         Pending afterFailure(long now) {
-            int next = attempts + 1;
+            int next = attempts == Integer.MAX_VALUE ? Integer.MAX_VALUE : attempts + 1;
             long[] delays = {0, 10_000, 30_000, 60_000, 120_000, 300_000};
             long delay = delays[Math.min(attempts, delays.length - 1)];
-            return new Pending(localId, playerUuid, kind, replayIdentity, body, next, now + delay);
+            return new Pending(localId, playerUuid, kind, replayIdentity, body, next, now + delay, held);
+        }
+        Pending heldEntry() {
+            return held ? this : new Pending(localId, playerUuid, kind, replayIdentity, body,
+                    attempts, nextAttemptEpochMillis, true);
         }
     }
 
@@ -85,7 +95,8 @@ public final class QuestV2QueueStore {
     }
 
     public synchronized List<Pending> due(UUID player, long now) {
-        return pending.stream().filter(item -> item.playerUuid().equals(player) && item.nextAttemptEpochMillis() <= now)
+        return pending.stream().filter(item -> item.playerUuid().equals(player) && !item.held()
+                        && item.nextAttemptEpochMillis() <= now)
                 .sorted(Comparator.comparingLong(Pending::nextAttemptEpochMillis)).toList();
     }
 
@@ -106,6 +117,18 @@ public final class QuestV2QueueStore {
             replacement.set(i, retried);
             persist(replacement);
             pending.set(i, retried);
+            return;
+        }
+    }
+
+    public synchronized void hold(UUID localId) throws IOException {
+        for (int i = 0; i < pending.size(); i++) if (pending.get(i).localId().equals(localId)) {
+            Pending held = pending.get(i).heldEntry();
+            if (held == pending.get(i)) return;
+            List<Pending> replacement = new ArrayList<>(pending);
+            replacement.set(i, held);
+            persist(replacement);
+            pending.set(i, held);
             return;
         }
     }
@@ -148,7 +171,9 @@ public final class QuestV2QueueStore {
     }
 
     private static Pending parseEntry(JsonObject item) throws IOException {
-        exact(item, ENTRY_FIELDS, "entry");
+        if (!item.keySet().equals(ENTRY_FIELDS) && !item.keySet().equals(HELD_ENTRY_FIELDS)) {
+            throw malformed("entry field set");
+        }
         UUID localId = canonicalUuid(item, "local_id");
         UUID playerUuid = canonicalUuid(item, "player_uuid");
         String kindName = string(item, "kind");
@@ -161,10 +186,11 @@ public final class QuestV2QueueStore {
         byte[] body = body(item);
         int attempts = exactInt(item, "attempts");
         long nextAttempt = exactLong(item, "next_attempt_at");
+        boolean held = optionalBoolean(item, "held");
         if (attempts < 0) throw malformed("negative attempts");
         if (nextAttempt < 0) throw malformed("negative next_attempt_at");
         validateBody(kind, body, playerUuid, replayIdentity);
-        return new Pending(localId, playerUuid, kind, replayIdentity, body, attempts, nextAttempt);
+        return new Pending(localId, playerUuid, kind, replayIdentity, body, attempts, nextAttempt, held);
     }
 
     private static byte[] body(JsonObject item) throws IOException {
@@ -263,6 +289,15 @@ public final class QuestV2QueueStore {
         return value.getAsString();
     }
 
+    private static boolean optionalBoolean(JsonObject object, String field) throws IOException {
+        if (!object.has(field)) return false;
+        JsonElement value = object.get(field);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+            throw malformed(field + " is not a boolean");
+        }
+        return value.getAsBoolean();
+    }
+
     private static UUID canonicalUuid(JsonObject object, String field) throws IOException {
         String value = string(object, field);
         final UUID parsed;
@@ -310,7 +345,9 @@ public final class QuestV2QueueStore {
             item.addProperty("player_uuid", entry.playerUuid().toString()); item.addProperty("kind", entry.kind().name());
             item.addProperty("replay_identity", entry.replayIdentity().toString());
             item.addProperty("body", Base64.getEncoder().encodeToString(entry.body())); item.addProperty("attempts", entry.attempts());
-            item.addProperty("next_attempt_at", entry.nextAttemptEpochMillis()); root.add(item);
+            item.addProperty("next_attempt_at", entry.nextAttemptEpochMillis());
+            if (entry.held()) item.addProperty("held", true);
+            root.add(item);
         }
         byte[] bytes = root.toString().getBytes(StandardCharsets.UTF_8);
         Path temp = file.resolveSibling(file.getFileName() + ".tmp");
