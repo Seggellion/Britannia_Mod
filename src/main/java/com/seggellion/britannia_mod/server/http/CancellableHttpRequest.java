@@ -85,7 +85,7 @@ public final class CancellableHttpRequest {
                     ? connection.getInputStream() : connection.getErrorStream();
                 int limit = status >= 200 && status < 300 ? maxBodyBytes : MAX_ERROR_BYTES;
                 byte[] body = BoundedHttp.readBytes(stream, limit);
-                if (cancelled.get()) throw failure(FailureCode.CANCELLED, null);
+                if (cancelled.get()) throw failure(FailureCode.CANCELLED, null, receivedStatus);
                 return new Response(status, body, connection.getHeaderFields());
             } catch (SocketTimeoutException timeout) {
                 throw failure(FailureCode.READ_TIMEOUT, timeout, receivedStatus);
@@ -93,7 +93,7 @@ public final class CancellableHttpRequest {
                 throw failure(FailureCode.RESPONSE_TOO_LARGE, tooLarge, receivedStatus);
             }
         } catch (CancellationException cancelledRequest) {
-            throw failure(FailureCode.CANCELLED, cancelledRequest);
+            throw failure(FailureCode.CANCELLED, cancelledRequest, receivedStatus);
         } catch (RequestException classified) {
             throw classified;
         } catch (IOException transportFailure) {

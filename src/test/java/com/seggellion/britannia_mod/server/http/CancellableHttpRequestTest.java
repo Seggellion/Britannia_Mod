@@ -1,6 +1,8 @@
 package com.seggellion.britannia_mod.server.http;
 
 import com.google.gson.JsonParser;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Client;
+import com.seggellion.britannia_mod.server.auth.ServerCredentials;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -12,16 +14,20 @@ import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URL;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -110,6 +116,7 @@ class CancellableHttpRequestTest {
             () -> request(connectTimeout, 16).execute(ignored -> {})
         );
         assertEquals(CancellableHttpRequest.FailureCode.CONNECT_TIMEOUT, connectFailure.code());
+        assertEquals(OptionalInt.empty(), connectFailure.receivedStatus());
         assertTrue(connectTimeout.disconnected);
 
         TimeoutInputStream body = new TimeoutInputStream();
@@ -119,8 +126,51 @@ class CancellableHttpRequestTest {
             () -> request(readTimeout, 16).execute(ignored -> {})
         );
         assertEquals(CancellableHttpRequest.FailureCode.READ_TIMEOUT, readFailure.code());
+        assertEquals(OptionalInt.of(200), readFailure.receivedStatus());
         assertTrue(body.closed);
         assertTrue(readTimeout.disconnected);
+    }
+
+    @Test
+    void cancellationAfterBodyReadCarriesSuccessAndErrorStatuses() {
+        for (int status : List.of(200, 503)) {
+            CancellableHttpRequest.RequestException failure = assertThrows(
+                    CancellableHttpRequest.RequestException.class,
+                    () -> cancelAfterBodyRequest(status).execute(ignored -> {}));
+
+            assertEquals(CancellableHttpRequest.FailureCode.CANCELLED, failure.code());
+            assertEquals(OptionalInt.of(status), failure.receivedStatus(), "status " + status);
+        }
+    }
+
+    @Test
+    void cancellationExceptionAfterStatusCarriesTheReceivedStatus() {
+        InputStream cancellation = new InputStream() {
+            @Override public int read() { throw new CancellationException("cancelled after status"); }
+            @Override public int read(byte[] bytes, int offset, int length) {
+                throw new CancellationException("cancelled after status");
+            }
+        };
+        CancellableHttpRequest.RequestException failure = assertThrows(
+                CancellableHttpRequest.RequestException.class,
+                () -> request(new FakeConnection(503, null, cancellation), 16).execute(ignored -> {}));
+
+        assertEquals(CancellableHttpRequest.FailureCode.CANCELLED, failure.code());
+        assertEquals(OptionalInt.of(503), failure.receivedStatus());
+    }
+
+    @Test
+    void cancellationAfterStatusMapsThroughQuestClientAsBodylessRetryableTransportFailure() throws Exception {
+        for (int receivedStatus : List.of(200, 503)) {
+            QuestV2Client.Response response = mapThroughQuestClient(cancelAfterBodyRequest(receivedStatus));
+
+            assertEquals(0, response.status(), "must not become a status-based answer");
+            assertArrayEquals(new byte[0], response.body(), "the received body must not reach the loader");
+            assertEquals("cancelled", response.failure());
+            assertTrue(response.transportFailure());
+            assertTrue(response.retryable());
+            assertFalse(response.terminal());
+        }
     }
 
     @Test
@@ -167,6 +217,7 @@ class CancellableHttpRequestTest {
         );
 
         assertEquals(CancellableHttpRequest.FailureCode.CANCELLED, failure.code());
+        assertEquals(OptionalInt.empty(), failure.receivedStatus());
         assertEquals(0, opened.get());
     }
 
@@ -203,6 +254,41 @@ class CancellableHttpRequestTest {
 
     private static CancellableHttpRequest request(FakeConnection connection, int limit) {
         return new CancellableHttpRequest(URI_UNDER_TEST, limit, ignored -> connection);
+    }
+
+    private static CancellableHttpRequest cancelAfterBodyRequest(int status) {
+        AtomicReference<CancellableHttpRequest> active = new AtomicReference<>();
+        InputStream body = new ByteArrayInputStream("body".getBytes(StandardCharsets.UTF_8)) {
+            private boolean cancelled;
+
+            @Override
+            public synchronized int read(byte[] bytes, int offset, int length) {
+                int count = super.read(bytes, offset, length);
+                if (!cancelled) {
+                    cancelled = true;
+                    active.get().cancel();
+                }
+                return count;
+            }
+        };
+        FakeConnection connection = status >= 200 && status < 300
+                ? new FakeConnection(status, body, null)
+                : new FakeConnection(status, null, body);
+        CancellableHttpRequest request = request(connection, 16);
+        active.set(request);
+        return request;
+    }
+
+    private static QuestV2Client.Response mapThroughQuestClient(CancellableHttpRequest request) throws Exception {
+        Class<?> signedExchange = Class.forName(
+                "com.seggellion.britannia_mod.quest.v2.QuestV2Client$SignedExchange");
+        Method execute = signedExchange.getDeclaredMethod("execute", CancellableHttpRequest.class,
+                ServerCredentials.class, UUID.class, byte[].class);
+        execute.setAccessible(true);
+        UUID serverKey = UUID.randomUUID();
+        ServerCredentials credentials = ServerCredentials.forGameTesting(
+                URI.create("http://127.0.0.1:1"), serverKey);
+        return (QuestV2Client.Response) execute.invoke(null, request, credentials, serverKey, null);
     }
 
     private static OptionalInt receivedStatus(CancellableHttpRequest.RequestException failure) throws Exception {

@@ -46,7 +46,11 @@ final class QuestV2ModeStore {
             throws IOException {
         Set<UUID> result = new HashSet<>();
         for (String line : QuestV2DurablePaths.readAllLines(source, StandardCharsets.UTF_8, pathOperations)) {
-            if (!line.isBlank()) result.add(QuestV2StrictJson.canonicalUuid(line));
+            try {
+                result.add(QuestV2StrictJson.canonicalUuid(line));
+            } catch (IllegalArgumentException malformed) {
+                throw new IOException("invalid v2 mode entry", malformed);
+            }
         }
         return Set.copyOf(result);
     }

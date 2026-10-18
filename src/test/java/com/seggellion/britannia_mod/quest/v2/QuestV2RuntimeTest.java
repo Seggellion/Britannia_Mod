@@ -24,6 +24,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -119,6 +121,45 @@ class QuestV2RuntimeTest {
             assertNull(QuestV2Runtime.get(server));
             assertFalse(runtimeSet("FAILED_CLOSED").contains(server));
             assertFalse(Files.exists(durable));
+        } finally {
+            QuestV2Runtime.remove(server);
+            ServerAuthRegistry.clear(server);
+        }
+    }
+
+    @Test
+    void whitespaceOnlyModeStoreFailsClosedAndSameServerRecoversAfterBothSupportedRepairs() throws Exception {
+        MinecraftServer server = fakeServer();
+        Path durable = temp.resolve("whitespace-runtime");
+        Path modes = durable.resolve("modes");
+        Files.createDirectories(modes);
+        Path players = modes.resolve("players.log");
+        byte[] malformed = "   \n  \n".getBytes(StandardCharsets.UTF_8);
+        Files.write(players, malformed);
+        UUID playerUuid = UUID.randomUUID();
+        FakeServerPlayer player = (FakeServerPlayer) fakePlayer(server, playerUuid);
+        ServerAuthRegistry.clear(server);
+        QuestV2Runtime.setDurableDirectoryForGameTesting(server, durable);
+        try {
+            assertNull(QuestV2Runtime.get(server));
+            assertTrue(runtimeSet("FAILED_CLOSED").contains(server));
+            assertTrue(QuestV2Runtime.refuseLegacyAction(player));
+            assertTrue(QuestV2Runtime.routeInteract(player, UUID.randomUUID()));
+            assertTrue(player.fakeMessages.contains("Quests are unavailable right now."));
+            assertArrayEquals(malformed, Files.readAllBytes(players));
+
+            Files.delete(players);
+            assertNull(QuestV2Runtime.get(server), "deletion restores the genuine NEVER_ENABLED case");
+            assertFalse(runtimeSet("FAILED_CLOSED").contains(server));
+            assertFalse(QuestV2Runtime.refuseLegacyAction(player));
+            assertFalse(QuestV2Runtime.routeInteract(player, UUID.randomUUID()));
+            assertFalse(Files.exists(players), "the absent read must not recreate the mode store");
+
+            Files.writeString(players, playerUuid + "\n", StandardCharsets.UTF_8);
+            QuestV2Loader recovered = QuestV2Runtime.get(server);
+            assertNotNull(recovered);
+            assertFalse(runtimeSet("FAILED_CLOSED").contains(server));
+            assertEquals(QuestV2Feature.Cohort.RETAINED, recovered.cohort(playerUuid));
         } finally {
             QuestV2Runtime.remove(server);
             ServerAuthRegistry.clear(server);
@@ -264,18 +305,20 @@ class QuestV2RuntimeTest {
         FakeServerPlayer player = (FakeServerPlayer) unsafe.allocateInstance(FakeServerPlayer.class);
         putObject(unsafe, FakeServerPlayer.class.getDeclaredField("fakeServer"), player, server);
         putObject(unsafe, FakeServerPlayer.class.getDeclaredField("fakeUuid"), player, playerUuid);
+        putObject(unsafe, FakeServerPlayer.class.getDeclaredField("fakeMessages"), player, new ArrayList<String>());
         return player;
     }
 
     private static final class FakeServerPlayer extends ServerPlayer {
         private MinecraftServer fakeServer;
         private UUID fakeUuid;
+        private List<String> fakeMessages;
 
         private FakeServerPlayer() { super(null, null, null, null); }
 
         @Override public MinecraftServer getServer() { return fakeServer; }
         @Override public UUID getUUID() { return fakeUuid; }
-        @Override public void sendSystemMessage(Component message) {}
+        @Override public void sendSystemMessage(Component message) { fakeMessages.add(message.getString()); }
     }
 
     private static void putObject(Unsafe unsafe, Field field, Object target, Object value) {

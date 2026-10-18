@@ -1671,6 +1671,42 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void cancelledCommandAfterStatusKeepsRetryScheduleIdentityAndBytesWithoutHoldingOrRetiring() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        initial(http);
+        for (int attempt = 0; attempt < 8; attempt++) {
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS,
+                    new QuestV2Client.Response(0, new byte[0], "cancelled"));
+        }
+        QuestV2Loader loader = new QuestV2Loader(temp.resolve("cancelled-after-status"),
+                new QuestV2Client(http), sink, clock);
+        assertTrue(loader.refresh(null, player).join());
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        QuestV2QueueStore.Pending original = loader.queue().all().getFirst();
+        UUID identity = original.replayIdentity();
+        byte[] body = original.body();
+        long[] gaps = {0L, 10_000L, 30_000L, 60_000L, 120_000L, 300_000L, 300_000L};
+
+        for (int retry = 0; retry < gaps.length; retry++) {
+            QuestV2QueueStore.Pending scheduled = loader.queue().all().getFirst();
+            assertFalse(scheduled.held());
+            assertEquals(clock.millis + gaps[retry], scheduled.nextAttemptEpochMillis());
+            assertEquals(identity, scheduled.replayIdentity());
+            assertArrayEquals(body, scheduled.body());
+            clock.millis = scheduled.nextAttemptEpochMillis();
+            loader.maintain(null, player);
+            assertEquals(retry + 2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        }
+
+        QuestV2QueueStore.Pending stillQueued = loader.queue().all().getFirst();
+        assertFalse(stillQueued.held());
+        assertEquals(identity, stillQueued.replayIdentity());
+        assertArrayEquals(body, stillQueued.body());
+        assertTrue(sink.messages.isEmpty(), "no response body or status answer may be delivered");
+    }
+
+    @Test
     void authenticationRefusalsAreTerminalForAcceptancesAndCommands() throws Exception {
         for (int status : List.of(401, 403)) {
             String reason = status == 401 ? "unauthorized" : "server_not_authorized";
@@ -2499,6 +2535,10 @@ class QuestV2LoaderTest {
         final List<Map<String, String>> queries = new ArrayList<>();
         void answer(RailsApiUrlResolver.Endpoint endpoint, int status, String body) {
             answer(endpoint, status, ignored -> body);
+        }
+        void answer(RailsApiUrlResolver.Endpoint endpoint, QuestV2Client.Response response) {
+            answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(request ->
+                    CompletableFuture.completedFuture(response));
         }
         void answer(RailsApiUrlResolver.Endpoint endpoint, int status, Function<byte[], String> body) {
             answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(request -> CompletableFuture.completedFuture(
