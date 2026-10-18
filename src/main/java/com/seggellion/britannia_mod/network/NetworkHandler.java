@@ -98,6 +98,7 @@ import net.minecraft.world.level.ChunkPos;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
@@ -135,6 +136,16 @@ public class NetworkHandler {
         var loader = QuestV2Runtime.get(player.getServer());
         if (loader != null) loader.acknowledgeTerminalNotice(player.getServer(), player.getUUID(),
                 payload.runPublicId(), payload.revision(), payload.outcome());
+    }
+
+    public static void dispatchQuestV2Payload(ClientboundQuestV2Payload payload,
+                                               Consumer<ServerboundQuestV2NoticeAckPayload> acknowledgementSender,
+                                               Runnable offerOpener) {
+        ClientboundQuestV2Payload.HandleResult result = ClientboundQuestV2Payload.handle(payload,
+                reason -> LOGGER.warn("Quest v2 client frame dropped reason={} kind={}",
+                        reason, payload == null ? null : payload.kind()));
+        if (result.acknowledgement() != null) acknowledgementSender.accept(result.acknowledgement());
+        if (result.offersApplied()) offerOpener.run();
     }
 
     private static boolean currentQuestV2Player(ServerPlayer player) {
@@ -610,11 +621,8 @@ registrar.playToClient(
         FMLLoader.getDist().isClient()
             ? (payload, ctx) -> ctx.enqueueWork(() -> {
                 if (!QuestV2ClientSession.compatible()) return;
-                ServerboundQuestV2NoticeAckPayload acknowledgement = ClientboundQuestV2Payload.handle(payload);
-                if (acknowledgement != null) QuestV2ClientSession.acknowledge(acknowledgement);
-                if (payload.kind() == ClientboundQuestV2Payload.Kind.OFFERS) {
-                    ClientNetworkHandler.openQuestV2Offers();
-                }
+                dispatchQuestV2Payload(payload, QuestV2ClientSession::acknowledge,
+                        ClientNetworkHandler::openQuestV2Offers);
             })
             : (p, c) -> {});
 

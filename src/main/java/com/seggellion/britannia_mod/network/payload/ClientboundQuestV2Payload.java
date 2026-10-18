@@ -14,6 +14,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 
 /** Bounded frames for a mode marker, redacted journal, or five-field terminal notice. */
@@ -23,6 +24,11 @@ public record ClientboundQuestV2Payload(Kind kind, UUID transferId, int chunkInd
     public static final int MAX_CHUNKS = 64;
     public enum Kind { MODE, JOURNAL, TERMINAL_NOTICE, OFFERS }
     public enum ModeState { V2(1), SUSPENDED(2); private final byte wire; ModeState(int wire) { this.wire = (byte) wire; } }
+    public record HandleResult(ServerboundQuestV2NoticeAckPayload acknowledgement, boolean offersApplied) {
+        private static final HandleResult APPLIED = new HandleResult(null, false);
+        private static final HandleResult OFFERS_APPLIED = new HandleResult(null, true);
+        private static final HandleResult REJECTED = new HandleResult(null, false);
+    }
     public static final Type<ClientboundQuestV2Payload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath("britannia_mod", "quest_v2_journal"));
     public static final StreamCodec<FriendlyByteBuf, ClientboundQuestV2Payload> STREAM_CODEC = StreamCodec.of(
@@ -66,46 +72,60 @@ public record ClientboundQuestV2Payload(Kind kind, UUID transferId, int chunkInd
         return List.copyOf(result);
     }
 
-    /** Applies only complete transfers and returns an acknowledgement for a completed notice. */
+    /** Compatibility wrapper for non-registered callers that only consume notice acknowledgements. */
     public static synchronized ServerboundQuestV2NoticeAckPayload handle(ClientboundQuestV2Payload payload) {
+        return handle(payload, reason -> LOGGER.warn("Quest v2 client frame dropped reason={} kind={}",
+                reason, payload == null ? null : payload.kind)).acknowledgement();
+    }
+
+    /** Testable warning seam; production dispatch uses {@link #handle(ClientboundQuestV2Payload)}. */
+    public static synchronized HandleResult handle(ClientboundQuestV2Payload payload, Consumer<String> warningSink) {
         if (payload == null || !payload.valid()) {
-            LOGGER.warn("Quest v2 client frame dropped reason=invalid_frame");
-            return null;
+            warningSink.accept("invalid_frame");
+            return HandleResult.REJECTED;
         }
         if (payload.kind == Kind.MODE) {
             if (payload.data[0] == ModeState.V2.wire) QuestV2ClientJournal.v2Mode();
             else QuestV2ClientJournal.suspended();
-            return null;
+            return HandleResult.APPLIED;
         }
         if (payload.kind == Kind.OFFERS) {
             java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(payload.data);
             QuestV2ClientOffers.install(new UUID(bytes.getLong(), bytes.getLong()), Byte.toUnsignedInt(bytes.get()));
-            return null;
+            return HandleResult.OFFERS_APPLIED;
         }
         Assembly assembly = ASSEMBLIES.get(payload.kind);
         if (assembly == null || !assembly.transferId.equals(payload.transferId)) {
-            if (payload.chunkIndex != 0) return null;
+            if (payload.chunkIndex != 0) {
+                warningSink.accept("unknown_transfer");
+                return HandleResult.REJECTED;
+            }
             assembly = new Assembly(payload.transferId, payload.chunkCount);
             ASSEMBLIES.put(payload.kind, assembly);
         }
         if (assembly.chunkCount != payload.chunkCount) {
-            ASSEMBLIES.remove(payload.kind);
-            return null;
+            warningSink.accept("inconsistent_transfer");
+            return HandleResult.REJECTED;
+        }
+        if (assembly.has(payload.chunkIndex)) {
+            warningSink.accept("duplicate_chunk");
+            return HandleResult.REJECTED;
         }
         assembly.put(payload.chunkIndex, payload.data);
-        if (!assembly.complete()) return null;
+        if (!assembly.complete()) return HandleResult.APPLIED;
         ASSEMBLIES.remove(payload.kind);
         byte[] json = assembly.bytes();
         try {
             if (payload.kind == Kind.JOURNAL) {
                 QuestV2ClientJournal.install(json);
-                return null;
+                return HandleResult.APPLIED;
             }
             QuestV2ClientJournal.TerminalReceipt receipt = QuestV2ClientJournal.terminal(json);
-            return new ServerboundQuestV2NoticeAckPayload(receipt.runPublicId(), receipt.revision(), receipt.outcome());
+            return new HandleResult(new ServerboundQuestV2NoticeAckPayload(
+                    receipt.runPublicId(), receipt.revision(), receipt.outcome()), false);
         } catch (RuntimeException invalid) {
-            LOGGER.warn("Quest v2 client frame dropped reason=invalid_payload kind={}", payload.kind, invalid);
-            return null;
+            warningSink.accept("invalid_payload");
+            return HandleResult.REJECTED;
         }
     }
 
@@ -147,9 +167,11 @@ public record ClientboundQuestV2Payload(Kind kind, UUID transferId, int chunkInd
         }
 
         private void put(int index, byte[] bytes) {
-            if (chunks[index] == null) received++;
+            received++;
             chunks[index] = bytes.clone();
         }
+
+        private boolean has(int index) { return chunks[index] != null; }
 
         private boolean complete() { return received == chunkCount; }
 

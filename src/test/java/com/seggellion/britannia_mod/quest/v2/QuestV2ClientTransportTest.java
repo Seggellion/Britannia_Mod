@@ -5,13 +5,17 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.seggellion.britannia_mod.client.gui.QuestV2JournalPresentation;
 import com.seggellion.britannia_mod.client.gui.QuestJournalScreen;
+import com.seggellion.britannia_mod.network.NetworkHandler;
 import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2NoticeAckPayload;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -78,6 +82,143 @@ class QuestV2ClientTransportTest {
         assertThrows(IllegalArgumentException.class, () -> ClientboundQuestV2Payload.fragments(
                 ClientboundQuestV2Payload.Kind.JOURNAL,
                 new byte[ClientboundQuestV2Payload.MAX_CHUNK_BYTES * ClientboundQuestV2Payload.MAX_CHUNKS + 1]));
+    }
+
+    @Test
+    void rejectedOffersNeverInvokeTheRegisteredHandlerFollowups() {
+        UUID token = UUID.randomUUID();
+        QuestV2ClientOffers.install(token, 3);
+        QuestV2ClientOffers.State before = QuestV2ClientOffers.state();
+        AtomicInteger acknowledgements = new AtomicInteger();
+        AtomicInteger openers = new AtomicInteger();
+
+        List<ClientboundQuestV2Payload> invalid = List.of(
+                new ClientboundQuestV2Payload(ClientboundQuestV2Payload.Kind.OFFERS,
+                        UUID.randomUUID(), 0, 65, new byte[17]),
+                new ClientboundQuestV2Payload(ClientboundQuestV2Payload.Kind.OFFERS,
+                        UUID.randomUUID(), 0, 1, new byte[16]),
+                new ClientboundQuestV2Payload(ClientboundQuestV2Payload.Kind.OFFERS,
+                        UUID.randomUUID(), 0, 1, offerBytes(UUID.randomUUID(), 26)));
+        invalid.forEach(frame -> dispatch(frame, ignored -> acknowledgements.incrementAndGet(), openers::incrementAndGet));
+
+        assertEquals(before, QuestV2ClientOffers.state());
+        assertEquals(0, acknowledgements.get());
+        assertEquals(0, openers.get());
+    }
+
+    @Test
+    void acceptedOffersAndSameTokenCloseInvokeTheOpenerThroughRegisteredHandlerLogic() {
+        UUID token = UUID.randomUUID();
+        AtomicInteger acknowledgements = new AtomicInteger();
+        AtomicInteger openers = new AtomicInteger();
+
+        dispatch(ClientboundQuestV2Payload.offers(token, 2),
+                ignored -> acknowledgements.incrementAndGet(), openers::incrementAndGet);
+        assertEquals(new QuestV2ClientOffers.State(token, 2), QuestV2ClientOffers.state());
+        assertEquals(1, openers.get());
+
+        dispatch(ClientboundQuestV2Payload.offers(token, 0),
+                ignored -> acknowledgements.incrementAndGet(), openers::incrementAndGet);
+        assertNull(QuestV2ClientOffers.state());
+        assertEquals(2, openers.get());
+        assertEquals(0, acknowledgements.get());
+    }
+
+    @Test
+    void onlyAnAcceptedTerminalNoticeAcknowledgesAndNonOffersNeverOpen() {
+        AtomicInteger acknowledgements = new AtomicInteger();
+        AtomicInteger openers = new AtomicInteger();
+        Consumer<ServerboundQuestV2NoticeAckPayload> acknowledgementSender = ignored -> acknowledgements.incrementAndGet();
+        dispatch(new ClientboundQuestV2Payload(ClientboundQuestV2Payload.Kind.JOURNAL,
+                        UUID.randomUUID(), 1, 2, utf8("{}")), acknowledgementSender, openers::incrementAndGet);
+        dispatch(new ClientboundQuestV2Payload(ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE,
+                        UUID.randomUUID(), 0, 1, utf8("{}")), acknowledgementSender, openers::incrementAndGet);
+        dispatch(new ClientboundQuestV2Payload(ClientboundQuestV2Payload.Kind.MODE,
+                        UUID.randomUUID(), 0, 1, new byte[]{99}), acknowledgementSender, openers::incrementAndGet);
+        assertEquals(0, acknowledgements.get());
+        assertEquals(0, openers.get());
+
+        JsonObject notice = JsonParser.parseString(QuestV2TestJson.requirements(true)).getAsJsonObject()
+                .getAsJsonObject("terminal_notice");
+        dispatch(ClientboundQuestV2Payload.fragments(ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE,
+                        utf8(notice.toString())).getFirst(), acknowledgementSender, openers::incrementAndGet);
+        assertEquals(1, acknowledgements.get());
+        assertEquals(0, openers.get());
+    }
+
+    @Test
+    void inconsistentTransferIsLoggedWithoutDiscardingTheActiveAssembly() {
+        byte[] journal = largeJournal(21);
+        List<ClientboundQuestV2Payload> frames = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.JOURNAL, journal);
+        List<String> reasons = new ArrayList<>();
+        handleWithWarnings(frames.getFirst(), reasons);
+        ClientboundQuestV2Payload second = frames.get(1);
+        handleWithWarnings(new ClientboundQuestV2Payload(second.kind(), second.transferId(), second.chunkIndex(),
+                second.chunkCount() + 1, second.data()), reasons);
+        for (int index = 1; index < frames.size(); index++) handleWithWarnings(frames.get(index), reasons);
+
+        assertEquals(List.of("inconsistent_transfer"), reasons);
+        assertEquals(21, QuestV2ClientJournal.runs().getFirst().getAsJsonObject("run").get("revision").getAsInt());
+    }
+
+    @Test
+    void unknownAndSupersededTransferChunksAreLoggedWithoutChangingTheActiveAssembly() {
+        List<String> reasons = new ArrayList<>();
+        handleWithWarnings(new ClientboundQuestV2Payload(ClientboundQuestV2Payload.Kind.JOURNAL,
+                UUID.randomUUID(), 1, 2, utf8("ignored")), reasons);
+
+        List<ClientboundQuestV2Payload> oldFrames = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.JOURNAL, largeJournal(22));
+        List<ClientboundQuestV2Payload> replacement = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.JOURNAL, largeJournal(23));
+        handleWithWarnings(oldFrames.getFirst(), reasons);
+        handleWithWarnings(replacement.getFirst(), reasons);
+        handleWithWarnings(oldFrames.get(1), reasons);
+        for (int index = 1; index < replacement.size(); index++) handleWithWarnings(replacement.get(index), reasons);
+
+        assertEquals(List.of("unknown_transfer", "unknown_transfer"), reasons);
+        assertEquals(23, QuestV2ClientJournal.runs().getFirst().getAsJsonObject("run").get("revision").getAsInt());
+    }
+
+    @Test
+    void duplicateChunkIsLoggedAndTheFirstBytesCompleteTheTransfer() {
+        List<ClientboundQuestV2Payload> frames = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.JOURNAL, largeJournal(24));
+        List<String> reasons = new ArrayList<>();
+        ClientboundQuestV2Payload first = frames.getFirst();
+        handleWithWarnings(first, reasons);
+        byte[] different = first.data();
+        different[0] ^= 1;
+        handleWithWarnings(new ClientboundQuestV2Payload(first.kind(), first.transferId(), first.chunkIndex(),
+                first.chunkCount(), different), reasons);
+        for (int index = 1; index < frames.size(); index++) handleWithWarnings(frames.get(index), reasons);
+
+        assertEquals(List.of("duplicate_chunk"), reasons);
+        assertEquals(24, QuestV2ClientJournal.runs().getFirst().getAsJsonObject("run").get("revision").getAsInt());
+    }
+
+    @Test
+    void everyDroppedFrameReportsItsDistinctReason() {
+        List<String> reasons = new ArrayList<>();
+        handleWithWarnings(new ClientboundQuestV2Payload(ClientboundQuestV2Payload.Kind.MODE,
+                UUID.randomUUID(), 0, 1, new byte[]{99}), reasons);
+        handleWithWarnings(new ClientboundQuestV2Payload(ClientboundQuestV2Payload.Kind.JOURNAL,
+                UUID.randomUUID(), 1, 2, utf8("unknown")), reasons);
+
+        List<ClientboundQuestV2Payload> frames = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.JOURNAL, largeJournal(25));
+        ClientboundQuestV2Payload first = frames.getFirst();
+        handleWithWarnings(first, reasons);
+        handleWithWarnings(new ClientboundQuestV2Payload(first.kind(), first.transferId(), 1,
+                first.chunkCount() + 1, utf8("inconsistent")), reasons);
+        handleWithWarnings(first, reasons);
+        ClientboundQuestV2Payload.resetIncompleteTransfers();
+        handleWithWarnings(ClientboundQuestV2Payload.fragments(ClientboundQuestV2Payload.Kind.JOURNAL,
+                utf8("{}" )).getFirst(), reasons);
+
+        assertEquals(List.of("invalid_frame", "unknown_transfer", "inconsistent_transfer",
+                "duplicate_chunk", "invalid_payload"), reasons);
     }
 
     @Test
@@ -402,6 +543,25 @@ class QuestV2ClientTransportTest {
 
     private static byte[] utf8(String value) {
         return value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static byte[] offerBytes(UUID token, int count) {
+        return java.nio.ByteBuffer.allocate(17).putLong(token.getMostSignificantBits())
+                .putLong(token.getLeastSignificantBits()).put((byte) count).array();
+    }
+
+    private static byte[] largeJournal(int revision) {
+        return QuestV2Protocol.clientJournal(java.util.Collections.nCopies(120, projection(revision, 2, 2)));
+    }
+
+    private static void dispatch(ClientboundQuestV2Payload payload,
+                                 Consumer<ServerboundQuestV2NoticeAckPayload> acknowledgementSender,
+                                 Runnable offerOpener) {
+        NetworkHandler.dispatchQuestV2Payload(payload, acknowledgementSender, offerOpener);
+    }
+
+    private static void handleWithWarnings(ClientboundQuestV2Payload payload, List<String> reasons) {
+        ClientboundQuestV2Payload.handle(payload, reasons::add);
     }
 
     private static byte[] nestedJson(int depth) {
