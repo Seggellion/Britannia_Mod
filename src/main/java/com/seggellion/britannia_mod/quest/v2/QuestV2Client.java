@@ -24,7 +24,7 @@ public final class QuestV2Client {
     public record Response(int status, byte[] body, String failure) {
         public Response { body = body == null ? new byte[0] : body.clone(); }
         @Override public byte[] body() { return body.clone(); }
-        public boolean transportFailure() { return failure != null; }
+        public boolean transportFailure() { return failure != null && !"response_too_large".equals(failure); }
         public boolean retryable() { return transportFailure() || status == 429 || (status >= 500 && status <= 599); }
         public boolean terminal() { return !retryable(); }
     }
@@ -101,6 +101,11 @@ public final class QuestV2Client {
                 }, body);
                 return new Response(response.status(), response.body(), null);
             } catch (CancellableHttpRequest.RequestException exception) {
+                if (exception.code() == CancellableHttpRequest.FailureCode.RESPONSE_TOO_LARGE
+                        && exception.receivedStatus().isPresent()) {
+                    return new Response(exception.receivedStatus().getAsInt(), new byte[0],
+                            exception.code().safeCode());
+                }
                 return failure(exception.code().safeCode());
             } catch (RuntimeException malformed) {
                 return failure("transport_error");

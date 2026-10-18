@@ -2,7 +2,6 @@ package com.seggellion.britannia_mod.quest.v2;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
@@ -23,10 +22,15 @@ final class QuestV2NoticeStore {
     }
 
     QuestV2NoticeStore(Path directory, boolean createDirectories, QuestV2AtomicFile.Operations operations) throws IOException {
-        if (createDirectories) Files.createDirectories(directory); file = directory.resolve("delivered.log");
+        this(directory, createDirectories, operations, QuestV2DurablePaths.realOperations());
+    }
+
+    QuestV2NoticeStore(Path directory, boolean createDirectories, QuestV2AtomicFile.Operations operations,
+                       QuestV2DurablePaths.Operations pathOperations) throws IOException {
+        file = directory.resolve("delivered.log");
         this.operations = operations;
-        if (Files.exists(file)) {
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        if (QuestV2DurablePaths.prepare(directory, file, createDirectories, pathOperations)) {
+            for (String line : QuestV2DurablePaths.readAllLines(file, StandardCharsets.UTF_8, pathOperations)) {
                 String[] fields = line.split(" ", -1);
                 if (fields.length != 2) throw new IllegalArgumentException("invalid v2 notice entry");
                 QuestV2StrictJson.canonicalUuid(fields[0]);

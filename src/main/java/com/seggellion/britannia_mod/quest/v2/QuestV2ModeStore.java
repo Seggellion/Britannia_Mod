@@ -2,7 +2,6 @@ package com.seggellion.britannia_mod.quest.v2;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
@@ -23,17 +22,30 @@ final class QuestV2ModeStore {
     }
 
     QuestV2ModeStore(Path directory, boolean createDirectories, QuestV2AtomicFile.Operations operations) throws IOException {
-        if (createDirectories) Files.createDirectories(directory);
+        this(directory, createDirectories, operations, QuestV2DurablePaths.realOperations());
+    }
+
+    QuestV2ModeStore(Path directory, boolean createDirectories, QuestV2AtomicFile.Operations operations,
+                     QuestV2DurablePaths.Operations pathOperations) throws IOException {
         file = directory.resolve("players.log");
         this.operations = operations;
-        players.addAll(readPlayers(directory));
+        if (QuestV2DurablePaths.prepare(directory, file, createDirectories, pathOperations)) {
+            players.addAll(readPlayers(file, pathOperations));
+        }
     }
 
     static Set<UUID> readPlayers(Path directory) throws IOException {
         Path source = directory.resolve("players.log");
-        if (!Files.exists(source)) return Set.of();
+        if (!QuestV2DurablePaths.prepare(directory, source, false, QuestV2DurablePaths.realOperations())) {
+            return Set.of();
+        }
+        return readPlayers(source, QuestV2DurablePaths.realOperations());
+    }
+
+    private static Set<UUID> readPlayers(Path source, QuestV2DurablePaths.Operations pathOperations)
+            throws IOException {
         Set<UUID> result = new HashSet<>();
-        for (String line : Files.readAllLines(source, StandardCharsets.UTF_8)) {
+        for (String line : QuestV2DurablePaths.readAllLines(source, StandardCharsets.UTF_8, pathOperations)) {
             if (!line.isBlank()) result.add(QuestV2StrictJson.canonicalUuid(line));
         }
         return Set.copyOf(result);

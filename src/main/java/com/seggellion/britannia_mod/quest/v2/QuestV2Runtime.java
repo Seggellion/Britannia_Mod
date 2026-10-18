@@ -33,6 +33,8 @@ public final class QuestV2Runtime {
     private static final Set<MinecraftServer> STOPPING = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private static final Map<MinecraftServer, Map<UUID, Boolean>> TEST_CHANNELS = new WeakHashMap<>();
     private static final Map<MinecraftServer, Path> TEST_DURABLE_DIRECTORIES = new WeakHashMap<>();
+    private static final Map<MinecraftServer, QuestV2DurablePaths.Operations> TEST_PATH_OPERATIONS =
+            new WeakHashMap<>();
     private QuestV2Runtime() {}
 
     public static synchronized QuestV2Loader get(MinecraftServer server) {
@@ -53,7 +55,8 @@ public final class QuestV2Runtime {
         try {
             QuestV2Loader created = new QuestV2Loader(durable, new QuestV2Client(), new PacketSink(server),
                     Clock.systemUTC(), QuestV2Loader::logRemovalForRuntime,
-                    credentials == null ? Set.of() : credentials.questV2Players(), tentative);
+                    credentials == null ? Set.of() : credentials.questV2Players(), tentative,
+                    TEST_PATH_OPERATIONS.getOrDefault(server, QuestV2DurablePaths.realOperations()));
             Set<UUID> retained = created.durablePlayers();
             if (credentials == null && retained.isEmpty()) {
                 String unavailable = ServerAuthRegistry.unavailableReason(server);
@@ -161,14 +164,23 @@ public final class QuestV2Runtime {
         TEST_DURABLE_DIRECTORIES.put(server, directory);
     }
 
+    static synchronized void setDurablePathOperationsForTesting(
+            MinecraftServer server, QuestV2DurablePaths.Operations operations) {
+        LOADERS.remove(server);
+        if (operations == null) TEST_PATH_OPERATIONS.remove(server);
+        else TEST_PATH_OPERATIONS.put(server, operations);
+    }
+
     public static synchronized void remove(MinecraftServer server) {
         LOADERS.remove(server); FAILED_CLOSED.remove(server); STOPPING.remove(server); TEST_CHANNELS.remove(server);
         TEST_DURABLE_DIRECTORIES.remove(server);
+        TEST_PATH_OPERATIONS.remove(server);
     }
 
     private static synchronized Path durableDirectory(MinecraftServer server) {
-        return TEST_DURABLE_DIRECTORIES.getOrDefault(server,
-                server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("britannia-quest-v2"));
+        Path testing = TEST_DURABLE_DIRECTORIES.get(server);
+        return testing != null ? testing
+                : server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("britannia-quest-v2");
     }
 
     private record PacketSink(MinecraftServer server) implements QuestV2Loader.ClientSink {

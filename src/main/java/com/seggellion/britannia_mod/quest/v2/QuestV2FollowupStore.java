@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
@@ -18,6 +17,7 @@ final class QuestV2FollowupStore {
     record Pending(UUID playerUuid, UUID runPublicId) {}
 
     private final Path file;
+    private final QuestV2DurablePaths.Operations pathOperations;
     private final Set<Pending> pending = new HashSet<>();
 
     QuestV2FollowupStore(Path directory) throws IOException {
@@ -25,9 +25,14 @@ final class QuestV2FollowupStore {
     }
 
     QuestV2FollowupStore(Path directory, boolean createDirectories) throws IOException {
-        if (createDirectories) Files.createDirectories(directory);
+        this(directory, createDirectories, QuestV2DurablePaths.realOperations());
+    }
+
+    QuestV2FollowupStore(Path directory, boolean createDirectories,
+                         QuestV2DurablePaths.Operations pathOperations) throws IOException {
         file = directory.resolve("pending.json");
-        load();
+        this.pathOperations = pathOperations;
+        if (QuestV2DurablePaths.prepare(directory, file, createDirectories, pathOperations)) load();
     }
 
     synchronized void add(UUID playerUuid, UUID runPublicId) throws IOException {
@@ -62,9 +67,8 @@ final class QuestV2FollowupStore {
     }
 
     private void load() throws IOException {
-        if (!Files.exists(file)) return;
         try {
-            JsonElement root = QuestV2StrictJson.read(Files.readAllBytes(file));
+            JsonElement root = QuestV2StrictJson.read(QuestV2DurablePaths.readAllBytes(file, pathOperations));
             if (!root.isJsonArray()) throw new IOException("v2 follow-up store is not an array");
             for (JsonElement value : root.getAsJsonArray()) {
                 if (!value.isJsonObject()) throw new IOException("v2 follow-up entry is not an object");

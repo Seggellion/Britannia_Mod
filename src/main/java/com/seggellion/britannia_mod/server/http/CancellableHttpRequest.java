@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -50,6 +51,7 @@ public final class CancellableHttpRequest {
 
         HttpURLConnection connection = null;
         InputStream stream = null;
+        Integer receivedStatus = null;
         try {
             connection = connectionFactory.open(uri);
             if (!activeConnection.compareAndSet(null, connection)) {
@@ -76,9 +78,9 @@ public final class CancellableHttpRequest {
             }
             if (cancelled.get()) throw failure(FailureCode.CANCELLED, null);
 
-            final int status;
             try {
-                status = connection.getResponseCode();
+                int status = connection.getResponseCode();
+                receivedStatus = status;
                 stream = status >= 200 && status < 300
                     ? connection.getInputStream() : connection.getErrorStream();
                 int limit = status >= 200 && status < 300 ? maxBodyBytes : MAX_ERROR_BYTES;
@@ -86,17 +88,17 @@ public final class CancellableHttpRequest {
                 if (cancelled.get()) throw failure(FailureCode.CANCELLED, null);
                 return new Response(status, body, connection.getHeaderFields());
             } catch (SocketTimeoutException timeout) {
-                throw failure(FailureCode.READ_TIMEOUT, timeout);
+                throw failure(FailureCode.READ_TIMEOUT, timeout, receivedStatus);
             } catch (BoundedHttp.ResponseTooLargeException tooLarge) {
-                throw failure(FailureCode.RESPONSE_TOO_LARGE, tooLarge);
+                throw failure(FailureCode.RESPONSE_TOO_LARGE, tooLarge, receivedStatus);
             }
         } catch (CancellationException cancelledRequest) {
             throw failure(FailureCode.CANCELLED, cancelledRequest);
         } catch (RequestException classified) {
             throw classified;
         } catch (IOException transportFailure) {
-            if (cancelled.get()) throw failure(FailureCode.CANCELLED, transportFailure);
-            throw failure(FailureCode.TRANSPORT_ERROR, transportFailure);
+            if (cancelled.get()) throw failure(FailureCode.CANCELLED, transportFailure, receivedStatus);
+            throw failure(FailureCode.TRANSPORT_ERROR, transportFailure, receivedStatus);
         } finally {
             if (stream != null) {
                 try {
@@ -123,7 +125,11 @@ public final class CancellableHttpRequest {
     }
 
     private static RequestException failure(FailureCode code, Throwable cause) {
-        return new RequestException(code, cause);
+        return failure(code, cause, null);
+    }
+
+    private static RequestException failure(FailureCode code, Throwable cause, Integer receivedStatus) {
+        return new RequestException(code, cause, receivedStatus);
     }
 
     public record Response(int status, byte[] body, Map<String, List<String>> headers) {
@@ -183,14 +189,20 @@ public final class CancellableHttpRequest {
 
     public static final class RequestException extends IOException {
         private final FailureCode code;
+        private final OptionalInt receivedStatus;
 
-        private RequestException(FailureCode code, Throwable cause) {
+        private RequestException(FailureCode code, Throwable cause, Integer receivedStatus) {
             super(code.safeCode(), cause);
             this.code = code;
+            this.receivedStatus = receivedStatus == null ? OptionalInt.empty() : OptionalInt.of(receivedStatus);
         }
 
         public FailureCode code() {
             return code;
+        }
+
+        public OptionalInt receivedStatus() {
+            return receivedStatus;
         }
     }
 

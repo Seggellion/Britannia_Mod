@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -60,6 +59,7 @@ public final class QuestV2QueueStore {
     }
 
     private final Path file;
+    private final QuestV2DurablePaths.Operations pathOperations;
     private final List<Pending> pending = new ArrayList<>();
 
     public QuestV2QueueStore(Path directory) throws IOException {
@@ -67,9 +67,14 @@ public final class QuestV2QueueStore {
     }
 
     QuestV2QueueStore(Path directory, boolean createDirectories) throws IOException {
-        if (createDirectories) Files.createDirectories(directory);
+        this(directory, createDirectories, QuestV2DurablePaths.realOperations());
+    }
+
+    QuestV2QueueStore(Path directory, boolean createDirectories,
+                      QuestV2DurablePaths.Operations pathOperations) throws IOException {
         this.file = directory.resolve("pending.json");
-        load();
+        this.pathOperations = pathOperations;
+        if (QuestV2DurablePaths.prepare(directory, file, createDirectories, pathOperations)) load();
     }
 
     public synchronized boolean enqueue(Pending entry) throws IOException {
@@ -139,13 +144,12 @@ public final class QuestV2QueueStore {
     }
 
     private void load() throws IOException {
-        if (!Files.exists(file)) return;
         List<Pending> loaded = new ArrayList<>();
         Set<UUID> localIds = new HashSet<>();
         Set<UUID> replayIdentities = new HashSet<>();
         Map<UUID, Integer> perPlayer = new HashMap<>();
         try {
-            JsonElement parsed = QuestV2StrictJson.read(Files.readAllBytes(file));
+            JsonElement parsed = QuestV2StrictJson.read(QuestV2DurablePaths.readAllBytes(file, pathOperations));
             if (!parsed.isJsonArray()) throw malformed("root is not an array");
             for (JsonElement value : parsed.getAsJsonArray()) {
                 if (!value.isJsonObject()) throw malformed("entry is not an object");

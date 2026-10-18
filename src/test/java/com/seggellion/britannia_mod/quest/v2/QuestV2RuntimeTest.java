@@ -1,6 +1,9 @@
 package com.seggellion.britannia_mod.quest.v2;
 
 import com.seggellion.britannia_mod.quest.events.QuestEventHandlers;
+import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
+import com.seggellion.britannia_mod.server.auth.ServerCredentials;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -13,8 +16,13 @@ import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -101,6 +109,112 @@ class QuestV2RuntimeTest {
         }
     }
 
+    @Test
+    void genuinelyAbsentRuntimeStaysNeverEnabledAndCreatesNothing() throws Exception {
+        MinecraftServer server = fakeServer();
+        Path durable = temp.resolve("never-enabled");
+        ServerAuthRegistry.clear(server);
+        QuestV2Runtime.setDurableDirectoryForGameTesting(server, durable);
+        try {
+            assertNull(QuestV2Runtime.get(server));
+            assertFalse(runtimeSet("FAILED_CLOSED").contains(server));
+            assertFalse(Files.exists(durable));
+        } finally {
+            QuestV2Runtime.remove(server);
+            ServerAuthRegistry.clear(server);
+        }
+    }
+
+    @Test
+    void injectedAttributeAndReadFailuresRefuseListedAndRetainedThenRecoverOnSameServer() throws Exception {
+        for (String failureKind : Set.of("attributes", "read")) {
+            MinecraftServer server = fakeServer();
+            Path durable = temp.resolve("runtime-" + failureKind);
+            UUID listed = UUID.randomUUID();
+            UUID retained = UUID.randomUUID();
+            new QuestV2ModeStore(durable.resolve("modes")).activate(retained);
+            byte[] exactModeBytes = Files.readAllBytes(durable.resolve("modes/players.log"));
+            ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                    java.net.URI.create("http://127.0.0.1:1"), UUID.randomUUID(), "Test", true,
+                    Set.of(listed)));
+            QuestV2Runtime.setDurableDirectoryForGameTesting(server, durable);
+            QuestV2Runtime.setDurablePathOperationsForTesting(server, failingOperations(failureKind));
+            ServerPlayer listedPlayer = fakePlayer(server, listed);
+            ServerPlayer retainedPlayer = fakePlayer(server, retained);
+            try {
+                assertNull(QuestV2Runtime.get(server));
+                assertTrue(runtimeSet("FAILED_CLOSED").contains(server));
+                assertTrue(QuestV2Runtime.refuseLegacyAction(listedPlayer));
+                assertTrue(QuestV2Runtime.refuseLegacyAction(retainedPlayer));
+                assertTrue(QuestV2Runtime.routeInteract(listedPlayer, UUID.randomUUID()));
+                assertTrue(QuestV2Runtime.routeInteract(retainedPlayer, UUID.randomUUID()));
+                assertArrayEquals(exactModeBytes, Files.readAllBytes(durable.resolve("modes/players.log")));
+
+                QuestV2Runtime.setDurablePathOperationsForTesting(server, null);
+                assertTrue(runtimeSet("FAILED_CLOSED").contains(server),
+                        "repairing the seam must not clear the marker before a successful reload");
+                QuestV2Loader recovered = QuestV2Runtime.get(server);
+                assertNotNull(recovered);
+                assertFalse(runtimeSet("FAILED_CLOSED").contains(server));
+                assertEquals(QuestV2Feature.Cohort.LISTED, recovered.cohort(listed));
+                assertEquals(QuestV2Feature.Cohort.RETAINED, recovered.cohort(retained));
+            } finally {
+                QuestV2Runtime.remove(server);
+                ServerAuthRegistry.clear(server);
+            }
+        }
+    }
+
+    @Test
+    void obstructedRootRefusesBothCohortsAndRecoversAfterRepairWithoutChangingObstructionBytes() throws Exception {
+        MinecraftServer server = fakeServer();
+        Path durable = temp.resolve("obstructed-runtime");
+        byte[] sentinel = "root-obstruction".getBytes(StandardCharsets.UTF_8);
+        Files.write(durable, sentinel);
+        UUID listed = UUID.randomUUID();
+        UUID retained = UUID.randomUUID();
+        ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                java.net.URI.create("http://127.0.0.1:1"), UUID.randomUUID(), "Test", true,
+                Set.of(listed)));
+        QuestV2Runtime.setDurableDirectoryForGameTesting(server, durable);
+        ServerPlayer listedPlayer = fakePlayer(server, listed);
+        ServerPlayer retainedPlayer = fakePlayer(server, retained);
+        try {
+            assertNull(QuestV2Runtime.get(server));
+            assertTrue(QuestV2Runtime.refuseLegacyAction(listedPlayer));
+            assertTrue(QuestV2Runtime.refuseLegacyAction(retainedPlayer));
+            assertTrue(QuestV2Runtime.routeInteract(listedPlayer, UUID.randomUUID()));
+            assertTrue(QuestV2Runtime.routeInteract(retainedPlayer, UUID.randomUUID()));
+            assertArrayEquals(sentinel, Files.readAllBytes(durable));
+
+            Files.delete(durable);
+            new QuestV2ModeStore(durable.resolve("modes")).activate(retained);
+            QuestV2Loader recovered = QuestV2Runtime.get(server);
+            assertNotNull(recovered);
+            assertFalse(runtimeSet("FAILED_CLOSED").contains(server));
+            assertEquals(QuestV2Feature.Cohort.LISTED, recovered.cohort(listed));
+            assertEquals(QuestV2Feature.Cohort.RETAINED, recovered.cohort(retained));
+        } finally {
+            QuestV2Runtime.remove(server);
+            ServerAuthRegistry.clear(server);
+        }
+    }
+
+    private static QuestV2DurablePaths.Operations failingOperations(String failureKind) {
+        return new QuestV2DurablePaths.Operations() {
+            @Override public BasicFileAttributes readAttributes(Path path) throws IOException {
+                if (failureKind.equals("attributes")) throw new AccessDeniedException(path.toString());
+                return Files.readAttributes(path, BasicFileAttributes.class);
+            }
+            @Override public java.util.List<String> readAllLines(Path path, Charset charset) throws IOException {
+                throw new IOException("injected line read failure");
+            }
+            @Override public byte[] readAllBytes(Path path) throws IOException {
+                throw new IOException("injected byte read failure");
+            }
+        };
+    }
+
     private static byte[] commandBody(UUID replayIdentity) {
         return ("{\"contract_version\":2,\"run_public_id\":\"30000000-0000-4000-8000-000000000001\"," +
                 "\"command_replay_identity\":\"" + replayIdentity + "\",\"request_uuid\":\"" +
@@ -144,6 +258,8 @@ class QuestV2RuntimeTest {
     }
 
     private static ServerPlayer fakePlayer(MinecraftServer server, UUID playerUuid) throws Exception {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
         Unsafe unsafe = unsafe();
         FakeServerPlayer player = (FakeServerPlayer) unsafe.allocateInstance(FakeServerPlayer.class);
         putObject(unsafe, FakeServerPlayer.class.getDeclaredField("fakeServer"), player, server);
@@ -159,6 +275,7 @@ class QuestV2RuntimeTest {
 
         @Override public MinecraftServer getServer() { return fakeServer; }
         @Override public UUID getUUID() { return fakeUuid; }
+        @Override public void sendSystemMessage(Component message) {}
     }
 
     private static void putObject(Unsafe unsafe, Field field, Object target, Object value) {

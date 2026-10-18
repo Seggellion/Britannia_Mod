@@ -15,6 +15,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,7 +45,7 @@ class CancellableHttpRequestTest {
     }
 
     @Test
-    void rejectsOneByteOverTheLimitAndDisconnects() {
+    void rejectsOneByteOverTheLimitAndDisconnects() throws Exception {
         TrackingInputStream body = new TrackingInputStream("12345".getBytes(StandardCharsets.UTF_8));
         FakeConnection connection = new FakeConnection(200, body, null);
 
@@ -54,8 +55,37 @@ class CancellableHttpRequestTest {
         );
 
         assertEquals(CancellableHttpRequest.FailureCode.RESPONSE_TOO_LARGE, failure.code());
+        assertEquals(OptionalInt.of(200), receivedStatus(failure));
         assertTrue(body.closed);
         assertTrue(connection.disconnected);
+    }
+
+    @Test
+    void oversizedErrorBodyCarriesTheReceivedStatus() throws Exception {
+        TrackingInputStream error = new TrackingInputStream(new byte[CancellableHttpRequest.MAX_ERROR_BYTES + 1]);
+        FakeConnection connection = new FakeConnection(400, null, error);
+
+        CancellableHttpRequest.RequestException failure = assertThrows(
+                CancellableHttpRequest.RequestException.class,
+                () -> request(connection, 16).execute(ignored -> {}));
+
+        assertEquals(CancellableHttpRequest.FailureCode.RESPONSE_TOO_LARGE, failure.code());
+        assertEquals(OptionalInt.of(400), receivedStatus(failure));
+        assertTrue(error.closed);
+        assertTrue(connection.disconnected);
+    }
+
+    @Test
+    void exactSuccessAndErrorLimitsAreAccepted() throws Exception {
+        byte[] success = new byte[65_536];
+        assertArrayEquals(success, request(new FakeConnection(200,
+                new TrackingInputStream(success), null), success.length).execute(ignored -> {}).body());
+
+        byte[] error = new byte[CancellableHttpRequest.MAX_ERROR_BYTES];
+        CancellableHttpRequest.Response response = request(new FakeConnection(400, null,
+                new TrackingInputStream(error)), 1).execute(ignored -> {});
+        assertEquals(400, response.status());
+        assertArrayEquals(error, response.body());
     }
 
     @Test
@@ -173,6 +203,10 @@ class CancellableHttpRequestTest {
 
     private static CancellableHttpRequest request(FakeConnection connection, int limit) {
         return new CancellableHttpRequest(URI_UNDER_TEST, limit, ignored -> connection);
+    }
+
+    private static OptionalInt receivedStatus(CancellableHttpRequest.RequestException failure) throws Exception {
+        return (OptionalInt) failure.getClass().getMethod("receivedStatus").invoke(failure);
     }
 
     private static class FakeConnection extends HttpURLConnection {

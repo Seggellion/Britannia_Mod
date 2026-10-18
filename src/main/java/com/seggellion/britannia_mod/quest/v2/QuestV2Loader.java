@@ -149,7 +149,8 @@ public final class QuestV2Loader {
     private QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
                           QueueRemovalLogger removalLogger) throws IOException {
         this(durableDirectory, client, sink, clock, removalLogger, false, Set.of(),
-                QuestV2Feature.ServerState.ENABLED);
+                QuestV2Feature.ServerState.ENABLED, null, null, QuestV2Loader::logDroppedAcceptance,
+                QuestV2DurablePaths.realOperations());
     }
 
     QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
@@ -163,38 +164,50 @@ public final class QuestV2Loader {
                   QuestV2Feature.ServerState serverState, QuestV2AtomicFile.Operations modeOperations,
                   QuestV2AtomicFile.Operations noticeOperations) throws IOException {
         this(durableDirectory, client, sink, clock, removalLogger, true, listedPlayers, serverState,
-                modeOperations, noticeOperations, QuestV2Loader::logDroppedAcceptance);
+                modeOperations, noticeOperations, QuestV2Loader::logDroppedAcceptance,
+                QuestV2DurablePaths.realOperations());
     }
 
     QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
                   QueueRemovalLogger removalLogger, Set<UUID> listedPlayers,
                   QuestV2Feature.ServerState serverState, AcceptanceDropLogger acceptanceDropLogger) throws IOException {
         this(durableDirectory, client, sink, clock, removalLogger, true, listedPlayers, serverState,
-                null, null, acceptanceDropLogger);
+                null, null, acceptanceDropLogger, QuestV2DurablePaths.realOperations());
     }
 
     private QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
                           QueueRemovalLogger removalLogger, boolean sessionBound, Set<UUID> listedPlayers,
                           QuestV2Feature.ServerState serverState) throws IOException {
         this(durableDirectory, client, sink, clock, removalLogger, sessionBound, listedPlayers, serverState,
-                null, null, QuestV2Loader::logDroppedAcceptance);
+                null, null, QuestV2Loader::logDroppedAcceptance, QuestV2DurablePaths.realOperations());
+    }
+
+    QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
+                  QueueRemovalLogger removalLogger, Set<UUID> listedPlayers,
+                  QuestV2Feature.ServerState serverState,
+                  QuestV2DurablePaths.Operations pathOperations) throws IOException {
+        this(durableDirectory, client, sink, clock, removalLogger, true, listedPlayers, serverState,
+                null, null, QuestV2Loader::logDroppedAcceptance, pathOperations);
     }
 
     private QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
                           QueueRemovalLogger removalLogger, boolean sessionBound, Set<UUID> listedPlayers,
                           QuestV2Feature.ServerState serverState, QuestV2AtomicFile.Operations modeOperations,
                           QuestV2AtomicFile.Operations noticeOperations,
-                          AcceptanceDropLogger acceptanceDropLogger) throws IOException {
+                           AcceptanceDropLogger acceptanceDropLogger,
+                           QuestV2DurablePaths.Operations pathOperations) throws IOException {
         this.client = Objects.requireNonNull(client); this.sink = Objects.requireNonNull(sink);
         this.clock = Objects.requireNonNull(clock); this.removalLogger = Objects.requireNonNull(removalLogger);
         this.acceptanceDropLogger = Objects.requireNonNull(acceptanceDropLogger);
         this.sessionBound = sessionBound; this.listedPlayers = Set.copyOf(listedPlayers);
         this.serverState = Objects.requireNonNull(serverState);
         boolean writable = !sessionBound || serverState == QuestV2Feature.ServerState.ENABLED;
-        this.queue = new QuestV2QueueStore(durableDirectory.resolve("queue"), writable);
-        this.followups = new QuestV2FollowupStore(durableDirectory.resolve("followups"), writable);
-        this.notices = new QuestV2NoticeStore(durableDirectory.resolve("notices"), writable, noticeOperations);
-        this.modes = new QuestV2ModeStore(durableDirectory.resolve("modes"), writable, modeOperations);
+        this.queue = new QuestV2QueueStore(durableDirectory.resolve("queue"), writable, pathOperations);
+        this.followups = new QuestV2FollowupStore(durableDirectory.resolve("followups"), writable, pathOperations);
+        this.notices = new QuestV2NoticeStore(durableDirectory.resolve("notices"), writable,
+                noticeOperations, pathOperations);
+        this.modes = new QuestV2ModeStore(durableDirectory.resolve("modes"), writable,
+                modeOperations, pathOperations);
     }
 
     public synchronized List<QuestV2Models.Projection> journal(UUID playerUuid) {
