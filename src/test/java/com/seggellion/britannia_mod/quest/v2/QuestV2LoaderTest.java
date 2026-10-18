@@ -2135,6 +2135,169 @@ class QuestV2LoaderTest {
         assertEquals(List.of(first, second), sink.journalPlayers);
     }
 
+    @Test
+    void reconnectRefusesThePreviousEpochChoiceUntilTheCurrentRefreshInstalls() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        MutableClock clock = new MutableClock(10_000L); UUID player = UUID.randomUUID();
+        initial(http);
+        QuestV2Loader loader = productionLoader(http, sink, clock, temp.resolve("journal-epoch-choice"),
+                player, (pending, status, reason) -> {});
+        assertEquals(4, loader.journal(player).getFirst().revision(), "J6 normal login installed its journal");
+        assertTrue(loader.isV2Player(player));
+        assertEquals(QuestV2Feature.Cohort.LISTED, loader.cohort(player));
+
+        CompletableFuture<QuestV2Client.Response> currentJournal =
+                http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL);
+        loader.logout(player);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        int bodiesBefore = http.bodies.size();
+        int commandsBefore = http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+
+        assertNull(loader.journal(player), "the old epoch's journal is not exposed by the getter");
+        assertFalse(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertEquals("That choice is locked or no longer available.", sink.messages.getLast());
+        assertTrue(loader.queue().all().isEmpty());
+        assertEquals(commandsBefore, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertEquals(bodiesBefore, http.bodies.size(), "refusal minted no request body or replay identity");
+        assertTrue(loader.isV2Player(player));
+        assertEquals(QuestV2Feature.Cohort.LISTED, loader.cohort(player));
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                QuestV2TestJson.requirements(false));
+        currentJournal.complete(response(200, journalAtRevision(4, false)));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422,
+                body -> QuestV2TestJson.refusal("unsupported_capability", 4, body));
+
+        assertNotNull(loader.journal(player));
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertEquals(commandsBefore + 1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertTrue(loader.queue().all().isEmpty());
+    }
+
+    @Test
+    void staleRefreshReleasedBeforeTheCurrentRefreshInstallsCannotAuthorizeAChoice() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        MutableClock clock = new MutableClock(20_000L); UUID player = UUID.randomUUID();
+        initial(http);
+        QuestV2Loader loader = productionLoader(http, sink, clock, temp.resolve("journal-old-first"),
+                player, (pending, status, reason) -> {});
+        CompletableFuture<QuestV2Client.Response> oldResponse =
+                http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL);
+        CompletableFuture<Boolean> oldRefresh = loader.refresh(null, player);
+
+        loader.logout(player);
+        CompletableFuture<QuestV2Client.Response> currentResponse =
+                http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        oldResponse.complete(response(200, journalAtRevision(5, false)));
+
+        assertFalse(oldRefresh.join());
+        assertNull(loader.journal(player));
+        assertFalse(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertTrue(loader.queue().all().isEmpty());
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                QuestV2TestJson.requirements(false));
+        currentResponse.complete(response(200, journalAtRevision(6, false)));
+        assertEquals(6, loader.journal(player).getFirst().revision());
+    }
+
+    @Test
+    void staleRefreshReleasedAfterTheCurrentRefreshInstallsCannotReplaceIt() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        MutableClock clock = new MutableClock(30_000L); UUID player = UUID.randomUUID();
+        initial(http);
+        QuestV2Loader loader = productionLoader(http, sink, clock, temp.resolve("journal-current-first"),
+                player, (pending, status, reason) -> {});
+        CompletableFuture<QuestV2Client.Response> oldResponse =
+                http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL);
+        CompletableFuture<Boolean> oldRefresh = loader.refresh(null, player);
+
+        loader.logout(player);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200,
+                journalAtRevision(6, false));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                QuestV2TestJson.requirements(false));
+        loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+
+        assertEquals(3, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL),
+                "the new epoch refresh is not blocked behind the stale read");
+        assertEquals(6, loader.journal(player).getFirst().revision());
+        oldResponse.complete(response(200, journalAtRevision(5, false)));
+        assertFalse(oldRefresh.join());
+        assertEquals(6, loader.journal(player).getFirst().revision());
+    }
+
+    @Test
+    void failedCurrentEpochRefreshLeavesNoAuthorizingJournal() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        MutableClock clock = new MutableClock(40_000L); UUID player = UUID.randomUUID();
+        initial(http);
+        QuestV2Loader loader = productionLoader(http, sink, clock, temp.resolve("journal-failed-current"),
+                player, (pending, status, reason) -> {});
+
+        loader.logout(player);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 500, "{}");
+        loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422,
+                body -> QuestV2TestJson.refusal("unsupported_capability", 4, body));
+        int commandsBefore = http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+
+        assertNull(loader.journal(player));
+        assertFalse(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertEquals(commandsBefore, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertTrue(loader.queue().all().isEmpty());
+        assertTrue(loader.isV2Player(player));
+        assertEquals(QuestV2Feature.Cohort.LISTED, loader.cohort(player));
+    }
+
+    @Test
+    void failedNewJournalDoesNotDisturbAnOlderDurableCommandRetry() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        MutableClock clock = new MutableClock(50_000L); UUID player = UUID.randomUUID();
+        initial(http);
+        QuestV2Loader loader = productionLoader(http, sink, clock, temp.resolve("journal-failure-retry"),
+                player, (pending, status, reason) -> {});
+        CompletableFuture<QuestV2Client.Response> firstAttempt =
+                http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertEquals(1, loader.queue().all().size());
+        byte[] originalBody = http.bodies.getLast().clone();
+        UUID originalIdentity = loader.queue().all().getFirst().replayIdentity();
+
+        loader.logout(player);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 500, "{}");
+        loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        firstAttempt.complete(response(503, "{}"));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422,
+                body -> QuestV2TestJson.refusal("unsupported_capability", 4, body));
+        int commandsBeforeRefusal = http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+        assertFalse(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+        assertEquals(commandsBeforeRefusal, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertEquals(originalIdentity, loader.queue().all().getFirst().replayIdentity());
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 500, "{}");
+        clock.millis += 300_001L;
+        loader.maintain(null, player);
+        assertEquals(2, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        assertArrayEquals(originalBody, http.bodies.getLast());
+        assertTrue(loader.queue().all().isEmpty());
+        assertNull(loader.journal(player));
+        assertTrue(loader.isV2Player(player));
+        assertEquals(QuestV2Feature.Cohort.LISTED, loader.cohort(player));
+    }
+
     private static void maintainPastEveryBackoff(QuestV2Loader loader, MutableClock clock, UUID player) {
         for (int tick = 0; tick < 10; tick++) {
             clock.millis += 300_001L;
@@ -2299,6 +2462,17 @@ class QuestV2LoaderTest {
     private static void initial(FakeExchange http) {
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal(null, false));
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
+    }
+
+    private static QuestV2Client.Response response(int status, String body) {
+        return new QuestV2Client.Response(status, body.getBytes(StandardCharsets.UTF_8), null);
+    }
+
+    private static String journalAtRevision(int revision, boolean locked) {
+        JsonObject journal = JsonParser.parseString(QuestV2TestJson.journal(null, locked)).getAsJsonObject();
+        journal.getAsJsonArray("runs").get(0).getAsJsonObject()
+                .getAsJsonObject("run").addProperty("revision", revision);
+        return journal.toString();
     }
 
     private static String journalPage(String cursor, int runCount) {

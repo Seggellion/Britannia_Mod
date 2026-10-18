@@ -133,6 +133,12 @@ public final class QuestV2ConsumerGameTests {
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 reconnect setup failed: " + failure.getMessage()); }
     }
 
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_journal_epoch", timeoutTicks = 500)
+    public static void reconnectCannotChooseUntilItsOwnJournalInstallsThroughProductionHandlers(GameTestHelper helper) {
+        try { new JournalEpochScenario(helper).start(); }
+        catch (Throwable failure) { throw new GameTestAssertException("quest v2 journal-epoch setup failed: " + failure.getMessage()); }
+    }
+
     @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_malformed_stores", timeoutTicks = 300)
     public static void malformedDurableStoresFailClosedWithoutChangingBytes(GameTestHelper helper) {
         try { new MalformedStoreScenario(helper).run(); }
@@ -669,6 +675,102 @@ public final class QuestV2ConsumerGameTests {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) next.run();
                 else if (attempts == 0) helper.fail("timed out waiting for reconnect completion");
+                else await(ready, next, attempts - 1);
+            }));
+        }
+
+        private void guarded(ThrowingRunnable action) {
+            try { action.run(); } catch (Throwable failure) { cleanup(); helper.fail(failure.getMessage()); }
+        }
+
+        private void cleanup() {
+            rails.close(); removePlayers(server, player); QuestV2Runtime.remove(server);
+        }
+    }
+
+    private static final class JournalEpochScenario {
+        private final GameTestHelper helper;
+        private final MinecraftServer server;
+        private final LoopbackRails rails;
+        private final ServerPlayer player;
+        private final RecordingSink sink;
+        private final QuestV2Loader loader;
+        private int journalCalls;
+        private int commandCalls;
+        private int legacyJournalSize;
+
+        private JournalEpochScenario(GameTestHelper helper) throws Exception {
+            this.helper = helper; this.server = helper.getLevel().getServer(); this.rails = new LoopbackRails();
+            this.player = helper.makeMockServerPlayerInLevel();
+            this.sink = new RecordingSink(server, Map.of(player.getUUID(), player));
+            this.loader = QuestV2Loader.forGameTesting(Files.createTempDirectory("quest-v2-journal-epoch-"),
+                    new QuestV2Client(rails), sink, (pending, status, reason) -> {}, Set.of(player.getUUID()),
+                    QuestV2Feature.ServerState.ENABLED);
+            sink.loader = loader; QuestV2Runtime.installForGameTesting(server, loader);
+            QuestV2Runtime.setChannelSupportForGameTesting(server, player.getUUID(), true);
+        }
+
+        private void start() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, ignored -> onePageJournal());
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                    ignored -> fixture("requirements.json").getAsJsonObject("open").toString());
+            productionLogin(player);
+            await(() -> loader.journal(player.getUUID()) != null, this::reconnectWithHeldJournal, 100);
+        }
+
+        private void reconnectWithHeldJournal() {
+            check(loader.journal(player.getUUID()).size() == 1, "epoch 1 journal did not install");
+            check(loader.isV2Player(player.getUUID()), "epoch 1 did not retain v2 membership");
+            check(loader.cohort(player.getUUID()) == QuestV2Feature.Cohort.LISTED,
+                    "epoch 1 changed the listed cohort");
+            QuestEventHandlers.onQuestV2Logout(new PlayerEvent.PlayerLoggedOutEvent(player));
+            rails.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL);
+            journalCalls = rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL);
+            productionLogin(player);
+            await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) == journalCalls + 1,
+                    this::refuseOldJournalChoice, 100);
+        }
+
+        private void refuseOldJournalChoice() {
+            commandCalls = rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 422,
+                    request -> correlatedRefusal(capabilityMatrix().getAsJsonObject("refusal"), request,
+                            "unsupported_capability"));
+            legacyJournalSize = ServerQuestTable.journalSize(player.getUUID());
+            NetworkHandler.handleQuestV2Choose(player, new ServerboundQuestV2ChoosePayload(RUN, CHOICE));
+            check(loader.journal(player.getUUID()) == null, "the getter exposed epoch 1's journal after reconnect");
+            check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == commandCalls,
+                    "epoch 1's journal authorized a command in epoch 2");
+            check(loader.queue().all().isEmpty(), "the refused reconnect choice minted a durable identity");
+            check(sink.messages.stream().anyMatch("That choice is locked or no longer available."::equals),
+                    "the refused reconnect choice did not use the existing player message");
+            check(loader.isV2Player(player.getUUID()), "refusal lost retained v2 membership");
+            check(loader.cohort(player.getUUID()) == QuestV2Feature.Cohort.LISTED,
+                    "refusal changed the listed cohort");
+            check(ServerQuestTable.journalSize(player.getUUID()) == legacyJournalSize,
+                    "the v2 refusal invoked a v1 action");
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                    ignored -> fixture("requirements.json").getAsJsonObject("open").toString());
+            rails.release(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, ignored -> onePageJournal());
+            await(() -> loader.journal(player.getUUID()) != null, this::chooseFromCurrentJournal, 100);
+        }
+
+        private void chooseFromCurrentJournal() {
+            NetworkHandler.handleQuestV2Choose(player, new ServerboundQuestV2ChoosePayload(RUN, CHOICE));
+            await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS) == commandCalls + 1
+                    && loader.queue().all().isEmpty(), this::finish, 100);
+        }
+
+        private void finish() {
+            check(loader.journal(player.getUUID()).size() == 1, "epoch 2 journal was not retained");
+            check(sink.offThreadCalls == 0, "journal epoch handling escaped the server thread");
+            cleanup(); helper.succeed();
+        }
+
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+            helper.runAfterDelay(1, () -> guarded(() -> {
+                if (ready.get()) next.run();
+                else if (attempts == 0) helper.fail("timed out waiting for journal epoch stage");
                 else await(ready, next, attempts - 1);
             }));
         }

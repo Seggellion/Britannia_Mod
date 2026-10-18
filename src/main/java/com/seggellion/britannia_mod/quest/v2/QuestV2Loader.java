@@ -68,7 +68,7 @@ public final class QuestV2Loader {
     private final boolean sessionBound;
     private final Set<UUID> listedPlayers;
     private final QuestV2Feature.ServerState serverState;
-    private final Map<UUID, List<QuestV2Models.Projection>> journals = new HashMap<>();
+    private final Map<UUID, JournalSnapshot> journals = new HashMap<>();
     private final Map<UUID, Map<UUID, QuestV2Models.Requirements>> requirements = new HashMap<>();
     private final Map<UUID, List<Offer>> offers = new HashMap<>();
     private final Map<UUID, Long> offerGenerations = new HashMap<>();
@@ -79,7 +79,7 @@ public final class QuestV2Loader {
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
     private final Set<UUID> dispatchBlocked = ConcurrentHashMap.newKeySet();
     private final Map<UUID, LocalRecovery> localRecoveries = new ConcurrentHashMap<>();
-    private final Set<UUID> journalRefreshInFlight = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, RefreshAttempt> journalRefreshInFlight = new HashMap<>();
     private final Set<UUID> journalRefreshRequested = new HashSet<>();
     private final Map<UUID, Long> journalRefreshDue = new HashMap<>();
     private final Map<UUID, Map<UUID, Long>> requirementRefreshDue = new HashMap<>();
@@ -88,6 +88,8 @@ public final class QuestV2Loader {
 
     private record RequirementKey(UUID playerUuid, UUID runPublicId) {}
     private record NoticeKey(UUID playerUuid, UUID runPublicId) {}
+    private record JournalSnapshot(UUID epoch, List<QuestV2Models.Projection> projections) {}
+    private record RefreshAttempt(UUID epoch) {}
     private enum RecoveryKind { RETRY_SCHEDULE, TERMINAL, HOLD }
     private record LocalRecovery(RecoveryKind kind, QuestV2QueueStore.Pending pending,
                                  long retryFailureAt, int responseStatus,
@@ -196,7 +198,11 @@ public final class QuestV2Loader {
     }
 
     public synchronized List<QuestV2Models.Projection> journal(UUID playerUuid) {
-        return journals.containsKey(playerUuid) ? List.copyOf(journals.get(playerUuid)) : null;
+        JournalSnapshot snapshot = journals.get(playerUuid);
+        if (snapshot == null || sessionBound && !Objects.equals(snapshot.epoch(), compatibleEpoch(playerUuid))) {
+            return null;
+        }
+        return List.copyOf(snapshot.projections());
     }
 
     synchronized QuestV2Models.Requirements requirements(UUID playerUuid, UUID runPublicId) {
@@ -416,6 +422,9 @@ public final class QuestV2Loader {
     /** Invalidates every offer read and session belonging to the old connection. */
     public synchronized void logout(UUID playerUuid) {
         loginSessions.remove(playerUuid);
+        journals.remove(playerUuid);
+        journalRefreshInFlight.remove(playerUuid);
+        journalRefreshRequested.remove(playerUuid);
         offerGenerations.merge(playerUuid, 1L, Long::sum);
         offers.remove(playerUuid);
         successfulOfferGenerations.remove(playerUuid);
@@ -471,7 +480,12 @@ public final class QuestV2Loader {
         }
         QuestV2Models.Projection run;
         synchronized (this) {
-            run = journals.getOrDefault(playerUuid, List.of()).stream()
+            JournalSnapshot snapshot = journals.get(playerUuid);
+            UUID epoch = compatibleEpoch(playerUuid);
+            List<QuestV2Models.Projection> current = snapshot != null
+                    && (!sessionBound || epoch != null && epoch.equals(snapshot.epoch()))
+                    ? snapshot.projections() : List.of();
+            run = current.stream()
                     .filter(value -> value.runPublicId().equals(runPublicId)).findFirst().orElse(null);
         }
         if (run == null || run.unlockedChoice(choiceKey) == null) {
@@ -524,11 +538,15 @@ public final class QuestV2Loader {
             scheduleJournalRetry(playerUuid);
             return CompletableFuture.completedFuture(false);
         }
+        RefreshAttempt refreshAttempt = new RefreshAttempt(epoch);
         synchronized (this) {
-            if (!journalRefreshInFlight.add(playerUuid)) {
+            RefreshAttempt active = journalRefreshInFlight.get(playerUuid);
+            if (active != null && Objects.equals(active.epoch(), epoch)) {
                 journalRefreshRequested.add(playerUuid);
                 return CompletableFuture.completedFuture(false);
             }
+            journalRefreshInFlight.put(playerUuid, refreshAttempt);
+            journalRefreshRequested.remove(playerUuid);
         }
         List<QuestV2Models.Projection> assembled = new ArrayList<>();
         CompletableFuture<Boolean> attempt = readPage(server, playerUuid, null, assembled, epoch,
@@ -562,9 +580,12 @@ public final class QuestV2Loader {
                     scheduleJournalRetry(playerUuid);
                     return CompletableFuture.completedFuture(false);
                 }
-                if (sessionBound || modes.contains(playerUuid)) {
-                    sink.journal(playerUuid, clientJournal);
-                    synchronized (this) { journals.put(playerUuid, visible); }
+                synchronized (this) {
+                    if (!sessionApplies(playerUuid, epoch)) return CompletableFuture.completedFuture(false);
+                    if (sessionBound || modes.contains(playerUuid)) {
+                        sink.journal(playerUuid, clientJournal);
+                        journals.put(playerUuid, new JournalSnapshot(epoch, visible));
+                    }
                 }
                 return CompletableFuture.completedFuture(true);
             }, completionExecutor(server));
@@ -572,6 +593,7 @@ public final class QuestV2Loader {
         return attempt.whenCompleteAsync((complete, failure) -> {
             boolean refreshAgain;
             synchronized (this) {
+                if (journalRefreshInFlight.get(playerUuid) != refreshAttempt) return;
                 journalRefreshInFlight.remove(playerUuid);
                 refreshAgain = journalRefreshRequested.remove(playerUuid);
                 if (failure == null && Boolean.TRUE.equals(complete)) journalRefreshDue.remove(playerUuid);
@@ -690,8 +712,10 @@ public final class QuestV2Loader {
                 }
                 if (parsed.terminalNotice() != null) {
                     synchronized (this) {
-                        journals.computeIfPresent(playerUuid, (ignored, current) -> current.stream()
-                                .filter(run -> !run.runPublicId().equals(runPublicId)).toList());
+                        journals.computeIfPresent(playerUuid, (ignored, current) ->
+                                !sessionApplies(playerUuid, epoch) || !Objects.equals(current.epoch(), epoch)
+                                        ? current : new JournalSnapshot(current.epoch(), current.projections().stream()
+                                        .filter(run -> !run.runPublicId().equals(runPublicId)).toList()));
                     }
                 }
                 followups.complete(playerUuid, runPublicId);
