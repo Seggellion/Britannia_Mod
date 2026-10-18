@@ -196,10 +196,11 @@ public final class QuestItemHandinReconciler {
         adoptOrphanMarkers(player, known, trigger);
         reapSettledMarkers(player, store);
 
+        QuestV2Handins.recover(player);
         long now = System.currentTimeMillis();
         int started = 0;
         for (QuestHandinLedgerEntry entry : store.entriesFor(player.getUUID())) {
-            if (entry.localState().settled() || entry.localState() == QuestHandinLocalState.STRANDED) {
+            if (entry.v2() != null || entry.localState().settled() || entry.localState() == QuestHandinLocalState.STRANDED) {
                 continue;
             }
             QuestHandinLedgerEntry repaired = repair(player, entry, now, trigger);
@@ -234,7 +235,7 @@ public final class QuestItemHandinReconciler {
         Map<UUID, Long> schedule = NEXT_INQUIRY_AT.computeIfAbsent(server, key -> new HashMap<>());
         List<UUID> ask = new ArrayList<>();
         for (QuestHandinLedgerEntry entry : QuestHandinLedgerStore.get(server).entriesFor(player.getUUID())) {
-            if (!worthAsking(entry, now)) continue;
+            if (entry.v2() != null || !worthAsking(entry, now)) continue;
             Long due = schedule.get(entry.handinUuid());
             if (due != null && due > now) continue;
             ask.add(entry.handinUuid());
@@ -385,6 +386,13 @@ public final class QuestItemHandinReconciler {
     private static void adoptOrphanMarkers(ServerPlayer player, Set<UUID> known, String trigger) {
         for (PlayerDataStore.HandinRemovalMarker marker : PlayerDataStore.handinRemovals(player)) {
             if (known.contains(marker.handinUuid())) continue;
+            var loader = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.find(player.server);
+            if (loader != null && loader.cohort(player.getUUID()) !=
+                    com.seggellion.britannia_mod.quest.v2.QuestV2Feature.Cohort.LEGACY) {
+                LOGGER.error("event=quest_v2_handin_operator_alert reason=orphan_marker handin_uuid={} player_uuid={}",
+                        marker.handinUuid(), player.getUUID());
+                continue; // Never reinterpret a run-owned proof as a Rowan transaction.
+            }
             QuestHandinLedgerEntry rebuilt = new QuestHandinLedgerEntry(marker.handinUuid(),
                     player.getUUID(), "", "", "", marker.proof(), QuestHandinLocalState.REMOVED_LOCAL,
                     marker.requestUuid(), 0, marker.removedAtMillis(), marker.removedAtMillis(), 0L,

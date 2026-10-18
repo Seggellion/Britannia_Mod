@@ -67,7 +67,11 @@ public final class QuestV2Protocol {
                         && comparator.equals("at_least");
                 default -> false;
             };
-            if (!validDomain) throw new IllegalArgumentException("requirement objective domain");
+            if (!validDomain) {
+                com.mojang.logging.LogUtils.getLogger().warn("event=quest_v2_unsupported_objective family={} policy={} comparator={}",
+                        objectiveType, progressPolicy, comparator);
+                throw new IllegalArgumentException("requirement objective domain");
+            }
             requirements.add(new QuestV2Models.Requirement(uuid(item, "public_id"),
                     objectiveType, string(item, "reference_type"),
                     string(item, "reference_key"), quantity,

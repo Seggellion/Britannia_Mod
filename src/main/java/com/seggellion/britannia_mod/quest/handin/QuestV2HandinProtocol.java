@@ -1,0 +1,117 @@
+package com.seggellion.britannia_mod.quest.handin;
+
+import com.google.gson.*;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Protocol;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/** D-0116 shard-only envelopes. None of these objects may be sent to a client. */
+public final class QuestV2HandinProtocol {
+    private QuestV2HandinProtocol() {}
+    private static JsonObject base(QuestHandinLedgerEntry row) {
+        Objects.requireNonNull(row.v2());
+        JsonObject body = new JsonObject();
+        body.addProperty("contract_version", 2);
+        body.addProperty("request_uuid", row.requestUuid().toString());
+        body.addProperty("player_uuid", row.playerUuid().toString());
+        return body;
+    }
+    public static byte[] prepare(QuestHandinLedgerEntry row) {
+        JsonObject body = base(row);
+        body.addProperty("handin_uuid", row.handinUuid().toString());
+        body.addProperty("run_public_id", row.v2().run().toString());
+        body.addProperty("objective_public_id", row.v2().objective().toString());
+        body.addProperty("recipient_key", row.v2().recipient().toString());
+        return bytes(body);
+    }
+    public static byte[] result(QuestHandinLedgerEntry row) {
+        if (row.proof().isEmpty()) throw new IllegalArgumentException("no saved evidence");
+        JsonObject body = base(row);
+        body.addProperty("handin_uuid", row.handinUuid().toString());
+        body.addProperty("removed", true);
+        body.add("removed_items", items(row.proof(), true));
+        body.add("missing_items", new JsonArray());
+        return bytes(body);
+    }
+    public static byte[] reconcile(QuestHandinLedgerEntry row) {
+        JsonObject body = base(row);
+        JsonArray ids = new JsonArray(); ids.add(row.handinUuid().toString());
+        body.add("handin_uuids", ids);
+        return bytes(body);
+    }
+    public static JsonArray items(List<QuestHandinRemoval> entries, boolean evidence) {
+        JsonArray array = new JsonArray();
+        for (var entry : entries) {
+            JsonObject item = new JsonObject();
+            item.addProperty("id", entry.itemId()); item.addProperty("count", entry.count());
+            if (evidence) item.addProperty("requirement_index", entry.requirementIndex());
+            array.add(item);
+        }
+        return array;
+    }
+    public static List<QuestHandinRemoval> items(JsonObject root, String field, boolean evidence) {
+        if (!root.has(field) || !root.get(field).isJsonArray()) throw new IllegalArgumentException(field);
+        JsonArray array = root.getAsJsonArray(field);
+        // Empty remote evidence is a mismatch against a removal marker, not a transport retry.
+        if ((!evidence && array.isEmpty()) || array.size() > 8) throw new IllegalArgumentException(field);
+        List<QuestHandinRemoval> result = new ArrayList<>();
+        for (var value : array) {
+            JsonObject item = value.getAsJsonObject();
+            if (!item.keySet().equals(evidence ? Set.of("id", "count", "requirement_index") : Set.of("id", "count")))
+                throw new IllegalArgumentException(field);
+            if (!item.getAsJsonPrimitive("id").isString()) throw new IllegalArgumentException("item id");
+            var entry = QuestHandinRemoval.literal(evidence ? integer(item, "requirement_index") : result.size(),
+                    item.get("id").getAsString(), integer(item, "count"));
+            if (!entry.itemId().equals(item.get("id").getAsString())) throw new IllegalArgumentException("noncanonical item id");
+            result.add(entry);
+        }
+        QuestV2HandinRecovery.reconcile(QuestV2HandinRecovery.Outcome.PENDING, result, List.of());
+        return List.copyOf(result);
+    }
+    public static JsonObject answer(byte[] bytes, QuestHandinLedgerEntry row, boolean reconcile) {
+        JsonObject answer = QuestV2Protocol.parseEnvelope(bytes);
+        equal(answer, "request_uuid", row.requestUuid());
+        String result = answer.get("result").getAsString();
+        if (reconcile && result.equals("reconciled")) {
+            if (!answer.keySet().equals(Set.of("contract_version", "request_uuid", "result", "handins")))
+                throw new IllegalArgumentException("reconcile fields");
+        }
+        if (!reconcile && !"refused".equals(result)) {
+            Set<String> fields = new HashSet<>(Set.of("contract_version", "handin_uuid", "run_public_id",
+                    "objective_public_id", "request_uuid", "result", "run_revision", "replayed"));
+            switch (result) {
+                case "prepared" -> { fields.add("activation_public_id"); fields.add("required_items"); }
+                case "cancelled_refunded" -> { fields.add("refund_delivery_uuid"); canonicalUuid(answer, "refund_delivery_uuid"); }
+                case "items_missing" -> fields.add("missing_items");
+                case "consumed", "cancelled" -> { }
+                default -> throw new IllegalArgumentException("hand-in result");
+            }
+            if (!answer.getAsJsonPrimitive("replayed").isBoolean()) throw new IllegalArgumentException("replayed");
+            if (answer.get("replayed").getAsBoolean()) {
+                fields.add("original_request_uuid"); canonicalUuid(answer, "original_request_uuid");
+            }
+            if (!answer.keySet().equals(fields) || !answer.getAsJsonPrimitive("run_revision").isNumber()
+                    || !answer.get("run_revision").getAsString().matches("[0-9]{1,18}"))
+                throw new IllegalArgumentException("hand-in fields");
+            equal(answer, "handin_uuid", row.handinUuid());
+            equal(answer, "run_public_id", row.v2().run());
+            equal(answer, "objective_public_id", row.v2().objective());
+            if (!answer.getAsJsonPrimitive("replayed").isBoolean()) throw new IllegalArgumentException("replayed");
+        }
+        return answer;
+    }
+    public static void equal(JsonObject object, String key, UUID expected) {
+        if (!expected.toString().equals(object.get(key).getAsString())) throw new IllegalArgumentException(key);
+    }
+    private static void canonicalUuid(JsonObject object, String key) {
+        String value = object.get(key).getAsString();
+        if (!value.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
+            throw new IllegalArgumentException(key);
+    }
+    private static int integer(JsonObject object, String key) {
+        var value = object.getAsJsonPrimitive(key);
+        if (!value.isNumber() || !value.getAsString().matches("[0-9]{1,9}")) throw new IllegalArgumentException(key);
+        return value.getAsInt();
+    }
+    private static byte[] bytes(JsonObject body) { return body.toString().getBytes(StandardCharsets.UTF_8); }
+}

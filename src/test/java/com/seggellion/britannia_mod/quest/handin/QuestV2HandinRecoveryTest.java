@@ -51,8 +51,9 @@ class QuestV2HandinRecoveryTest {
                             QuestHandinRemoval.literal(1, "minecraft:carrot", 1)))) {
                 assertEquals(STRANDED, QuestV2HandinRecovery.reconcile(outcome, PROOF, conflicting));
             }
+            assertEquals(STRANDED, QuestV2HandinRecovery.reconcile(outcome, PROOF, List.of()));
             assertThrows(IllegalArgumentException.class,
-                    () -> QuestV2HandinRecovery.reconcile(outcome, PROOF, List.of()));
+                    () -> QuestV2HandinRecovery.reconcile(outcome, List.of(), List.of()));
         }
     }
 

@@ -230,7 +230,7 @@ public final class QuestItemHandinService {
      *
      * @return true when the items are gone and the proof is in the player's own saved file
      */
-    private static boolean removeDurably(ServerPlayer player, UUID handinUuid, UUID requestUuid,
+    static boolean removeDurably(ServerPlayer player, UUID handinUuid, UUID requestUuid,
                                          Inventory inventory, List<ItemStack> carried,
                                          List<QuestHandinInventory.SlotTake> takes,
                                          List<QuestHandinRemoval> plan) {

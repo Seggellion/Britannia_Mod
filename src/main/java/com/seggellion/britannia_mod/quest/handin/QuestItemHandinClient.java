@@ -26,10 +26,9 @@ import java.util.function.Supplier;
  * same tier and with the same seams as {@code QuestRewardDeliveryClient}: shard headers, a
  * mandatory body signature, and {@code Minecraft-Server-Key} from the configured credentials.
  *
- * <p>There is no prepare call here, and its absence is a security property rather than an omission.
- * A hand-in is minted by the player's own claim on the existing {@code choose} endpoint, so a shard
- * cannot mint transactions nobody asked for. This client only reports what was already taken, and
- * asks what happened to a report whose answer was lost.
+ * <p>Legacy hand-ins are minted by the existing choose endpoint. Run-owned hand-ins use the
+ * separate D-0116 prepare/result/reconcile methods, after the caller persisted PREPARED and
+ * bound the recipient to a server-observed interaction.
  *
  * <p>A 404 is read two ways, as everywhere else on this tier. {@code 404 handin_not_found} is Rails
  * answering deliberately about a transaction it does not hold for this shard and player. A 404 with
@@ -38,6 +37,28 @@ import java.util.function.Supplier;
  * before the seed" into an item quietly stranded.
  */
 public final class QuestItemHandinClient {
+
+    private static com.seggellion.britannia_mod.quest.v2.QuestV2Client v2Client =
+            new com.seggellion.britannia_mod.quest.v2.QuestV2Client();
+
+    public static void installV2ClientForTesting(com.seggellion.britannia_mod.quest.v2.QuestV2Client client) {
+        v2Client = client == null ? new com.seggellion.britannia_mod.quest.v2.QuestV2Client() : client;
+    }
+
+    public java.util.concurrent.CompletableFuture<com.seggellion.britannia_mod.quest.v2.QuestV2Client.Response>
+            prepareV2(MinecraftServer server, QuestHandinLedgerEntry row) {
+        return v2Client.handin(server, RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS, QuestV2HandinProtocol.prepare(row));
+    }
+
+    public java.util.concurrent.CompletableFuture<com.seggellion.britannia_mod.quest.v2.QuestV2Client.Response>
+            resultV2(MinecraftServer server, QuestHandinLedgerEntry row) {
+        return v2Client.handin(server, RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT, QuestV2HandinProtocol.result(row));
+    }
+
+    public java.util.concurrent.CompletableFuture<com.seggellion.britannia_mod.quest.v2.QuestV2Client.Response>
+            reconcileV2(MinecraftServer server, QuestHandinLedgerEntry row) {
+        return v2Client.handin(server, RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE, QuestV2HandinProtocol.reconcile(row));
+    }
 
     public sealed interface ConfirmResult
             permits Answered, EndpointUnsupported, Failure {}

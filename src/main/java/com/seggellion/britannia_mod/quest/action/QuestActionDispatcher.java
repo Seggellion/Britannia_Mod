@@ -108,6 +108,12 @@ public final class QuestActionDispatcher {
             return List.of();
         }
 
+        var loader = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.get(server);
+        if (loader != null && loader.cohort(player.getUUID()) !=
+                com.seggellion.britannia_mod.quest.v2.QuestV2Feature.Cohort.LEGACY) {
+            return QuestV2Observations.publish(player, action, level, position, subject, loader);
+        }
+        if (loader == null && com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.refuseLegacyAction(player)) return List.of();
         List<ClientQuestEntry> journal = ServerQuestTable.snapshot(player);
         List<QuestActionSubscriptions.Match> matches =
             QuestActionSubscriptions.matches(player.getUUID(), journal, action, subject);
@@ -157,6 +163,7 @@ public final class QuestActionDispatcher {
     /** Posts one row. Safe to call for a row whose player is offline: the state change is Rails'. */
     public static void attempt(MinecraftServer server, QuestActionOutboxEntry entry) {
         if (server == null || entry == null) return;
+        if (entry.v2() != null) { QuestV2Observations.attempt(server, entry); return; }
         State state = state(server);
         if (state.endpointUnsupported) {
             dropForUnsupportedEndpoint(server, "endpoint_unsupported");
@@ -370,7 +377,10 @@ public final class QuestActionDispatcher {
     }
 
     private static void dropForUnsupportedEndpoint(MinecraftServer server, String reason) {
-        int dropped = QuestActionOutbox.removeAll(server);
+        int dropped = 0;
+        for (var row : QuestActionOutbox.all(server)) {
+            if (row.v2() == null && QuestActionOutbox.remove(server, row.eventUuid())) dropped++;
+        }
         if (dropped > 0) {
             LOGGER.warn("event=quest_action_dropped reason={} count={}", reason, dropped);
         }
@@ -393,7 +403,6 @@ public final class QuestActionDispatcher {
     public static void tick(MinecraftServer server) {
         if (server == null || server.getTickCount() % TICK_INTERVAL != 0) return;
         State state = state(server);
-        if (state.endpointUnsupported) return;
         long now = now();
         for (QuestActionOutboxEntry entry : QuestActionOutbox.all(server)) {
             if (entry.dueAt(now)) attempt(server, entry);

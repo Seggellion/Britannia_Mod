@@ -35,8 +35,8 @@ public final class QuestV2HandinRecovery {
         boolean removed = !local.isEmpty();
         return switch (outcome) {
             case CONSUMED, CANCELLED_REFUNDED -> {
-                if (remote.isEmpty()) throw new IllegalArgumentException("terminal answer lacks removed_items");
                 if (removed && !local.equals(remote)) yield Action.STRANDED;
+                if (remote.isEmpty()) throw new IllegalArgumentException("terminal answer lacks removed_items");
                 yield outcome == Outcome.CONSUMED ? Action.CONSUMED : Action.REFUNDED;
             }
             case CANCELLED -> removed ? Action.RESEND_SAVED_RESULT : Action.ABANDONED;

@@ -49,6 +49,19 @@ public final class QuestV2Client {
         return exchange.exchange(server, RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, Map.of(), durableBody);
     }
 
+    public CompletableFuture<Response> observation(MinecraftServer server, byte[] durableBody) {
+        return exchange.exchange(server, RailsApiUrlResolver.Endpoint.QUEST_V2_OBSERVATIONS, Map.of(), durableBody);
+    }
+
+    public CompletableFuture<Response> handin(MinecraftServer server, RailsApiUrlResolver.Endpoint endpoint, byte[] body) {
+        if (!java.util.Set.of(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS,
+                RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT,
+                RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE).contains(endpoint)) {
+            throw new IllegalArgumentException("not a hand-in route");
+        }
+        return exchange.exchange(server, endpoint, Map.of(), body);
+    }
+
     public CompletableFuture<Response> command(MinecraftServer server, byte[] durableBody) {
         return exchange.exchange(server, RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, Map.of(), durableBody);
     }

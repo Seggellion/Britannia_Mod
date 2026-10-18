@@ -222,6 +222,32 @@ public final class QuestV2Loader {
         return requirements.getOrDefault(playerUuid, Map.of()).get(runPublicId);
     }
 
+    /** Requirements are shard-only, and are usable only in the current compatible session. */
+    public synchronized List<QuestV2Models.Requirements> activeRequirements(UUID playerUuid) {
+        if (!gameplayEnabled(playerUuid) || journal(playerUuid) == null) return List.of();
+        Set<UUID> open = journal(playerUuid).stream().map(QuestV2Models.Projection::runPublicId)
+                .collect(java.util.stream.Collectors.toSet());
+        return requirements.getOrDefault(playerUuid, Map.of()).values().stream()
+                .filter(r -> open.contains(r.runPublicId()) && r.status().equals("active")).toList();
+    }
+
+    public synchronized boolean gameplayEnabled(UUID playerUuid) {
+        return serverState == QuestV2Feature.ServerState.ENABLED && isV2Player(playerUuid)
+                && (!sessionBound || compatibleEpoch(playerUuid) != null);
+    }
+
+    /** Persist the follow-up before retiring an observation or a hand-in answer. */
+    public void gameplayAnswered(MinecraftServer server, UUID playerUuid, UUID runPublicId) throws IOException {
+        followups.add(playerUuid, runPublicId);
+        synchronized (this) {
+            Map<UUID, QuestV2Models.Requirements> cached = requirements.get(playerUuid);
+            if (cached != null) cached.remove(runPublicId);
+        }
+        readRequirements(server, playerUuid, runPublicId).thenAcceptAsync(ok -> {
+            if (ok) refresh(server, playerUuid);
+        }, completionExecutor(server));
+    }
+
     public QuestV2QueueStore queue() { return queue; }
 
     public boolean isV2Player(UUID playerUuid) { return modes.contains(playerUuid); }
@@ -436,6 +462,7 @@ public final class QuestV2Loader {
     public synchronized void logout(UUID playerUuid) {
         loginSessions.remove(playerUuid);
         journals.remove(playerUuid);
+        requirements.remove(playerUuid);
         journalRefreshInFlight.remove(playerUuid);
         journalRefreshRequested.remove(playerUuid);
         offerGenerations.merge(playerUuid, 1L, Long::sum);

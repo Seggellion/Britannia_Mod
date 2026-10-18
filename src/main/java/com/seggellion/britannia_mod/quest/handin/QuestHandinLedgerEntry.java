@@ -23,7 +23,31 @@ public record QuestHandinLedgerEntry(UUID handinUuid, UUID playerUuid, String qu
                                      String questStateId, String choice,
                                      List<QuestHandinRemoval> proof, QuestHandinLocalState localState,
                                      UUID requestUuid, int attempts, long recordedAtMillis,
-                                     long removedAtMillis, long settledAtMillis, String lastError) {
+                                     long removedAtMillis, long settledAtMillis, String lastError, V2Binding v2) {
+
+    /** Protocol discriminator and server-observed binding, persisted in the existing ledger. */
+    public record V2Binding(UUID run, UUID objective, UUID activation, UUID recipient,
+                            List<QuestHandinRemoval> required) {
+        public V2Binding {
+            Objects.requireNonNull(run); Objects.requireNonNull(objective);
+            Objects.requireNonNull(activation); Objects.requireNonNull(recipient);
+            required = List.copyOf(required);
+            if (required.isEmpty()) throw new IllegalArgumentException("empty requirement");
+            QuestV2HandinRecovery.reconcile(QuestV2HandinRecovery.Outcome.PENDING, required, List.of());
+        }
+    }
+
+    public QuestHandinLedgerEntry(UUID handinUuid, UUID playerUuid, String questId,
+            String questStateId, String choice, List<QuestHandinRemoval> proof, QuestHandinLocalState state,
+            UUID requestUuid, int attempts, long recorded, long removed, long settled, String error) {
+        this(handinUuid, playerUuid, questId, questStateId, choice, proof, state, requestUuid,
+                attempts, recorded, removed, settled, error, null);
+    }
+
+    public static QuestHandinLedgerEntry preparedV2(UUID player, V2Binding binding, long now) {
+        return new QuestHandinLedgerEntry(UUID.randomUUID(), player, "", "", "", List.of(),
+                QuestHandinLocalState.PREPARED, UUID.randomUUID(), 0, now, 0, 0, "", binding);
+    }
 
     private static final String KEY_HANDIN_UUID = "HandinUuid";
     private static final String KEY_PLAYER_UUID = "PlayerUuid";
@@ -56,7 +80,7 @@ public record QuestHandinLedgerEntry(UUID handinUuid, UUID playerUuid, String qu
         attempts = Math.max(0, attempts);
         // A state that says the items are gone with nothing to show for it is the one shape that
         // could ask Rails to pay for a removal it can never verify.
-        if (localState.itemsRemoved() && proof.isEmpty()) {
+        if (v2 == null && localState.itemsRemoved() && proof.isEmpty()) {
             throw new IllegalArgumentException("a removed hand-in must carry its removal proof");
         }
     }
@@ -79,26 +103,26 @@ public record QuestHandinLedgerEntry(UUID handinUuid, UUID playerUuid, String qu
     public QuestHandinLedgerEntry withRemovalIntent(List<QuestHandinRemoval> plan, long nowMillis) {
         return new QuestHandinLedgerEntry(handinUuid, playerUuid, questId, questStateId, choice,
                 plan, QuestHandinLocalState.REMOVAL_INTENT, requestUuid, attempts, recordedAtMillis,
-                0L, 0L, "");
+                0L, 0L, "", v2);
     }
 
     /** The player's own file now records the removal. */
     public QuestHandinLedgerEntry withRemovedLocally(long nowMillis) {
         return new QuestHandinLedgerEntry(handinUuid, playerUuid, questId, questStateId, choice,
                 proof, QuestHandinLocalState.REMOVED_LOCAL, requestUuid, attempts, recordedAtMillis,
-                nowMillis, 0L, "");
+                nowMillis, 0L, "", v2);
     }
 
     public QuestHandinLedgerEntry withConfirming(long nowMillis) {
         return new QuestHandinLedgerEntry(handinUuid, playerUuid, questId, questStateId, choice,
                 proof, QuestHandinLocalState.CONFIRMING, requestUuid, attempts + 1, recordedAtMillis,
-                removedAtMillis, 0L, lastError);
+                removedAtMillis, 0L, lastError, v2);
     }
 
     /** A settled ending. {@code state} must be one the caller has an authoritative answer for. */
     public QuestHandinLedgerEntry withSettled(QuestHandinLocalState state, long nowMillis) {
         return new QuestHandinLedgerEntry(handinUuid, playerUuid, questId, questStateId, choice,
-                proof, state, requestUuid, attempts, recordedAtMillis, removedAtMillis, nowMillis, "");
+                proof, state, requestUuid, attempts, recordedAtMillis, removedAtMillis, nowMillis, "", v2);
     }
 
     /**
@@ -107,21 +131,21 @@ public record QuestHandinLedgerEntry(UUID handinUuid, UUID playerUuid, String qu
     public QuestHandinLedgerEntry withStranded(String reason, long nowMillis) {
         return new QuestHandinLedgerEntry(handinUuid, playerUuid, questId, questStateId, choice,
                 proof, QuestHandinLocalState.STRANDED, requestUuid, attempts, recordedAtMillis,
-                removedAtMillis, nowMillis, reason);
+                removedAtMillis, nowMillis, reason, v2);
     }
 
     /** Bookkeeping after a failed attempt. Never changes the state, so it never changes what is owed. */
     public QuestHandinLedgerEntry withAttemptFailure(String safeCode) {
         return new QuestHandinLedgerEntry(handinUuid, playerUuid, questId, questStateId, choice,
                 proof, localState, requestUuid, attempts, recordedAtMillis, removedAtMillis,
-                settledAtMillis, safeCode);
+                settledAtMillis, safeCode, v2);
     }
 
     /** Back to a state that owes nothing, for a transaction abandoned before any mutation. */
     public QuestHandinLedgerEntry withPrepared() {
         return new QuestHandinLedgerEntry(handinUuid, playerUuid, questId, questStateId, choice,
                 List.of(), QuestHandinLocalState.PREPARED, requestUuid, attempts, recordedAtMillis,
-                0L, 0L, lastError);
+                0L, 0L, lastError, v2);
     }
 
     public boolean open() {
@@ -144,6 +168,12 @@ public record QuestHandinLedgerEntry(UUID handinUuid, UUID playerUuid, String qu
         tag.putLong(KEY_REMOVED_AT, removedAtMillis);
         tag.putLong(KEY_SETTLED_AT, settledAtMillis);
         if (!lastError.isEmpty()) tag.putString(KEY_LAST_ERROR, lastError);
+        if (v2 != null) {
+            tag.putInt("ContractVersion", 2);
+            tag.putUUID("Run", v2.run()); tag.putUUID("Objective", v2.objective());
+            tag.putUUID("Activation", v2.activation()); tag.putUUID("Recipient", v2.recipient());
+            tag.put("Required", QuestHandinRemovalNbt.toList(v2.required()));
+        }
         return tag;
     }
 
@@ -168,11 +198,17 @@ public record QuestHandinLedgerEntry(UUID handinUuid, UUID playerUuid, String qu
         List<QuestHandinRemoval> proof = tag.contains(KEY_PROOF, Tag.TAG_LIST)
                 ? QuestHandinRemovalNbt.fromList(tag.getList(KEY_PROOF, Tag.TAG_COMPOUND))
                 : List.of();
+        V2Binding v2 = null;
+        if (tag.contains("ContractVersion")) {
+            if (tag.getInt("ContractVersion") != 2) throw new IllegalArgumentException("hand-in protocol");
+            v2 = new V2Binding(tag.getUUID("Run"), tag.getUUID("Objective"), tag.getUUID("Activation"),
+                    tag.getUUID("Recipient"), QuestHandinRemovalNbt.fromList(tag.getList("Required", Tag.TAG_COMPOUND)));
+        }
         return new QuestHandinLedgerEntry(handinUuid, playerUuid, tag.getString(KEY_QUEST_ID),
                 tag.getString(KEY_QUEST_STATE_ID), tag.getString(KEY_CHOICE), proof, state,
                 requestUuid, tag.getInt(KEY_ATTEMPTS), tag.getLong(KEY_RECORDED_AT),
                 tag.getLong(KEY_REMOVED_AT), tag.getLong(KEY_SETTLED_AT),
-                tag.getString(KEY_LAST_ERROR));
+                tag.getString(KEY_LAST_ERROR), v2);
     }
 
     private static UUID uuid(CompoundTag tag, String key) {

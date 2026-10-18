@@ -65,6 +65,16 @@ public class QuestEventHandlers {
     ) {}
 
     @SubscribeEvent
+    public static void onQuestV2RecipientInteraction(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract event) {
+        if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND
+                || !(event.getEntity() instanceof ServerPlayer player)) return;
+        if (com.seggellion.britannia_mod.quest.handin.QuestV2Handins.interact(player, event.getTarget())) {
+            event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onQuestV2Login(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         QuestV2Runtime.login(player);
@@ -72,7 +82,10 @@ public class QuestEventHandlers {
 
     @SubscribeEvent
     public static void onQuestV2Logout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) QuestV2Runtime.logout(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            com.seggellion.britannia_mod.quest.handin.QuestV2Handins.logout(player);
+            QuestV2Runtime.logout(player);
+        }
     }
 
     @SubscribeEvent

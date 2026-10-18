@@ -23,8 +23,19 @@ public record QuestActionOutboxEntry(
     int attempts,
     long createdAtEpochMillis,
     long nextAttemptAtEpochMillis,
-    String lastError
+    String lastError,
+    V2Target v2
 ) {
+    public record V2Target(UUID run, UUID objective, UUID activation, UUID request) {
+        public V2Target { Objects.requireNonNull(run); Objects.requireNonNull(objective);
+            Objects.requireNonNull(activation); Objects.requireNonNull(request); }
+    }
+
+    public QuestActionOutboxEntry(QuestActionEvent event, int attempts, long created,
+                                  long next, String error) {
+        this(event, attempts, created, next, error, null);
+    }
+
     private static final String KEY_EVENT_UUID = "EventUuid";
     private static final String KEY_PLAYER_UUID = "PlayerUuid";
     private static final String KEY_ACTION = "Action";
@@ -88,14 +99,19 @@ public record QuestActionOutboxEntry(
         int nextAttempts = attempts + 1;
         return new QuestActionOutboxEntry(event, nextAttempts, createdAtEpochMillis,
             nowEpochMillis + QuestActionBackoff.delayMillis(nextAttempts),
-            error == null ? "" : error);
+            error == null ? "" : error, v2);
     }
 
     /** The row rescheduled to be attempted at once: login and server start do this. */
     public QuestActionOutboxEntry dueNow() {
-        return nextAttemptAtEpochMillis == 0L
+        return lastError.equals("held_malformed_answer") || nextAttemptAtEpochMillis == 0L
             ? this
-            : new QuestActionOutboxEntry(event, attempts, createdAtEpochMillis, 0L, lastError);
+            : new QuestActionOutboxEntry(event, attempts, createdAtEpochMillis, 0L, lastError, v2);
+    }
+
+    public QuestActionOutboxEntry holdMalformedAnswer() {
+        return new QuestActionOutboxEntry(event, attempts, createdAtEpochMillis, Long.MAX_VALUE,
+                "held_malformed_answer", v2);
     }
 
     public CompoundTag toNbt() {
@@ -138,6 +154,12 @@ public record QuestActionOutboxEntry(
         tag.putLong(KEY_CREATED_AT, createdAtEpochMillis);
         tag.putLong(KEY_NEXT_ATTEMPT_AT, nextAttemptAtEpochMillis);
         if (!lastError.isEmpty()) tag.putString(KEY_LAST_ERROR, lastError);
+        if (v2 != null) {
+            CompoundTag target = new CompoundTag();
+            target.putUUID("Run", v2.run()); target.putUUID("Objective", v2.objective());
+            target.putUUID("Activation", v2.activation()); target.putUUID("Request", v2.request());
+            tag.put("V2", target);
+        }
         return tag;
     }
 
@@ -177,7 +199,13 @@ public record QuestActionOutboxEntry(
             tag.getString(KEY_OCCURRED_AT), tag.getString(KEY_DIMENSION),
             tag.getInt(KEY_X), tag.getInt(KEY_Y), tag.getInt(KEY_Z), subject.build(), target);
 
+        V2Target v2 = null;
+        if (tag.contains("V2")) {
+            CompoundTag binding = tag.getCompound("V2");
+            v2 = new V2Target(binding.getUUID("Run"), binding.getUUID("Objective"),
+                    binding.getUUID("Activation"), binding.getUUID("Request"));
+        }
         return new QuestActionOutboxEntry(event, tag.getInt(KEY_ATTEMPTS), tag.getLong(KEY_CREATED_AT),
-            tag.getLong(KEY_NEXT_ATTEMPT_AT), tag.getString(KEY_LAST_ERROR));
+            tag.getLong(KEY_NEXT_ATTEMPT_AT), tag.getString(KEY_LAST_ERROR), v2);
     }
 }

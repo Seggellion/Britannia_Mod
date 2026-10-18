@@ -37,7 +37,8 @@ import java.util.function.UnaryOperator;
  * {@code (shard_id, event_uuid)} unique row is the duplicate defence, so this store never has to
  * remember a finished event. The bound therefore exists only to survive an outage: at most
  * {@value #MAX_ENTRIES_PER_PLAYER} rows per player, and a new row past the bound drops the OLDEST
- * one and logs {@code event=quest_action_outbox_overflow}.
+ * one and logs {@code event=quest_action_outbox_overflow} for legacy-only queues. Queues containing
+ * v2 observations refuse overflow instead, preserving every unacknowledged event identity.
  */
 public final class QuestActionOutboxStore extends SavedData {
     public static final String DATA_NAME = "britannia_quest_action_outbox";
@@ -49,7 +50,7 @@ public final class QuestActionOutboxStore extends SavedData {
     private static final String KEY_ENTRIES = "Entries";
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public enum RecordOutcome { CREATED, ALREADY_PRESENT, READ_ONLY_SCHEMA }
+    public enum RecordOutcome { CREATED, ALREADY_PRESENT, READ_ONLY_SCHEMA, FULL }
 
     /** A row that exists on disk but could not be read; kept verbatim, never silently dropped. */
     public record UnreadableEntry(String reason, CompoundTag rawTag) {
@@ -169,6 +170,11 @@ public final class QuestActionOutboxStore extends SavedData {
         if (readOnlyFutureSchema) return RecordOutcome.READ_ONLY_SCHEMA;
         if (entries.containsKey(incoming.eventUuid())) return RecordOutcome.ALREADY_PRESENT;
 
+        List<QuestActionOutboxEntry> pending = entriesFor(incoming.playerUuid());
+        if (pending.size() >= MAX_ENTRIES_PER_PLAYER
+                && (incoming.v2() != null || pending.stream().anyMatch(row -> row.v2() != null))) {
+            return RecordOutcome.FULL;
+        }
         dropOldestOverBound(incoming.playerUuid());
         entries.put(incoming.eventUuid(), incoming);
         setDirty();

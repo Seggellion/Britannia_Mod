@@ -1,6 +1,11 @@
 package com.seggellion.britannia_mod.gametest;
 
 import com.google.gson.JsonNull;
+import com.seggellion.britannia_mod.quest.action.*;
+import com.seggellion.britannia_mod.quest.handin.*;
+import com.seggellion.britannia_mod.player.PlayerDataStore;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.seggellion.britannia_mod.BritanniaMod;
@@ -75,6 +80,283 @@ public final class QuestV2ConsumerGameTests {
     private static final String CHOICE = "80000000-0000-4000-8000-000000000010";
 
     private QuestV2ConsumerGameTests() {}
+
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_gameplay_loopback", timeoutTicks = 1800)
+    public static void actionRetryAndObservedDeliverShortfallThenLostResultUseExistingLedgers(GameTestHelper helper) {
+        try { new GameplayScenario(helper).start(); }
+        catch (Throwable failure) { throw new GameTestAssertException("gameplay setup: " + failure.getMessage()); }
+    }
+
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_recovery_columns", timeoutTicks = 2400)
+    public static void v2RecoveryUsesRemovalMarkersForBothColumnsAndKeepsStrandedProof(GameTestHelper helper) {
+        try { var scenario = new GameplayScenario(helper); scenario.recoveryMatrix = true; scenario.start(); }
+        catch (Throwable failure) { throw new GameTestAssertException("recovery setup: " + failure.getMessage()); }
+    }
+
+    private static final class GameplayScenario {
+        final GameTestHelper helper;
+        final MinecraftServer server;
+        final ServerPlayer player, other;
+        final QuestGiverEntity recipient;
+        final LoopbackRails rails;
+        final QuestV2Loader loader;
+        final RecordingSink sink;
+        UUID handin;
+        boolean recoveryMatrix;
+        boolean actionClosed;
+        int recoveryCase;
+        GameplayScenario(GameTestHelper helper) throws Exception {
+            this.helper = helper; server = helper.getLevel().getServer();
+            recipient = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
+            recipient.setWorldNpcPublicId(UUID.fromString("b0000000-0000-4000-8000-000000000001"));
+            recipient.setNoAi(true);
+            player = playerBy(recipient, helper); other = playerBy(recipient, helper);
+            rails = new LoopbackRails();
+            sink = new RecordingSink(server, Map.of(player.getUUID(), player));
+            var client = new QuestV2Client(rails);
+            loader = QuestV2Loader.forGameTesting(Files.createTempDirectory("v2-gameplay-"), client, sink,
+                    (pending, status, reason) -> {}, Set.of(player.getUUID(), other.getUUID()), QuestV2Feature.ServerState.ENABLED);
+            sink.loader = loader;
+            QuestV2Runtime.installForGameTesting(server, loader);
+            QuestV2Runtime.setChannelSupportForGameTesting(server, player.getUUID(), true);
+            QuestV2Observations.installClientForTesting(client);
+            QuestItemHandinClient.installV2ClientForTesting(client);
+            com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryReconciler.installPendingFetcher((minecraft, id) ->
+                    CompletableFuture.completedFuture(new com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryClient.Failure("test_no_delivery")));
+        }
+        void start() {
+            cycle(); productionLogin(player);
+            await(() -> loader.journal(player.getUUID()) != null, () -> { if (recoveryMatrix) matrix(); else observe(); }, 300);
+        }
+        void cycle() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, ignored -> onePageJournal());
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, ignored -> requirementsBody());
+        }
+        void followup() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, ignored -> requirementsBody());
+            cycle();
+        }
+        QuestActionSubject subject(ServerPlayer actor) {
+            return QuestActionSubject.builder().text("plot_key", "gametest").text("crop_id", "wheat")
+                    .text("crop_cycle_uuid", UUID.randomUUID().toString()).text("planter_uuid", actor.getStringUUID()).build();
+        }
+        void observe() {
+            check(QuestActionDispatcher.publish(other, QuestAction.CROP_HARVEST, other.serverLevel(), other.blockPosition(), subject(other)).isEmpty(),
+                    "another player's absent requirements must not subscribe");
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OBSERVATIONS, 500, ignored -> "{}");
+            var ids = QuestActionDispatcher.publish(player, QuestAction.CROP_HARVEST, player.serverLevel(), player.blockPosition(), subject(player));
+            check(ids.size() == 1, "only action subscribes; deliver and skill never observe");
+            await(() -> QuestActionOutbox.find(server, ids.getFirst()).orElseThrow().attempts() == 1, () -> {
+                var row = QuestActionOutbox.find(server, ids.getFirst()).orElseThrow();
+                var loaded = QuestActionOutboxEntry.fromNbt(row.toNbt());
+                check(java.util.Arrays.equals(QuestV2Observations.encode(row), QuestV2Observations.encode(loaded)), "outbox reload changed evidence");
+                followup();
+                rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OBSERVATIONS, 200, body -> {
+                    var answer = fixture("observation_receipts.json").getAsJsonObject("applied").deepCopy();
+                    var request = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+                    answer.add("event_uuid", request.get("event_uuid")); answer.add("request_uuid", request.get("request_uuid"));
+                    return answer.toString();
+                });
+                QuestActionDispatcher.attempt(server, loaded);
+                await(() -> QuestActionOutbox.find(server, ids.getFirst()).isEmpty()
+                        && !loader.activeRequirements(player.getUUID()).isEmpty(), this::staleObservation, 300);
+            }, 300);
+        }
+        String requirementsBody() {
+            var requirements = fixture("requirements.json").getAsJsonObject("open").deepCopy();
+            if (actionClosed) {
+                var action = requirements.getAsJsonArray("objectives").get(0).getAsJsonObject();
+                action.add("activation_public_id", JsonNull.INSTANCE); action.addProperty("complete", true);
+            }
+            return requirements.toString();
+        }
+        void staleObservation() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OBSERVATIONS, 200, bytes -> {
+                var request = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+                var answer = fixture("observation_receipts.json").getAsJsonObject("stale").deepCopy();
+                answer.add("request_uuid", request.get("request_uuid")); answer.add("event_uuid", request.get("event_uuid"));
+                return answer.toString();
+            });
+            var ids = QuestActionDispatcher.publish(player, QuestAction.CROP_HARVEST, player.serverLevel(), player.blockPosition(), subject(player));
+            check(ids.size() == 1, "current open action did not subscribe");
+            actionClosed = true; followup();
+            await(() -> QuestActionOutbox.find(server, ids.getFirst()).isEmpty()
+                    && !loader.activeRequirements(player.getUUID()).isEmpty()
+                    && loader.activeRequirements(player.getUUID()).getFirst().objectives().getFirst().complete(), () -> {
+                check(QuestActionDispatcher.publish(player, QuestAction.CROP_HARVEST, player.serverLevel(), player.blockPosition(), subject(player)).isEmpty(),
+                        "closed activation kept observing");
+                shortfall();
+            }, 300);
+        }
+        String prepare(byte[] bytes) {
+            var request = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+            var answer = fixture("handin_envelopes.json").getAsJsonObject("cases").getAsJsonObject("prepare_applied")
+                    .getAsJsonObject("response").deepCopy();
+            for (String field : List.of("request_uuid", "handin_uuid", "run_public_id", "objective_public_id")) answer.add(field, request.get(field));
+            answer.addProperty("activation_public_id", "a0000000-0000-4000-8000-000000000011");
+            answer.getAsJsonArray("required_items").get(0).getAsJsonObject().addProperty("count", 2);
+            return answer.toString();
+        }
+        void shortfall() {
+            var bodies = rails.bodies(RailsApiUrlResolver.Endpoint.QUEST_V2_OBSERVATIONS);
+            check(bodies.size() == 3 && java.util.Arrays.equals(bodies.get(0), bodies.get(1)), "observation retry changed bytes");
+            legacyAction(player, QuestActionC2SPayload.Action.CHOOSE, recipient.getUUID().toString());
+            check(QuestHandinLedger.store(server).entriesFor(player.getUUID()).isEmpty(), "forged packet created hand-in");
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS, 200, this::prepare);
+            check(QuestV2Handins.interact(player, recipient), "server recipient did not offer");
+            check(QuestHandinLedger.store(server).entriesFor(player.getUUID()).isEmpty(), "offer removed before confirmation");
+            QuestV2Handins.interact(player, recipient);
+            await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS) == 1
+                    && QuestHandinLedger.store(server).entriesFor(player.getUUID()).stream().anyMatch(r -> r.lastError().equals("items_missing")), () -> {
+                var row = QuestHandinLedger.store(server).entriesFor(player.getUUID()).getFirst(); handin = row.handinUuid();
+                check(row.localState() == QuestHandinLocalState.PREPARED, "shortfall did not remain prepared");
+                check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT) == 0, "shortfall sent result");
+                check(!PlayerDataStore.handinRemovalRecorded(player, handin), "shortfall wrote removal proof");
+                removeAndLoseAnswer();
+            }, 300);
+        }
+        void removeAndLoseAnswer() {
+            player.getInventory().add(new ItemStack(Items.WHEAT, 2));
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS, 200, this::prepare);
+            rails.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT);
+            QuestV2Handins.interact(player, recipient); QuestV2Handins.interact(player, recipient);
+            await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT) == 1, () -> {
+                check(QuestHandinLedger.store(server).entriesFor(player.getUUID()).size() == 1, "shortfall minted a second UUID");
+                check(player.getInventory().countItem(Items.WHEAT) == 0, "removal not applied");
+                check(PlayerDataStore.handinRemoval(player, handin).isPresent(), "result preceded removal proof");
+                check(QuestHandinLedger.find(server, handin).orElseThrow().localState() == QuestHandinLocalState.CONFIRMING,
+                        "result preceded durable confirming state");
+                check(QuestHandinLedger.store(server).entriesFor(other.getUUID()).isEmpty(), "hand-in leaked to another player");
+                rails.release(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT, 500, ignored -> "{}");
+                await(() -> QuestHandinLedger.find(server, handin).orElseThrow().lastError().equals("result_uncertain"), this::recover, 300);
+            }, 300);
+        }
+        String inquiry(byte[] bytes, String outcome) {
+            var request = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+            var answer = fixture("handin_envelopes.json").getAsJsonObject("cases").getAsJsonObject("reconcile")
+                    .getAsJsonObject("response").deepCopy();
+            var rows = new com.google.gson.JsonArray();
+            for (var value : answer.getAsJsonArray("handins")) {
+                var row = value.getAsJsonObject();
+                if (row.get("outcome").getAsString().equals(outcome)) {
+                    row.addProperty("handin_uuid", handin.toString());
+                    if (row.has("removed_items")) row.add("removed_items", QuestV2HandinProtocol.items(
+                            QuestHandinLedger.find(server, handin).orElseThrow().proof(), true));
+                    rows.add(row);
+                }
+            }
+            answer.add("handins", rows); answer.add("request_uuid", request.get("request_uuid")); return answer.toString();
+        }
+        void recover() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE, 200, body -> inquiry(body, "pending"));
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT, 200, bytes -> {
+                var row = QuestHandinLedger.find(server, handin).orElseThrow();
+                var answer = fixture("handin_envelopes.json").getAsJsonObject("cases").getAsJsonObject("result_consumed")
+                        .getAsJsonObject("response").deepCopy();
+                answer.addProperty("request_uuid", row.requestUuid().toString()); answer.addProperty("handin_uuid", handin.toString());
+                answer.addProperty("run_public_id", row.v2().run().toString()); answer.addProperty("objective_public_id", row.v2().objective().toString());
+                return answer.toString();
+            });
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE, 200, body -> inquiry(body, "consumed"));
+            followup();
+            QuestV2Handins.logout(player); QuestV2Handins.recover(player);
+            await(() -> QuestHandinLedger.find(server, handin).orElseThrow().localState() == QuestHandinLocalState.CONSUMED, () -> {
+                var bodies = rails.bodies(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT);
+                check(bodies.size() == 2 && java.util.Arrays.equals(bodies.get(0), bodies.get(1)), "saved hand-in resend changed bytes");
+                check(player.getInventory().countItem(Items.WHEAT) == 0, "recovery duplicated items");
+                cleanup(); helper.succeed();
+            }, 300);
+        }
+        void matrix() {
+            if (recoveryCase == 17) { cleanup(); helper.succeed(); return; }
+            final int caseIndex = recoveryCase;
+            String outcome = recoveryCase < 10 ? List.of("consumed", "cancelled_refunded", "cancelled", "pending", "unknown").get(recoveryCase / 2)
+                    : recoveryCase == 10 ? "unknown" : recoveryCase >= 15 ? "consumed" : "pending";
+            boolean removed = recoveryCase < 10 ? recoveryCase % 2 == 1 : recoveryCase >= 12;
+            var binding = new QuestHandinLedgerEntry.V2Binding(RUN, UUID.randomUUID(), UUID.randomUUID(),
+                    recipient.getWorldNpcPublicId(), List.of(QuestHandinRemoval.literal(0, "minecraft:wheat", 3)));
+            var prepared = QuestHandinLedgerEntry.preparedV2(player.getUUID(), binding, System.currentTimeMillis());
+            var row = caseIndex == 10 || caseIndex == 11 ? prepared
+                    : prepared.withRemovalIntent(binding.required(), 1).withRemovedLocally(2).withConfirming(3);
+            handin = row.handinUuid();
+            QuestHandinLedger.record(server, row);
+            if (removed) PlayerDataStore.markHandinRemoved(player,
+                    new PlayerDataStore.HandinRemovalMarker(handin, row.requestUuid(), 2, row.proof()));
+            QuestHandinLocalState expected = caseIndex >= 12 ? QuestHandinLocalState.STRANDED : switch (outcome) {
+                case "consumed" -> QuestHandinLocalState.CONSUMED;
+                case "cancelled_refunded" -> QuestHandinLocalState.REFUNDED;
+                case "cancelled" -> removed ? QuestHandinLocalState.REFUNDED : QuestHandinLocalState.ABANDONED;
+                case "pending" -> removed ? QuestHandinLocalState.CONSUMED : QuestHandinLocalState.PREPARED;
+                default -> removed ? QuestHandinLocalState.STRANDED : QuestHandinLocalState.ABANDONED;
+            };
+            int inquiriesBefore = rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE);
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE, 200, body -> {
+                JsonObject answer = JsonParser.parseString(inquiry(body, outcome)).getAsJsonObject();
+                if (caseIndex == 15) answer.getAsJsonArray("handins").get(0).getAsJsonObject()
+                        .getAsJsonArray("removed_items").get(0).getAsJsonObject().addProperty("count", 4);
+                if (caseIndex == 16) answer.getAsJsonArray("handins").get(0).getAsJsonObject()
+                        .add("removed_items", new com.google.gson.JsonArray());
+                return answer.toString();
+            });
+            if (caseIndex >= 12 && caseIndex <= 14) {
+                String reason = List.of("conflict", "evidence_rejected", "not_found").get(caseIndex - 12);
+                rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT, reason.equals("conflict") ? 409 : reason.equals("not_found") ? 404 : 422, bytes -> {
+                    var answer = fixture("handin_envelopes.json").getAsJsonObject("cases").getAsJsonObject("result_" + reason)
+                            .getAsJsonObject("response").deepCopy();
+                    answer.addProperty("request_uuid", row.requestUuid().toString()); return answer.toString();
+                });
+            } else if (removed && (outcome.equals("pending") || outcome.equals("cancelled"))) {
+                String settled = outcome.equals("pending") ? "consumed" : "cancelled_refunded";
+                rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT, 200, bytes -> {
+                    var answer = fixture("handin_envelopes.json").getAsJsonObject("cases").getAsJsonObject("result_" + settled)
+                            .getAsJsonObject("response").deepCopy();
+                    answer.addProperty("request_uuid", row.requestUuid().toString()); answer.addProperty("handin_uuid", row.handinUuid().toString());
+                    answer.addProperty("run_public_id", row.v2().run().toString()); answer.addProperty("objective_public_id", row.v2().objective().toString());
+                    return answer.toString();
+                });
+                rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE, 200, body -> inquiry(body, settled));
+            }
+            if (expected.settled()) followup();
+            int resultBefore = rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT);
+            QuestV2Handins.recover(player);
+            await(() -> {
+                if (rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE) <= inquiriesBefore
+                        || QuestHandinLedger.find(server, row.handinUuid()).orElseThrow().localState() != expected) return false;
+                if (!QuestItemHandinReconciler.reserve(server, row.handinUuid())) return false;
+                QuestItemHandinReconciler.release(server, row.handinUuid()); return true;
+            }, () -> {
+                check(player.getInventory().countItem(Items.WHEAT) == 0, "reconcile invented a refund");
+                if (!removed) check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT) == resultBefore,
+                        "no-marker column sent removal evidence");
+                if (expected == QuestHandinLocalState.STRANDED) {
+                    check(PlayerDataStore.handinRemoval(player, row.handinUuid()).isPresent(), "stranded proof was erased");
+                    check(QuestHandinLedger.find(server, row.handinUuid()).orElseThrow().open(), "stranded row was closed");
+                }
+                QuestHandinLedger.store(server).removeForTesting(row.handinUuid());
+                PlayerDataStore.forgetHandinRemoval(player, row.handinUuid());
+                recoveryCase++; matrix();
+            }, 180);
+        }
+        void await(Supplier<Boolean> ready, ThrowingRunnable next, int remaining) {
+            try {
+                if (ready.get()) next.run();
+                else if (remaining == 0) { cleanup(); helper.fail("gameplay loopback timed out"); }
+                else helper.runAfterDelay(1, () -> await(ready, next, remaining - 1));
+            } catch (Throwable failure) { cleanup(); helper.fail("gameplay: " + failure.getMessage()); }
+        }
+        void cleanup() {
+            rails.close(); QuestV2Observations.installClientForTesting(null); QuestItemHandinClient.installV2ClientForTesting(null);
+            com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryReconciler.resetPendingFetcher();
+            QuestV2Handins.logout(player);
+            for (var row : QuestHandinLedger.store(server).entriesFor(player.getUUID())) {
+                QuestHandinLedger.store(server).removeForTesting(row.handinUuid());
+                PlayerDataStore.forgetHandinRemoval(player, row.handinUuid());
+                QuestItemHandinReconciler.release(server, row.handinUuid());
+            }
+            for (var row : QuestActionOutbox.entriesFor(server, player.getUUID())) QuestActionOutbox.remove(server, row.eventUuid());
+            QuestV2Runtime.remove(server); removePlayers(server, player, other); recipient.discard();
+        }
+    }
 
     private static void productionLogin(ServerPlayer player) {
         QuestEventHandlers.onQuestV2Login(new PlayerEvent.PlayerLoggedInEvent(player));
@@ -1603,6 +1885,10 @@ public final class QuestV2ConsumerGameTests {
 
         private static RailsApiUrlResolver.Endpoint endpoint(String path) throws IOException {
             return switch (path) {
+                case "/api/v2/quests/observations" -> RailsApiUrlResolver.Endpoint.QUEST_V2_OBSERVATIONS;
+                case "/api/v2/quests/handins" -> RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS;
+                case "/api/v2/quests/handins/result" -> RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT;
+                case "/api/v2/quests/handins/reconcile" -> RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE;
                 case "/api/v2/quests/offers" -> RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS;
                 case "/api/v2/quests/acceptances" -> RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES;
                 case "/api/v2/quests/commands" -> RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS;
