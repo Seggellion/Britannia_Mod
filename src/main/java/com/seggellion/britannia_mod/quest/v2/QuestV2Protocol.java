@@ -90,7 +90,7 @@ public final class QuestV2Protocol {
         }
         QuestV2Models.TerminalNotice notice = null;
         if (!root.get("terminal_notice").isJsonNull()) {
-            notice = parseTerminalNotice(root.getAsJsonObject("terminal_notice"));
+            notice = parseTerminalNotice(root.getAsJsonObject("terminal_notice"), body);
             if (!runPublicId.equals(notice.runPublicId()) || revision != notice.revision()
                     || !status.equals(notice.status()) || !java.util.Objects.equals(outcome, notice.outcome())) {
                 throw new IllegalArgumentException("terminal notice does not match requirements envelope");
@@ -307,7 +307,7 @@ public final class QuestV2Protocol {
         return result;
     }
 
-    private static QuestV2Models.TerminalNotice parseTerminalNotice(JsonObject root) {
+    private static QuestV2Models.TerminalNotice parseTerminalNotice(JsonObject root, byte[] requirementsBody) {
         exact(root, Set.of("contract_version", "run"), "terminal notice");
         version(root);
         JsonObject run = root.getAsJsonObject("run");
@@ -315,7 +315,95 @@ public final class QuestV2Protocol {
         if (!"terminal".equals(string(run, "status"))) throw new IllegalArgumentException("notice is not terminal");
         return new QuestV2Models.TerminalNotice(CONTRACT_VERSION, uuid(run, "public_id"), "terminal",
                 longValue(run, "revision"), string(run, "outcome"),
-                root.toString().getBytes(StandardCharsets.UTF_8));
+                terminalNoticeWireBytes(requirementsBody, root));
+    }
+
+    private static byte[] terminalNoticeWireBytes(byte[] requirementsBody, JsonObject validatedNotice) {
+        String source = new String(requirementsBody, StandardCharsets.UTF_8);
+        int index = skipJsonWhitespace(source, 0);
+        if (index >= source.length() || source.charAt(index++) != '{') {
+            throw new IllegalArgumentException("requirements source is not an object");
+        }
+        while (true) {
+            index = skipJsonWhitespace(source, index);
+            if (index >= source.length() || source.charAt(index) == '}') break;
+            int nameStart = index;
+            int nameEnd = jsonStringEnd(source, nameStart);
+            String name = QuestV2StrictJson.read(source.substring(nameStart, nameEnd)
+                    .getBytes(StandardCharsets.UTF_8)).getAsString();
+            index = skipJsonWhitespace(source, nameEnd);
+            if (index >= source.length() || source.charAt(index++) != ':') {
+                throw new IllegalArgumentException("requirements member has no value");
+            }
+            int valueStart = skipJsonWhitespace(source, index);
+            int valueEnd = jsonValueEnd(source, valueStart);
+            if ("terminal_notice".equals(name)) {
+                byte[] wireBytes = source.substring(valueStart, valueEnd).getBytes(StandardCharsets.UTF_8);
+                JsonElement located = QuestV2StrictJson.read(wireBytes);
+                if (!located.equals(validatedNotice)) {
+                    throw new IllegalArgumentException("terminal notice source does not match validated value");
+                }
+                return wireBytes;
+            }
+            index = skipJsonWhitespace(source, valueEnd);
+            if (index < source.length() && source.charAt(index) == ',') index++;
+        }
+        throw new IllegalArgumentException("terminal notice source not found");
+    }
+
+    private static int jsonValueEnd(String source, int start) {
+        if (start >= source.length()) throw new IllegalArgumentException("missing JSON value");
+        char first = source.charAt(start);
+        if (first == '"') return jsonStringEnd(source, start);
+        if (first == '{' || first == '[') {
+            int depth = 0;
+            for (int index = start; index < source.length(); index++) {
+                char character = source.charAt(index);
+                if (character == '"') {
+                    index = jsonStringEnd(source, index) - 1;
+                } else if (character == '{' || character == '[') {
+                    depth++;
+                } else if (character == '}' || character == ']') {
+                    if (--depth == 0) return index + 1;
+                }
+            }
+            throw new IllegalArgumentException("unterminated JSON container");
+        }
+        int index = start;
+        while (index < source.length()) {
+            char character = source.charAt(index);
+            if (character == ',' || character == '}' || character == ']' || jsonWhitespace(character)) break;
+            index++;
+        }
+        if (index == start) throw new IllegalArgumentException("missing JSON value");
+        return index;
+    }
+
+    private static int jsonStringEnd(String source, int start) {
+        if (start >= source.length() || source.charAt(start) != '"') {
+            throw new IllegalArgumentException("JSON member name is not a string");
+        }
+        boolean escaped = false;
+        for (int index = start + 1; index < source.length(); index++) {
+            char character = source.charAt(index);
+            if (escaped) {
+                escaped = false;
+            } else if (character == '\\') {
+                escaped = true;
+            } else if (character == '"') {
+                return index + 1;
+            }
+        }
+        throw new IllegalArgumentException("unterminated JSON string");
+    }
+
+    private static int skipJsonWhitespace(String source, int index) {
+        while (index < source.length() && jsonWhitespace(source.charAt(index))) index++;
+        return index;
+    }
+
+    private static boolean jsonWhitespace(char character) {
+        return character == ' ' || character == '\t' || character == '\r' || character == '\n';
     }
 
     private static JsonObject projectionJson(QuestV2Models.Projection projection) {

@@ -40,6 +40,51 @@ class QuestV2ProtocolTest {
     }
 
     @Test
+    void terminalNoticePreservesTheExactValidatedSourceSpan() {
+        String source = QuestV2TestJson.nonCanonicalTerminalRequirements(false);
+        String expected = QuestV2TestJson.nonCanonicalTerminalNotice();
+        QuestV2Models.Requirements requirements = QuestV2Protocol.parseRequirements(
+                source.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(expected, text(QuestV2Protocol.clientTerminalNotice(requirements.terminalNotice())));
+        assertNotEquals(JsonParser.parseString(expected).toString(), expected,
+                "the regression fixture must differ from Gson's serialization");
+    }
+
+    @Test
+    void escapedTerminalNoticeMemberNameStillLocatesTheCorrectSourceSpan() {
+        String source = QuestV2TestJson.nonCanonicalTerminalRequirements(true);
+        QuestV2Models.Requirements requirements = QuestV2Protocol.parseRequirements(
+                source.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(QuestV2TestJson.nonCanonicalTerminalNotice(),
+                text(QuestV2Protocol.clientTerminalNotice(requirements.terminalNotice())));
+    }
+
+    @Test
+    void nonCanonicalTerminalNoticeControlsAreStillRefused() {
+        String valid = QuestV2TestJson.nonCanonicalTerminalRequirements(false);
+        assertDoesNotThrow(() -> QuestV2Protocol.parseRequirements(valid.getBytes(StandardCharsets.UTF_8)));
+
+        List<String> invalid = List.of(
+                valid.replace("\"outcome\" : \"\\u0073uccess\"",
+                        "\"outcome\" : \"\\u0073uccess\",\n    \"unexpected\" : true"),
+                valid.replace(",\n    \"outcome\" : \"\\u0073uccess\"", ""),
+                valid.replace("\"contract_version\" : 2", "\"contract_version\" : 3"),
+                valid.replace("\"public_id\" : \"40000000-0000-4000-8000-000000000001\"",
+                        "\"public_id\" : \"{40000000-0000-4000-8000-000000000001}\""),
+                valid.replace("\"revision\" : 4", "\"revision\" : 5"),
+                valid.replace("\"status\": \"terminal\"", "\"status\": \"active\""));
+
+        for (int index = 0; index < invalid.size(); index++) {
+            int control = index;
+            assertThrows(IllegalArgumentException.class,
+                    () -> QuestV2Protocol.parseRequirements(invalid.get(control).getBytes(StandardCharsets.UTF_8)),
+                    "non-canonical terminal notice control " + control);
+        }
+    }
+
+    @Test
     void terminalNoticeMustMatchItsRequirementsEnvelope() {
         JsonObject root = JsonParser.parseString(QuestV2TestJson.requirements(true)).getAsJsonObject();
         JsonObject run = root.getAsJsonObject("terminal_notice").getAsJsonObject("run");

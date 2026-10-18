@@ -318,6 +318,24 @@ class QuestV2ClientTransportTest {
     }
 
     @Test
+    void verbatimNonCanonicalTerminalNoticeIsAcceptedRemovedShownAndAcknowledged() {
+        installJournal(QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))));
+        byte[] notice = utf8(QuestV2TestJson.nonCanonicalTerminalNotice());
+        List<ClientboundQuestV2Payload> fragments = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE, notice);
+
+        assertEquals(1, fragments.size());
+        ServerboundQuestV2NoticeAckPayload acknowledgement = ClientboundQuestV2Payload.handle(fragments.getFirst());
+
+        assertNotNull(acknowledgement);
+        assertEquals(QuestV2TestJson.RUN, acknowledgement.runPublicId());
+        assertEquals(4, acknowledgement.revision());
+        assertEquals("success", acknowledgement.outcome());
+        assertTrue(QuestV2ClientJournal.runs().isEmpty());
+        assertEquals("success", QuestV2ClientJournal.lastOutcome());
+    }
+
+    @Test
     void deeplyNestedJournalAndTerminalTransfersAreDroppedWithoutEscapingOrMutation() {
         installJournal(QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))));
         List<JsonObject> before = QuestV2ClientJournal.runs();

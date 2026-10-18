@@ -2076,11 +2076,14 @@ class QuestV2LoaderTest {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         initial(http);
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, QuestV2TestJson::applied);
-        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(true));
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                QuestV2TestJson.nonCanonicalTerminalRequirements(false));
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.emptyJournal());
         QuestV2Loader loader = loader(http, sink); loader.refresh(null, player).join();
         loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE);
         assertEquals(1, sink.notices.size());
+        assertEquals(QuestV2TestJson.nonCanonicalTerminalNotice(), sink.notices.getFirst(),
+                "the loader must relay the validated Rails bytes without reserializing them");
         assertTrue(loader.journal(player).isEmpty());
         String notice = sink.notices.getFirst();
         assertFalse(notice.contains("reference_key"));

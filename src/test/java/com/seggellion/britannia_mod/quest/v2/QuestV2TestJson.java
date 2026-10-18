@@ -64,6 +64,28 @@ final class QuestV2TestJson {
         return root.toString();
     }
 
+    static String nonCanonicalTerminalNotice() {
+        return """
+                {
+                  "contract_version" : 2,
+                  "run": {
+                    "public_id" : "40000000-0000-4000-8000-000000000001",
+                    "status": "terminal",
+                    "revision" : 4,
+                    "outcome" : "\\u0073uccess"
+                  }
+                }""";
+    }
+
+    static String nonCanonicalTerminalRequirements(boolean escapedMemberName) {
+        JsonObject root = JsonParser.parseString(requirements(true)).getAsJsonObject();
+        root.remove("terminal_notice");
+        String envelope = root.toString();
+        String memberName = escapedMemberName ? "terminal\\u005fnotice" : "terminal_notice";
+        return envelope.substring(0, envelope.length() - 1)
+                + ",\"" + memberName + "\":" + nonCanonicalTerminalNotice() + "}";
+    }
+
     static String refusal(String reason, int revision) {
         JsonObject root = new JsonObject(); root.addProperty("contract_version", 2); root.addProperty("run_public_id", RUN.toString());
         root.addProperty("request_uuid", UUID.randomUUID().toString()); root.addProperty("result", "refused");
