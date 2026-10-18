@@ -220,6 +220,9 @@ public final class QuestItemHandinService {
         confirm(player, demand.handinUuid(), railsRoot, applier, once);
     }
 
+    /** Test crash seam; production never yields between mutation and proof. */
+    static Runnable afterInventoryMutationForTesting = () -> {};
+
     /**
      * The mutation, and the only step that can leave the player's own file changed.
      *
@@ -239,6 +242,7 @@ public final class QuestItemHandinService {
                     handinUuid, player.getStringUUID());
             return false;
         }
+        afterInventoryMutationForTesting.run();
         boolean marked = PlayerDataStore.markHandinRemoved(player,
                 new PlayerDataStore.HandinRemovalMarker(handinUuid, requestUuid,
                         System.currentTimeMillis(), plan));

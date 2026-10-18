@@ -239,6 +239,7 @@ public final class QuestV2Loader {
     /** Persist the follow-up before retiring an observation or a hand-in answer. */
     public void gameplayAnswered(MinecraftServer server, UUID playerUuid, UUID runPublicId) throws IOException {
         followups.add(playerUuid, runPublicId);
+        discoverDeliveries(server, playerUuid);
         synchronized (this) {
             Map<UUID, QuestV2Models.Requirements> cached = requirements.get(playerUuid);
             if (cached != null) cached.remove(runPublicId);
@@ -574,6 +575,7 @@ public final class QuestV2Loader {
         if (sessionBound && (serverState != QuestV2Feature.ServerState.ENABLED || epoch == null)) {
             return CompletableFuture.completedFuture(false);
         }
+        discoverDeliveries(server, playerUuid);
         if (hasUncommittedSuccessfulTerminal(playerUuid)) {
             scheduleJournalRetry(playerUuid);
             return CompletableFuture.completedFuture(false);
@@ -902,6 +904,7 @@ public final class QuestV2Loader {
             return;
         }
         if (answer.success() && applySession) {
+            discoverDeliveries(server, pending.playerUuid());
             readRequirementsForRuns(server, pending.playerUuid(), List.of(answer.runPublicId()),
                     recovery.originEpoch()).thenAcceptAsync(requirementsRead -> {
                 if (requirementsRead) refresh(server, pending.playerUuid());
@@ -1053,6 +1056,12 @@ public final class QuestV2Loader {
 
     private static Executor completionExecutor(MinecraftServer server) {
         return server == null ? Runnable::run : server::execute;
+    }
+
+    private static void discoverDeliveries(MinecraftServer server, UUID playerUuid) {
+        if (server == null) return;
+        var player = server.getPlayerList().getPlayer(playerUuid);
+        if (player != null) com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryReconciler.discoverPending(player);
     }
 
     private static void logRemoval(QuestV2QueueStore.Pending pending, int status, String reason) {

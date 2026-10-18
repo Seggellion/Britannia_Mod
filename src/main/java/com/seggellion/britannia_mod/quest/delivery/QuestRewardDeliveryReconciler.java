@@ -58,6 +58,7 @@ public final class QuestRewardDeliveryReconciler {
         final Map<UUID, Long> lastQueuedRetryAt = new HashMap<>();
         final Map<UUID, Long> lastPendingFetchAt = new HashMap<>();
         final Set<UUID> pendingFetchInFlight = new HashSet<>();
+        final Map<UUID, java.util.List<CompletableFuture<Boolean>>> discovery = new HashMap<>();
         boolean pendingEndpointUnsupported;
     }
 
@@ -84,6 +85,17 @@ public final class QuestRewardDeliveryReconciler {
         sweep(player, Set.of(), false);
     }
 
+    /** V2 progress must discover deliveries even when an earlier listing is in flight or cooling down.
+     * Requests made during a fetch belong to the NEXT listing, never to its older snapshot.
+     * The hand-in caller keeps its durable row open until this future succeeds; login recovers it.
+     */
+    public static CompletableFuture<Boolean> discoverPending(ServerPlayer player) {
+        CompletableFuture<Boolean> completion = new CompletableFuture<>();
+        state(player.server).discovery.computeIfAbsent(player.getUUID(), ignored -> new java.util.ArrayList<>()).add(completion);
+        fetchPendingAndApply(player);
+        return completion;
+    }
+
     /**
      * A pass over the player's open rows outside the protocol's own triggers: owed items are
      * inserted at once, but an acknowledgement that has already failed waits out its backoff.
@@ -102,6 +114,7 @@ public final class QuestRewardDeliveryReconciler {
 
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             UUID playerUuid = player.getUUID();
+            if (state.discovery.containsKey(playerUuid)) fetchPendingAndApply(player);
             List<QuestRewardDeliveryLedgerEntry> open = QuestRewardDeliveryLedger.openEntriesFor(server, playerUuid);
             if (open.isEmpty()) {
                 state.inventoryFingerprints.remove(playerUuid);
@@ -159,6 +172,8 @@ public final class QuestRewardDeliveryReconciler {
         state.inventoryFingerprints.remove(playerUuid);
         state.lastQueuedRetryAt.remove(playerUuid);
         state.lastPendingFetchAt.remove(playerUuid);
+        var waiting = state.discovery.remove(playerUuid);
+        if (waiting != null) waiting.forEach(done -> done.complete(false));
     }
 
     public static void clear(MinecraftServer server) {
@@ -196,12 +211,13 @@ public final class QuestRewardDeliveryReconciler {
         MinecraftServer server = player.server;
         if (server == null) return;
         State state = state(server);
-        if (state.pendingEndpointUnsupported) return;
         UUID playerUuid = player.getUUID();
+        if (state.pendingEndpointUnsupported && !state.discovery.containsKey(playerUuid)) return;
         long now = QuestRewardDeliveryService.now();
         if (now - state.lastPendingFetchAt.getOrDefault(playerUuid, Long.MIN_VALUE / 2) < PENDING_FETCH_MIN_INTERVAL_MILLIS) return;
         if (!state.pendingFetchInFlight.add(playerUuid)) return;
         state.lastPendingFetchAt.put(playerUuid, now);
+        var waiting = state.discovery.remove(playerUuid);
 
         CompletableFuture<QuestRewardDeliveryClient.PendingResult> future;
         try {
@@ -210,15 +226,22 @@ public final class QuestRewardDeliveryReconciler {
             future = CompletableFuture.failedFuture(failure);
         }
         if (future == null) future = CompletableFuture.completedFuture(new QuestRewardDeliveryClient.Failure("no_response"));
-        future.whenComplete((result, failure) -> server.execute(() -> completePendingFetch(server, player, result, failure)));
+        future.whenComplete((result, failure) -> server.execute(() -> {
+            boolean fetched = completePendingFetch(server, player, result, failure);
+            if (waiting != null) {
+                if (fetched) waiting.forEach(done -> done.complete(true));
+                else if (server.getPlayerList().getPlayer(playerUuid) != player) waiting.forEach(done -> done.complete(false));
+                else state.discovery.computeIfAbsent(playerUuid, ignored -> new java.util.ArrayList<>()).addAll(waiting);
+            }
+        }));
     }
 
-    private static void completePendingFetch(MinecraftServer server, ServerPlayer player,
+    private static boolean completePendingFetch(MinecraftServer server, ServerPlayer player,
                                              QuestRewardDeliveryClient.PendingResult result, Throwable failure) {
         State state = state(server);
         UUID playerUuid = player.getUUID();
         state.pendingFetchInFlight.remove(playerUuid);
-        if (server.getPlayerList().getPlayer(playerUuid) != player) return;
+        if (server.getPlayerList().getPlayer(playerUuid) != player) return false;
 
         QuestRewardDeliveryClient.PendingResult outcome = failure == null && result != null
             ? result : new QuestRewardDeliveryClient.Failure("transport_error");
@@ -227,15 +250,20 @@ public final class QuestRewardDeliveryReconciler {
                 if (!fetched.listing().playerUuid().equals(playerUuid)) {
                     LOGGER.warn("event=quest_delivery_rejected source=pending_listing reason=player_mismatch player_uuid={}",
                         playerUuid);
-                    return;
+                    return false;
                 }
                 Set<UUID> listed = new HashSet<>();
+                boolean allRecorded = true;
                 for (QuestRewardDelivery delivery : fetched.listing().deliveries()) {
-                    QuestRewardDeliveryService.apply(player, delivery, QuestRewardDeliveryService.Source.PENDING_LISTING);
+                    var applied = QuestRewardDeliveryService.apply(player, delivery, QuestRewardDeliveryService.Source.PENDING_LISTING);
+                    if (applied == QuestRewardDeliveryService.ApplyOutcome.REJECTED
+                            || (applied == QuestRewardDeliveryService.ApplyOutcome.UNAVAILABLE
+                            && QuestRewardDeliveryLedger.find(server, delivery.deliveryUuid()).isEmpty())) allRecorded = false;
                     listed.add(delivery.deliveryUuid());
                 }
                 // The refresh's own sweep already gave every open row its immediate attempt.
                 sweep(player, listed, true);
+                return allRecorded;
             }
             case QuestRewardDeliveryClient.EndpointUnsupported unsupported -> {
                 if (!state.pendingEndpointUnsupported) {
@@ -247,6 +275,7 @@ public final class QuestRewardDeliveryReconciler {
             case QuestRewardDeliveryClient.Failure transientFailure -> LOGGER.warn(
                 "event=quest_delivery_pending_fetch_failed player_uuid={} error={}", playerUuid, transientFailure.safeCode());
         }
+        return false;
     }
 
     /** A cheap digest of the main inventory: slot, item, count. Components are irrelevant to "did it change". */

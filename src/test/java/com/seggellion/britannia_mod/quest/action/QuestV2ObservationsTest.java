@@ -37,6 +37,30 @@ class QuestV2ObservationsTest {
         assertEquals(64, reloaded.entriesFor(player).size());
     }
 
+    @Test void onlyCorrelatedTerminalEnvelopesRetireObservations() {
+        var row = row(UUID.randomUUID());
+        for (int status : List.of(204, 404, 409)) {
+            assertThrows(RuntimeException.class, () -> QuestV2Observations.validateAnswer(row, status, "<html>route missing</html>".getBytes(StandardCharsets.UTF_8)));
+            assertThrows(RuntimeException.class, () -> QuestV2Observations.validateAnswer(row, status, "{}".getBytes(StandardCharsets.UTF_8)));
+        }
+        for (var pair : Map.of(400, "invalid_request", 404, "not_found", 409, "conflict", 422, "unsupported_capability").entrySet()) {
+            var answer = new com.google.gson.JsonObject();
+            answer.addProperty("contract_version", 2); answer.addProperty("request_uuid", row.v2().request().toString());
+            answer.addProperty("run_public_id", row.v2().run().toString()); answer.addProperty("run_revision", 1);
+            answer.addProperty("result", "refused"); answer.addProperty("reason", pair.getValue());
+            assertDoesNotThrow(() -> QuestV2Observations.validateAnswer(row, pair.getKey(), answer.toString().getBytes(StandardCharsets.UTF_8)));
+            assertThrows(RuntimeException.class, () -> QuestV2Observations.validateAnswer(row, 204, answer.toString().getBytes(StandardCharsets.UTF_8)));
+            answer.addProperty("request_uuid", UUID.randomUUID().toString());
+            assertThrows(RuntimeException.class, () -> QuestV2Observations.validateAnswer(row, pair.getKey(), answer.toString().getBytes(StandardCharsets.UTF_8)));
+        }
+        for (var pair : Map.of(401, "unauthorized", 403, "server_not_authorized").entrySet()) {
+            var answer = new com.google.gson.JsonObject(); answer.addProperty("error", pair.getValue());
+            assertDoesNotThrow(() -> QuestV2Observations.validateAnswer(row, pair.getKey(), answer.toString().getBytes(StandardCharsets.UTF_8)));
+            answer.addProperty("extra", true);
+            assertThrows(RuntimeException.class, () -> QuestV2Observations.validateAnswer(row, pair.getKey(), answer.toString().getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+
     private static QuestActionOutboxEntry row(UUID player) {
         var event = new QuestActionEvent(UUID.randomUUID(), player, QuestAction.DIRT_GATHER,
                 "2026-10-18T00:00:00Z", "minecraft:overworld", 0, 0, 0,

@@ -223,6 +223,30 @@ public final class QuestV2Protocol {
         return new TerminalAnswer(false, reason, response.has("run_public_id") ? run : null);
     }
 
+    /** D-0109 observations share the closed refusal/authentication envelope, never routing errors. */
+    public static void observationRefusal(UUID run, UUID request, int status, byte[] body) {
+        JsonObject response = object(body, "observation refusal");
+        if (authenticationAnswer(status, response) != null) return;
+        Set<String> fields = response.keySet();
+        if (!fields.equals(Set.of("contract_version", "request_uuid", "result", "reason"))
+                && !fields.equals(Set.of("contract_version", "run_public_id", "request_uuid", "result", "reason", "run_revision")))
+            throw new IllegalArgumentException("observation refusal fields");
+        version(response);
+        if (!"refused".equals(string(response, "result")) || !request.equals(uuid(response, "request_uuid")))
+            throw new IllegalArgumentException("observation refusal correlation");
+        if (response.has("run_public_id") && (!run.equals(uuid(response, "run_public_id")) || longValue(response, "run_revision") < 0))
+            throw new IllegalArgumentException("observation refusal run correlation");
+        String reason = string(response, "reason");
+        boolean supported = switch (status) {
+            case 400 -> Set.of("invalid_request", "unsupported_version", "invalid_identity").contains(reason);
+            case 404 -> reason.equals("not_found");
+            case 409 -> reason.equals("conflict");
+            case 422 -> reason.equals("unsupported_capability");
+            default -> false;
+        };
+        if (!supported) throw new IllegalArgumentException("observation refusal status");
+    }
+
     private static TerminalAnswer authenticationAnswer(int status, JsonObject response) {
         String expected = switch (status) {
             case 401 -> "unauthorized";

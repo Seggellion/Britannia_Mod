@@ -80,24 +80,7 @@ public final class QuestV2Observations {
             sending.remove(row.eventUuid());
             if (failure != null || answer.retryable()) { retry(server, row, "transport_failure"); return; }
             try {
-                if (answer.status() == 200) {
-                    JsonObject root = QuestV2Protocol.parseEnvelope(answer.body());
-                    Set<String> fields = new HashSet<>(Set.of("contract_version", "run_public_id", "event_uuid", "request_uuid",
-                            "result", "run_revision", "replayed"));
-                    if (!root.getAsJsonPrimitive("replayed").isBoolean()) throw new IllegalArgumentException("replayed");
-                    if (root.get("replayed").getAsBoolean()) {
-                        fields.add("original_request_uuid");
-                        UUID.fromString(root.get("original_request_uuid").getAsString());
-                    }
-                    if (!root.keySet().equals(fields) || !root.getAsJsonPrimitive("run_revision").isNumber()
-                            || !root.get("run_revision").getAsString().matches("[0-9]{1,18}"))
-                        throw new IllegalArgumentException("observation fields");
-                    if (!root.get("event_uuid").getAsString().equals(row.eventUuid().toString())
-                            || !root.get("request_uuid").getAsString().equals(row.v2().request().toString())
-                            || !root.get("run_public_id").getAsString().equals(row.v2().run().toString())
-                            || !Set.of("applied", "stale", "irrelevant")
-                            .contains(root.get("result").getAsString())) throw new IllegalArgumentException("correlation");
-                }
+                validateAnswer(row, answer.status(), answer.body());
                 // A durable follow-up also covers answer loss after Rails committed, and terminal runs.
                 loader.gameplayAnswered(server, row.playerUuid(), row.v2().run());
                 QuestActionOutbox.remove(server, row.eventUuid());
@@ -111,6 +94,29 @@ public final class QuestV2Observations {
                 LogUtils.getLogger().error("event=quest_v2_observation_held event_uuid={} reason=malformed_terminal_answer", row.eventUuid());
             }
         }));
+    }
+
+    static void validateAnswer(QuestActionOutboxEntry row, int status, byte[] body) {
+        if (status != 200) {
+            QuestV2Protocol.observationRefusal(row.v2().run(), row.v2().request(), status, body);
+            return;
+        }
+        JsonObject root = QuestV2Protocol.parseEnvelope(body);
+        Set<String> fields = new HashSet<>(Set.of("contract_version", "run_public_id", "event_uuid", "request_uuid",
+                "result", "run_revision", "replayed"));
+        if (!root.getAsJsonPrimitive("replayed").isBoolean()) throw new IllegalArgumentException("replayed");
+        if (root.get("replayed").getAsBoolean()) {
+            fields.add("original_request_uuid");
+            UUID.fromString(root.get("original_request_uuid").getAsString());
+        }
+        if (!root.keySet().equals(fields) || !root.getAsJsonPrimitive("run_revision").isNumber()
+                || !root.get("run_revision").getAsString().matches("[0-9]{1,18}"))
+            throw new IllegalArgumentException("observation fields");
+        if (!root.get("event_uuid").getAsString().equals(row.eventUuid().toString())
+                || !root.get("request_uuid").getAsString().equals(row.v2().request().toString())
+                || !root.get("run_public_id").getAsString().equals(row.v2().run().toString())
+                || !Set.of("applied", "stale", "irrelevant")
+                .contains(root.get("result").getAsString())) throw new IllegalArgumentException("correlation");
     }
 
     private static void retry(MinecraftServer server, QuestActionOutboxEntry row, String reason) {

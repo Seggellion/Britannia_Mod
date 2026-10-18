@@ -92,7 +92,11 @@ public final class QuestV2Handins {
         }));
     }
 
-    private static void remove(ServerPlayer player, QuestHandinLedgerEntry prepared) {
+    static Runnable afterRemovalForTesting = () -> {};
+    private static boolean pauseAfterRemovalForTesting;
+    public static void pauseAfterRemovalForTesting(boolean pause) { pauseAfterRemovalForTesting = pause; }
+
+    static void remove(ServerPlayer player, QuestHandinLedgerEntry prepared) {
         QuestHandinLedgerEntry current = QuestHandinLedger.find(player.server, prepared.handinUuid()).orElseThrow();
         if (current.localState() != QuestHandinLocalState.PREPARED
                 || PlayerDataStore.handinRemovalRecorded(player, current.handinUuid())) return;
@@ -113,7 +117,10 @@ public final class QuestV2Handins {
             return;
         }
         QuestHandinLedger.transition(player.server, current.handinUuid(), r -> r.withRemovedLocally(System.currentTimeMillis()))
-                .ifPresent(r -> sendResult(player, r));
+                .ifPresent(r -> {
+                    afterRemovalForTesting.run();
+                    if (!pauseAfterRemovalForTesting) sendResult(player, r);
+                });
     }
 
     public static void recover(ServerPlayer player) {
@@ -154,7 +161,11 @@ public final class QuestV2Handins {
                 var remoteProof = remote.has("removed_items")
                         ? QuestV2HandinProtocol.items(remote, "removed_items", true) : List.<QuestHandinRemoval>of();
                 var action = QuestV2HandinRecovery.reconcile(outcome, local, remoteProof);
+                if (row.localState() == QuestHandinLocalState.STRANDED
+                        && action == QuestV2HandinRecovery.Action.PREPARED) return;
                 if (action == QuestV2HandinRecovery.Action.RESEND_SAVED_RESULT) {
+                    // Inquiry continues, but a semantic refusal must never restart the refused write.
+                    if (row.localState() == QuestHandinLocalState.STRANDED) return;
                     // Repair from the proof persisted with inventory, never from a new inventory plan.
                     QuestHandinLedger.transition(player.server, row.handinUuid(), r -> r.withRemovalIntent(local,
                             System.currentTimeMillis()).withRemovedLocally(System.currentTimeMillis()))
@@ -201,14 +212,17 @@ public final class QuestV2Handins {
             var loader = QuestV2Runtime.get(player.server);
             if (loader == null) return;
             loader.gameplayAnswered(player.server, player.getUUID(), row.v2().run());
-            QuestRewardDeliveryReconciler.onJournalRefreshed(player);
             QuestHandinLocalState state = switch (action) {
                 case CONSUMED -> QuestHandinLocalState.CONSUMED;
                 case REFUNDED -> QuestHandinLocalState.REFUNDED;
                 case ABANDONED -> QuestHandinLocalState.ABANDONED;
                 default -> throw new IllegalArgumentException("unsettled action");
             };
-            QuestHandinLedger.transition(player.server, row.handinUuid(), r -> r.withSettled(state, System.currentTimeMillis()));
+            // Retain the durable recovery row until a listing newer than this outcome succeeds.
+            QuestRewardDeliveryReconciler.discoverPending(player).thenAccept(fetched -> {
+                if (fetched && connected(player)) QuestHandinLedger.transition(player.server, row.handinUuid(),
+                        r -> r.withSettled(state, System.currentTimeMillis()));
+            });
         } catch (java.io.IOException failed) { defer(player, row, "followup_unavailable"); }
     }
 
