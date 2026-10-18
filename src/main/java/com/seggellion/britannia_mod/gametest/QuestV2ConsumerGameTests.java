@@ -183,6 +183,7 @@ public final class QuestV2ConsumerGameTests {
                 });
                 QuestActionDispatcher.attempt(server, loaded);
                 await(() -> QuestActionOutbox.find(server, ids.getFirst()).isEmpty()
+                        && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS) >= 3
                         && !loader.activeRequirements(player.getUUID()).isEmpty(), () -> extraActions(2), 300);
             }, 300);
         }
@@ -194,10 +195,18 @@ public final class QuestV2ConsumerGameTests {
                 answer.add("event_uuid", request.get("event_uuid")); answer.add("request_uuid", request.get("request_uuid"));
                 answer.addProperty("run_revision", 4 - remaining); return answer.toString();
             });
-            followup();
+            int reads = rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS);
+            if (remaining == 2) rails.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS);
+            else followup();
             var ids = QuestActionDispatcher.publish(player, QuestAction.CROP_HARVEST, player.serverLevel(), player.blockPosition(), subject(player));
-            check(ids.size() == 1, "multi-event objective lost subscription");
-            await(() -> QuestActionOutbox.find(server, ids.getFirst()).isEmpty() && !loader.activeRequirements(player.getUUID()).isEmpty(),
+            check(ids.size() == 1, "matching action during held requirements refresh must enter the outbox");
+            check(QuestActionOutbox.find(server, ids.getFirst()).isPresent(), "refresh-gap observation was not durable");
+            if (remaining == 1) {
+                cycle();
+                rails.release(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, ignored -> requirementsBody());
+            }
+            await(() -> QuestActionOutbox.find(server, ids.getFirst()).isEmpty()
+                            && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS) > reads,
                     () -> extraActions(remaining - 1), 300);
         }
         String requirementsBody() {
@@ -239,15 +248,25 @@ public final class QuestV2ConsumerGameTests {
             answer.getAsJsonArray("required_items").get(0).getAsJsonObject().addProperty("count", 2);
             return answer.toString();
         }
+        void clickRecipient(ServerPlayer actor) {
+            var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+            var hit = net.minecraft.world.phys.Vec3.ZERO;
+            // The same NeoForge hook used by the interact-at packet, including registered subscribers.
+            var result = net.neoforged.neoforge.common.CommonHooks.onInteractEntityAt(actor, recipient, hit, hand);
+            check(result == net.minecraft.world.InteractionResult.SUCCESS, "specific interaction did not consume the click");
+            if (result == null) result = recipient.interactAt(actor, hit, hand);
+            if (!result.consumesAction()) actor.interactOn(recipient, hand);
+        }
         void shortfall() {
             var bodies = rails.bodies(RailsApiUrlResolver.Endpoint.QUEST_V2_OBSERVATIONS);
             check(bodies.size() == 5 && java.util.Arrays.equals(bodies.get(0), bodies.get(1)), "observation retry changed bytes");
             legacyAction(player, QuestActionC2SPayload.Action.CHOOSE, recipient.getUUID().toString());
             check(QuestHandinLedger.store(server).entriesFor(player.getUUID()).isEmpty(), "forged packet created hand-in");
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS, 200, this::prepare);
-            check(QuestV2Handins.interact(player, recipient), "server recipient did not offer");
+            clickRecipient(player);
+            net.neoforged.neoforge.common.CommonHooks.onInteractEntity(player, recipient, net.minecraft.world.InteractionHand.MAIN_HAND);
             check(QuestHandinLedger.store(server).entriesFor(player.getUUID()).isEmpty(), "offer removed before confirmation");
-            QuestV2Handins.interact(player, recipient);
+            clickRecipient(player);
             await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS) == 1
                     && QuestHandinLedger.store(server).entriesFor(player.getUUID()).stream().anyMatch(r -> r.lastError().equals("items_missing")), () -> {
                 var row = QuestHandinLedger.store(server).entriesFor(player.getUUID()).getFirst(); handin = row.handinUuid();
@@ -262,7 +281,7 @@ public final class QuestV2ConsumerGameTests {
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS, 200, this::prepare);
             if (pauseRemoved) QuestV2Handins.pauseAfterRemovalForTesting(true);
             else rails.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT);
-            QuestV2Handins.interact(player, recipient); QuestV2Handins.interact(player, recipient);
+            clickRecipient(player); clickRecipient(player);
             await(() -> pauseRemoved ? QuestHandinLedger.find(server, handin).orElseThrow().localState() == QuestHandinLocalState.REMOVED_LOCAL
                     : rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT) == 1, () -> {
                 check(QuestHandinLedger.store(server).entriesFor(player.getUUID()).size() == 1, "shortfall minted a second UUID");
@@ -398,7 +417,7 @@ public final class QuestV2ConsumerGameTests {
                     actor.getInventory().add(new ItemStack(Items.WHEAT, 2));
                     rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS, 200, this::prepare);
                     rails.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT);
-                    QuestV2Handins.interact(actor, recipient); QuestV2Handins.interact(actor, recipient);
+                    clickRecipient(actor); clickRecipient(actor);
                 }
                 await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT) == 2, () -> {
                     for (ServerPlayer actor : List.of(player, other)) {
@@ -509,7 +528,9 @@ public final class QuestV2ConsumerGameTests {
                 rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT, reason.equals("conflict") ? 409 : reason.equals("not_found") ? 404 : 422, bytes -> {
                     var answer = fixture("handin_envelopes.json").getAsJsonObject("cases").getAsJsonObject("result_" + reason)
                             .getAsJsonObject("response").deepCopy();
-                    answer.addProperty("request_uuid", row.requestUuid().toString()); return answer.toString();
+                    answer.addProperty("request_uuid", row.requestUuid().toString());
+                    if (answer.has("run_public_id")) answer.addProperty("run_public_id", row.v2().run().toString());
+                    return answer.toString();
                 });
             } else if (removed && (outcome.equals("pending") || outcome.equals("cancelled"))) {
                 String settled = outcome.equals("pending") ? "consumed" : "cancelled_refunded";

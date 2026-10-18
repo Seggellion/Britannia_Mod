@@ -68,10 +68,32 @@ public final class QuestV2HandinProtocol {
         QuestV2HandinRecovery.reconcile(QuestV2HandinRecovery.Outcome.PENDING, result, List.of());
         return List.copyOf(result);
     }
-    public static JsonObject answer(byte[] bytes, QuestHandinLedgerEntry row, boolean reconcile) {
+    public static JsonObject answer(int status, byte[] bytes, QuestHandinLedgerEntry row, boolean reconcile) {
         JsonObject answer = QuestV2Protocol.parseEnvelope(bytes);
         equal(answer, "request_uuid", row.requestUuid());
         String result = answer.get("result").getAsString();
+        if ("refused".equals(result)) {
+            Set<String> fields = Set.of("contract_version", "request_uuid", "result", "reason");
+            if (answer.has("run_public_id")) {
+                fields = Set.of("contract_version", "request_uuid", "result", "reason", "run_public_id", "run_revision");
+                equal(answer, "run_public_id", row.v2().run());
+                revision(answer);
+            }
+            if (!answer.keySet().equals(fields) || !answer.getAsJsonPrimitive("reason").isString())
+                throw new IllegalArgumentException("hand-in refusal fields");
+            String reason = answer.get("reason").getAsString();
+            boolean valid = switch (status) {
+                case 400 -> Set.of("invalid_request", "unsupported_version", "invalid_identity").contains(reason);
+                case 404 -> reason.equals("not_found");
+                case 409 -> reason.equals("conflict");
+                case 422 -> Set.of("evidence_rejected", "unsupported_capability").contains(reason);
+                default -> false;
+            };
+            if (!valid) throw new IllegalArgumentException("hand-in refusal status");
+            return answer;
+        }
+        if (status != 200 || (reconcile && !result.equals("reconciled")))
+            throw new IllegalArgumentException("hand-in success status/result");
         if (reconcile && result.equals("reconciled")) {
             if (!answer.keySet().equals(Set.of("contract_version", "request_uuid", "result", "handins")))
                 throw new IllegalArgumentException("reconcile fields");
@@ -90,15 +112,20 @@ public final class QuestV2HandinProtocol {
             if (answer.get("replayed").getAsBoolean()) {
                 fields.add("original_request_uuid"); canonicalUuid(answer, "original_request_uuid");
             }
-            if (!answer.keySet().equals(fields) || !answer.getAsJsonPrimitive("run_revision").isNumber()
-                    || !answer.get("run_revision").getAsString().matches("[0-9]{1,18}"))
+            if (!answer.keySet().equals(fields))
                 throw new IllegalArgumentException("hand-in fields");
+            revision(answer);
             equal(answer, "handin_uuid", row.handinUuid());
             equal(answer, "run_public_id", row.v2().run());
             equal(answer, "objective_public_id", row.v2().objective());
             if (!answer.getAsJsonPrimitive("replayed").isBoolean()) throw new IllegalArgumentException("replayed");
         }
         return answer;
+    }
+    private static void revision(JsonObject answer) {
+        if (!answer.getAsJsonPrimitive("run_revision").isNumber()
+                || !answer.get("run_revision").getAsString().matches("[0-9]{1,18}"))
+            throw new IllegalArgumentException("run_revision");
     }
     public static void equal(JsonObject object, String key, UUID expected) {
         if (!expected.toString().equals(object.get(key).getAsString())) throw new IllegalArgumentException(key);

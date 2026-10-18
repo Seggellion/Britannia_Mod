@@ -15,6 +15,33 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Released D-0116 answers cross a real HTTP boundary after ledger serialization. */
 class QuestV2HandinLoopbackTest {
+    @Test void refusalsRequireClosedFieldsCorrelatedRunRevisionAndMatchingStatus() throws Exception {
+        var row = prepared();
+        for (var pair : Map.of("conflict", 409, "evidence_rejected", 422, "not_found", 404).entrySet()) {
+            JsonObject valid = fixture("result_" + pair.getKey());
+            valid.addProperty("request_uuid", row.requestUuid().toString());
+            if (valid.has("run_public_id")) valid.addProperty("run_public_id", row.v2().run().toString());
+            assertDoesNotThrow(() -> QuestV2HandinProtocol.answer(pair.getValue(), bytes(valid), row, false));
+            for (int status : List.of(200, 204, 400, 404, 409, 422)) {
+                if (status != pair.getValue()) assertThrows(RuntimeException.class,
+                        () -> QuestV2HandinProtocol.answer(status, bytes(valid), row, false));
+            }
+            for (String mutation : List.of("request", "run", "revision", "missing_revision", "extra")) {
+                var invalid = valid.deepCopy();
+                invalid.addProperty("run_public_id", row.v2().run().toString()); invalid.addProperty("run_revision", 0);
+                switch (mutation) {
+                    case "request" -> invalid.addProperty("request_uuid", UUID.randomUUID().toString());
+                    case "run" -> invalid.addProperty("run_public_id", UUID.randomUUID().toString());
+                    case "revision" -> invalid.addProperty("run_revision", "0");
+                    case "missing_revision" -> invalid.remove("run_revision");
+                    case "extra" -> invalid.addProperty("unexpected", true);
+                }
+                assertThrows(RuntimeException.class, () -> QuestV2HandinProtocol.answer(pair.getValue(), bytes(invalid), row, false), mutation);
+            }
+        }
+    }
+    private static byte[] bytes(JsonObject object) { return object.toString().getBytes(StandardCharsets.UTF_8); }
+
     @Test void preparationAndEveryRecoveryColumnSurviveLedgerReloadAndLoopback() throws Exception {
         try (Rails rails = new Rails()) {
             for (var outcome : QuestV2HandinRecovery.Outcome.values()) {
@@ -25,7 +52,7 @@ class QuestV2HandinLoopbackTest {
                     assertEquals(row, restored);
                     rails.reply = reconcileFixture(outcome, restored);
                     var response = rails.client.reconcileV2(null, restored).get(5, TimeUnit.SECONDS);
-                    var body = QuestV2HandinProtocol.answer(response.body(), restored, true);
+                    var body = QuestV2HandinProtocol.answer(response.status(), response.body(), restored, true);
                     var remote = body.getAsJsonArray("handins").get(0).getAsJsonObject();
                     var proof = remote.has("removed_items") ? QuestV2HandinProtocol.items(remote, "removed_items", true)
                             : List.<QuestHandinRemoval>of();

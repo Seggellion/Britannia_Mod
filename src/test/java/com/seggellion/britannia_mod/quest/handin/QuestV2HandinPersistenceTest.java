@@ -92,6 +92,25 @@ class QuestV2HandinPersistenceTest {
         }
     }
 
+    @Test void malformedRefusalNeverStrandsAndPendingInquiryResendsSavedEvidence() throws Exception {
+        for (String mutation : List.of("request", "run", "revision", "fields", "status")) {
+            try (Rig rig = new Rig(directory)) {
+                rig.player.getInventory().add(new ItemStack(Items.WHEAT, 3)); rig.savePlayer(); rig.prepared();
+                rig.refusal = "conflict"; rig.malformedRefusal = mutation;
+                QuestV2Handins.remove(rig.player, rig.row());
+                rig.pump(() -> rig.row().lastError().equals("result_unreadable"));
+                assertEquals(QuestHandinLocalState.CONFIRMING, rig.row().localState(), mutation);
+                assertTrue(PlayerDataStore.handinRemovalRecorded(rig.player, rig.handin));
+                rig.refusal = null; rig.malformedRefusal = null;
+                QuestV2Handins.logout(rig.player); QuestV2Handins.recover(rig.player);
+                rig.until(QuestHandinLocalState.CONSUMED);
+                assertEquals(2, rig.results.size(), mutation);
+                assertArrayEquals(rig.results.getFirst(), rig.results.getLast());
+                assertEquals(0, rig.player.getInventory().countItem(Items.WHEAT));
+            }
+        }
+    }
+
     @Test void consumedHandinStaysRecoverableUntilNewerDeliveryListingSucceeds() throws Exception {
         try (Rig rig = new Rig(directory)) {
             var delayed = new CompletableFuture<com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryClient.PendingResult>();
@@ -116,7 +135,7 @@ class QuestV2HandinPersistenceTest {
         final Queue<Runnable> callbacks;
         final List<byte[]> results = new CopyOnWriteArrayList<>();
         final HttpServer rails; QuestHandinLedgerStore store;
-        ServerPlayer player; UUID handin; volatile String outcome = "pending", refusal;
+        ServerPlayer player; UUID handin; volatile String outcome = "pending", refusal, malformedRefusal;
         volatile int inquiries; long now = 100_000; int listingCalls;
         final Queue<CompletableFuture<com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryClient.PendingResult>> listings = new ArrayDeque<>();
         Rig(Path directory) throws Exception {
@@ -169,6 +188,15 @@ class QuestV2HandinPersistenceTest {
                         } else if (answer.has("run_public_id")) answer.addProperty("run_public_id", row().v2().run().toString());
                     }
                     answer.add("request_uuid", request.get("request_uuid"));
+                    if (refusal != null && malformedRefusal != null) {
+                        switch (malformedRefusal) {
+                            case "request" -> answer.addProperty("request_uuid", UUID.randomUUID().toString());
+                            case "run" -> answer.addProperty("run_public_id", UUID.randomUUID().toString());
+                            case "revision" -> answer.addProperty("run_revision", -1);
+                            case "fields" -> answer.addProperty("unexpected", true);
+                            case "status" -> status = 200;
+                        }
+                    }
                     byte[] reply = answer.toString().getBytes(StandardCharsets.UTF_8);
                     exchange.sendResponseHeaders(status, reply.length); exchange.getResponseBody().write(reply); exchange.close();
                 } catch (Exception failure) { exchange.close(); throw new RuntimeException(failure); }

@@ -30,6 +30,7 @@ public final class QuestV2TestWorld {
         SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); this.directory = directory;
         Files.createDirectories(directory.resolve("data"));
         server = allocate(TestServer.class); server.tasks = callbacks;
+        server.directory = directory;
         server.players = allocate(TestPlayers.class);
         var level = allocate(TestLevel.class); level.server = server;
         put(MinecraftServer.class, "levels", server, Map.of(Level.OVERWORLD, level));
@@ -52,16 +53,26 @@ public final class QuestV2TestWorld {
         saved.put("Inventory", player.inventory.save(new ListTag()));
         NbtIo.writeCompressed(saved, directory.resolve("player.dat"));
     }
+    public void saveDeliveryPlayer() throws Exception {
+        CompoundTag saved = new CompoundTag(); saved.put("NeoForgeData", player.data.copy());
+        saved.put("Inventory", player.inventory.save(new ListTag()));
+        Path playerDirectory = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.PLAYER_DATA_DIR);
+        Files.createDirectories(playerDirectory);
+        NbtIo.writeCompressed(saved, playerDirectory.resolve(owner + ".dat"));
+    }
     public void restorePlayer() throws Exception {
         makePlayer(NbtIo.readCompressed(directory.resolve("player.dat"), NbtAccounter.unlimitedHeap()));
     }
     public void drain() { Runnable task; while ((task = callbacks.poll()) != null) task.run(); }
     public static final class TestServer extends DedicatedServer {
-        Queue<Runnable> tasks; TestPlayers players;
+        Queue<Runnable> tasks; TestPlayers players; Path directory;
         private TestServer() { super(null, null, null, null, null, null, null, null); }
         @Override public void execute(Runnable task) { tasks.add(task); }
         @Override public TestPlayers getPlayerList() { return players; }
         @Override public int getTickCount() { return 20; }
+        @Override public Path getWorldPath(net.minecraft.world.level.storage.LevelResource resource) {
+            return directory.resolve(resource.getId());
+        }
     }
     public static final class TestPlayers extends DedicatedPlayerList {
         TestPlayer player;
@@ -82,6 +93,7 @@ public final class QuestV2TestWorld {
         @Override public String getStringUUID() { return id.toString(); }
         @Override public CompoundTag getPersistentData() { return data; }
         @Override public Inventory getInventory() { return inventory; }
+        @Override public boolean isDeadOrDying() { return false; }
         @Override public RegistryAccess registryAccess() { return RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY); }
         @Override public void sendSystemMessage(Component message) {}
     }

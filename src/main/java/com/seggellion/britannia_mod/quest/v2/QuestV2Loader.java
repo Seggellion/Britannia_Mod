@@ -240,10 +240,9 @@ public final class QuestV2Loader {
     public void gameplayAnswered(MinecraftServer server, UUID playerUuid, UUID runPublicId) throws IOException {
         followups.add(playerUuid, runPublicId);
         discoverDeliveries(server, playerUuid);
-        synchronized (this) {
-            Map<UUID, QuestV2Models.Requirements> cached = requirements.get(playerUuid);
-            if (cached != null) cached.remove(runPublicId);
-        }
+        // Keep the last observed activations until the read replaces them. Actions during
+        // a slow/failed refresh still enter the durable outbox with their original activation;
+        // Rails answers stale if that activation has since closed.
         readRequirements(server, playerUuid, runPublicId).thenAcceptAsync(ok -> {
             if (ok) refresh(server, playerUuid);
         }, completionExecutor(server));

@@ -65,10 +65,12 @@ public class QuestEventHandlers {
     ) {}
 
     @SubscribeEvent
-    public static void onQuestV2RecipientInteraction(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract event) {
+    public static void onQuestV2RecipientSpecificInteraction(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteractSpecific event) {
         if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND
                 || !(event.getEntity() instanceof ServerPlayer player)) return;
         if (com.seggellion.britannia_mod.quest.handin.QuestV2Handins.interact(player, event.getTarget())) {
+            // Only the specific event advances v2 offers. The client may also send
+            // a generic fallback packet for this click; it must not confirm the offer.
             event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
             event.setCanceled(true);
         }

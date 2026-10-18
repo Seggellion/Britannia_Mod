@@ -263,7 +263,10 @@ public final class QuestRewardDeliveryReconciler {
                 }
                 // The refresh's own sweep already gave every open row its immediate attempt.
                 sweep(player, listed, true);
-                return allRecorded;
+                // D-0110 caps the oldest-first listing at 50. A full page says nothing
+                // about a later reward/refund. Keep discovery queued while acknowledgements
+                // drain this page, then fetch again on the existing cooldown.
+                return allRecorded && fetched.listing().deliveries().size() < 50;
             }
             case QuestRewardDeliveryClient.EndpointUnsupported unsupported -> {
                 if (!state.pendingEndpointUnsupported) {

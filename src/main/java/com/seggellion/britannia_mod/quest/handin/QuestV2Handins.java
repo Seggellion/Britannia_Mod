@@ -77,7 +77,7 @@ public final class QuestV2Handins {
             if (!connected(player)) return;
             if (failure != null || answer.retryable()) { defer(player, prepared, "prepare_uncertain"); return; }
             try {
-                JsonObject root = QuestV2HandinProtocol.answer(answer.body(), prepared, false);
+                JsonObject root = QuestV2HandinProtocol.answer(answer.status(), answer.body(), prepared, false);
                 if (answer.status() != 200) {
                     settle(player, prepared, QuestV2HandinRecovery.Action.ABANDONED); return;
                 }
@@ -150,7 +150,7 @@ public final class QuestV2Handins {
             if (!connected(player)) return;
             if (failure != null || answer.retryable()) return;
             try {
-                JsonObject root = QuestV2HandinProtocol.answer(answer.body(), row, true);
+                JsonObject root = QuestV2HandinProtocol.answer(answer.status(), answer.body(), row, true);
                 if (answer.status() != 200 || !root.get("result").getAsString().equals("reconciled")) return;
                 var handins = root.getAsJsonArray("handins");
                 if (handins.size() != 1) throw new IllegalArgumentException("reconcile count");
@@ -191,7 +191,7 @@ public final class QuestV2Handins {
             if (!connected(player)) return;
             if (failure != null || answer.retryable()) { defer(player, row, "result_uncertain"); return; }
             try {
-                JsonObject root = QuestV2HandinProtocol.answer(answer.body(), row, false);
+                JsonObject root = QuestV2HandinProtocol.answer(answer.status(), answer.body(), row, false);
                 String result = root.get("result").getAsString();
                 if (result.equals("refused")) {
                     settle(player, row, QuestV2HandinRecovery.refused(root.get("reason").getAsString(), proof(player, row)));
