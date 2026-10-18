@@ -14,6 +14,91 @@ import java.nio.file.Path;
 
 class QuestV2DeliveryDiscoveryTest {
     @TempDir Path directory;
+    @Test void replacementRetainsDiscoveryRejectsOldResponseAndRetriesWithCooldown() throws Exception {
+        var world = new QuestV2TestWorld(directory);
+        var old = world.player;
+        var held = new CompletableFuture<QuestRewardDeliveryClient.PendingResult>();
+        AtomicLong now = new AtomicLong(100_000); AtomicInteger calls = new AtomicInteger();
+        try {
+            QuestRewardDeliveryService.installClock(now::get);
+            QuestRewardDeliveryReconciler.installPendingFetcher((server, owner) -> {
+                int n = calls.incrementAndGet();
+                return n == 1 ? held : CompletableFuture.completedFuture(n == 2
+                        ? new QuestRewardDeliveryClient.Failure("replacement_failed")
+                        : new QuestRewardDeliveryClient.PendingFetched(new QuestRewardDeliveryParser.PendingListing(owner, List.of())));
+            });
+            var discovery = QuestRewardDeliveryReconciler.discoverPending(old);
+            world.makePlayer(new net.minecraft.nbt.CompoundTag());
+            held.complete(new QuestRewardDeliveryClient.PendingFetched(new QuestRewardDeliveryParser.PendingListing(world.owner, List.of())));
+            world.drain();
+            assertFalse(discovery.isDone(), "respawn must retain discovery, without applying the old response");
+            QuestRewardDeliveryReconciler.tick(world.server); world.drain(); assertEquals(1, calls.get());
+            now.addAndGet(30_000); QuestRewardDeliveryReconciler.tick(world.server); world.drain();
+            assertEquals(2, calls.get()); assertFalse(discovery.isDone());
+            QuestRewardDeliveryReconciler.tick(world.server); world.drain(); assertEquals(2, calls.get());
+            now.addAndGet(30_000); QuestRewardDeliveryReconciler.tick(world.server); world.drain();
+            assertEquals(3, calls.get()); assertTrue(discovery.join());
+        } finally {
+            QuestRewardDeliveryReconciler.clear(world.server); QuestRewardDeliveryReconciler.resetPendingFetcher(); QuestRewardDeliveryService.resetClock();
+        }
+    }
+
+    @Test void oldLoginFetchCannotCompleteNewSessionDiscoveryEvenWithSamePlayerObject() throws Exception {
+        var world = new QuestV2TestWorld(directory);
+        var old = new CompletableFuture<QuestRewardDeliveryClient.PendingResult>();
+        var fresh = new CompletableFuture<QuestRewardDeliveryClient.PendingResult>();
+        var replies = new ArrayDeque<>(List.of(old, fresh));
+        AtomicLong now = new AtomicLong(100_000);
+        try {
+            QuestRewardDeliveryService.installClock(now::get);
+            QuestRewardDeliveryReconciler.installPendingFetcher((server, owner) -> replies.remove());
+            var first = QuestRewardDeliveryReconciler.discoverPending(world.player);
+            QuestRewardDeliveryReconciler.forgetPlayer(world.server, world.owner);
+            var second = QuestRewardDeliveryReconciler.discoverPending(world.player);
+            old.complete(new QuestRewardDeliveryClient.PendingFetched(new QuestRewardDeliveryParser.PendingListing(world.owner, List.of())));
+            world.drain();
+            assertTrue(first.isDone()); assertFalse(first.join(), "logout must drop old in-flight work");
+            assertFalse(second.isDone(), "old login response completed new discovery");
+            now.addAndGet(30_000); QuestRewardDeliveryReconciler.tick(world.server); world.drain();
+            fresh.complete(new QuestRewardDeliveryClient.PendingFetched(new QuestRewardDeliveryParser.PendingListing(world.owner, List.of())));
+            world.drain(); assertTrue(second.join());
+        } finally {
+            QuestRewardDeliveryReconciler.clear(world.server); QuestRewardDeliveryReconciler.resetPendingFetcher(); QuestRewardDeliveryService.resetClock();
+        }
+    }
+
+    @Test void respawnReissuesListingAndAppliesReplacementRewardExactlyOnce() throws Exception {
+        var world = new QuestV2TestWorld(directory); var oldPlayer = world.player;
+        AtomicLong now = new AtomicLong(100_000); AtomicInteger calls = new AtomicInteger();
+        var held = new CompletableFuture<QuestRewardDeliveryClient.PendingResult>();
+        UUID id = UUID.randomUUID();
+        var reward = new QuestRewardDelivery(id, 0, "", "v2:" + UUID.randomUUID() + ":" + UUID.randomUUID() + ":reward",
+                List.of(new QuestRewardDeliveryItem("minecraft:emerald", 1, false)), "pending", "2026-10-18T00:00:00Z");
+        try {
+            QuestRewardDeliveryService.installClock(now::get);
+            QuestRewardDeliveryService.installPlayerSaver(ignored -> { try { world.saveDeliveryPlayer(); } catch (Exception e) { throw new RuntimeException(e); } });
+            QuestRewardDeliveryService.installAcknowledger((server, request) -> CompletableFuture.completedFuture(new QuestRewardDeliveryClient.Acknowledged(
+                    new QuestRewardDeliveryProtocol.AcknowledgementResponse(1, request.deliveryUuid(), "applied", "applied", false))));
+            QuestRewardDeliveryReconciler.installPendingFetcher((server, owner) -> calls.incrementAndGet() == 1 ? held
+                    : CompletableFuture.completedFuture(new QuestRewardDeliveryClient.PendingFetched(new QuestRewardDeliveryParser.PendingListing(owner, List.of(reward)))));
+            var discovery = QuestRewardDeliveryReconciler.discoverPending(oldPlayer);
+            world.makePlayer(new net.minecraft.nbt.CompoundTag());
+            held.complete(new QuestRewardDeliveryClient.PendingFetched(new QuestRewardDeliveryParser.PendingListing(world.owner, List.of(reward))));
+            world.drain();
+            assertEquals(0, world.player.getInventory().countItem(net.minecraft.world.item.Items.EMERALD));
+            assertTrue(QuestRewardDeliveryLedger.find(world.server, id).isEmpty(), "old response applied to replacement");
+            now.addAndGet(30_000); QuestRewardDeliveryReconciler.tick(world.server); world.drain();
+            assertEquals(2, calls.get()); assertTrue(discovery.join());
+            assertEquals(0, oldPlayer.getInventory().countItem(net.minecraft.world.item.Items.EMERALD));
+            assertEquals(1, world.player.getInventory().countItem(net.minecraft.world.item.Items.EMERALD));
+            now.addAndGet(30_000); QuestRewardDeliveryReconciler.discoverPending(world.player); world.drain();
+            assertEquals(1, world.player.getInventory().countItem(net.minecraft.world.item.Items.EMERALD));
+        } finally {
+            QuestRewardDeliveryReconciler.clear(world.server); QuestRewardDeliveryReconciler.resetPendingFetcher();
+            QuestRewardDeliveryService.resetAcknowledger(); QuestRewardDeliveryService.resetPlayerSaver(); QuestRewardDeliveryService.resetClock();
+        }
+    }
+
     @Test void refundBehindFullPageWaitsForDelayedAcknowledgementsAndNextListing() throws Exception {
         var world = new QuestV2TestWorld(directory);
         AtomicLong now = new AtomicLong(100_000);

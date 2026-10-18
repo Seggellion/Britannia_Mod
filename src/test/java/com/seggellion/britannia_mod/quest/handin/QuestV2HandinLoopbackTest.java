@@ -40,6 +40,28 @@ class QuestV2HandinLoopbackTest {
             }
         }
     }
+    @Test void reconcileRejectsEveryMalformedShapeAndCorrelationBeforeRecovery() throws Exception {
+        var row = prepared();
+        for (String mutation : List.of("required", "refund", "reason", "extra", "reason_value", "handin", "items", "count", "order", "index", "handin_array", "refund_array")) {
+            var answer = reconcileFixture(QuestV2HandinRecovery.Outcome.CANCELLED_REFUNDED, row);
+            var entry = answer.getAsJsonArray("handins").get(0).getAsJsonObject();
+            switch (mutation) {
+                case "required" -> { entry.addProperty("outcome", "consumed"); entry.remove("refund_delivery_uuid"); entry.remove("cancelled_reason"); entry.remove("required_items"); }
+                case "refund" -> entry.remove("refund_delivery_uuid");
+                case "reason" -> entry.remove("cancelled_reason");
+                case "extra" -> entry.addProperty("extra", true);
+                case "reason_value" -> entry.addProperty("cancelled_reason", "invented");
+                case "handin" -> entry.addProperty("handin_uuid", UUID.randomUUID().toString());
+                case "items" -> entry.getAsJsonArray("required_items").get(0).getAsJsonObject().addProperty("count", 99);
+                case "count" -> answer.getAsJsonArray("handins").add(entry.deepCopy());
+                case "order" -> { var wrong = entry.deepCopy(); wrong.addProperty("handin_uuid", UUID.randomUUID().toString()); var entries = new JsonArray(); entries.add(wrong); entries.add(entry); answer.add("handins", entries); }
+                case "index" -> entry.getAsJsonArray("removed_items").get(0).getAsJsonObject().addProperty("requirement_index", 1);
+                case "handin_array", "refund_array" -> { String key = mutation.equals("handin_array") ? "handin_uuid" : "refund_delivery_uuid"; var array = new JsonArray(); array.add(entry.get(key)); entry.add(key, array); }
+            }
+            assertThrows(RuntimeException.class, () -> QuestV2HandinProtocol.answer(200, bytes(answer), row, true), mutation);
+        }
+    }
+
     private static byte[] bytes(JsonObject object) { return object.toString().getBytes(StandardCharsets.UTF_8); }
 
     @Test void preparationAndEveryRecoveryColumnSurviveLedgerReloadAndLoopback() throws Exception {

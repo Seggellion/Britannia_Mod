@@ -79,6 +79,7 @@ public class QuestEventHandlers {
     @SubscribeEvent
     public static void onQuestV2Login(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        com.seggellion.britannia_mod.quest.handin.QuestV2Handins.logout(player);
         QuestV2Runtime.login(player);
     }
 

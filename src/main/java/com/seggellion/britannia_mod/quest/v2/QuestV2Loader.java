@@ -626,6 +626,7 @@ public final class QuestV2Loader {
                     if (sessionBound || modes.contains(playerUuid)) {
                         sink.journal(playerUuid, clientJournal);
                         journals.put(playerUuid, new JournalSnapshot(epoch, visible));
+                        com.seggellion.britannia_mod.quest.handin.QuestV2Handins.requirementsChanged(server, playerUuid);
                     }
                 }
                 return CompletableFuture.completedFuture(true);
@@ -739,6 +740,7 @@ public final class QuestV2Loader {
                     return false;
                 }
                 synchronized (this) { requirements.computeIfAbsent(playerUuid, ignored -> new HashMap<>()).put(runPublicId, parsed); }
+                com.seggellion.britannia_mod.quest.handin.QuestV2Handins.requirementsChanged(server, playerUuid);
                 if (hasUncommittedSuccessfulTerminal(playerUuid, runPublicId)) {
                     scheduleRequirementRetry(playerUuid, runPublicId);
                     return false;
@@ -1035,6 +1037,8 @@ public final class QuestV2Loader {
         playerRuns.remove(runPublicId);
         if (playerRuns.isEmpty()) requirementRefreshDue.remove(playerUuid);
     }
+
+    public synchronized UUID loginEpoch(UUID playerUuid) { return currentEpoch(playerUuid); }
 
     private synchronized UUID currentEpoch(UUID playerUuid) {
         LoginSession session = loginSessions.get(playerUuid);

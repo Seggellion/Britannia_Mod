@@ -98,6 +98,34 @@ public final class QuestV2HandinProtocol {
             if (!answer.keySet().equals(Set.of("contract_version", "request_uuid", "result", "handins")))
                 throw new IllegalArgumentException("reconcile fields");
         }
+        if (reconcile) {
+            if (!answer.get("handins").isJsonArray() || answer.getAsJsonArray("handins").size() != 1)
+                throw new IllegalArgumentException("reconcile count/order");
+            JsonObject entry = answer.getAsJsonArray("handins").get(0).getAsJsonObject();
+            equal(entry, "handin_uuid", row.handinUuid());
+            if (!entry.getAsJsonPrimitive("outcome").isString()) throw new IllegalArgumentException("outcome");
+            String outcome = entry.get("outcome").getAsString();
+            Set<String> fields = new HashSet<>(Set.of("handin_uuid", "outcome"));
+            switch (outcome) {
+                case "consumed" -> fields.addAll(Set.of("required_items", "removed_items"));
+                case "cancelled_refunded" -> fields.addAll(Set.of("required_items", "removed_items", "cancelled_reason", "refund_delivery_uuid"));
+                case "cancelled" -> fields.addAll(Set.of("required_items", "cancelled_reason"));
+                case "pending" -> fields.add("required_items");
+                case "unknown" -> { }
+                default -> throw new IllegalArgumentException("reconcile outcome");
+            }
+            if (!entry.keySet().equals(fields)) throw new IllegalArgumentException("reconcile entry fields");
+            if (entry.has("required_items") && !items(entry, "required_items", false).equals(row.v2().required()))
+                throw new IllegalArgumentException("reconcile required_items");
+            if (entry.has("removed_items")) {
+                for (var item : items(entry, "removed_items", true))
+                    if (item.requirementIndex() >= row.v2().required().size()) throw new IllegalArgumentException("reconcile requirement_index");
+            }
+            if (entry.has("refund_delivery_uuid")) canonicalUuid(entry, "refund_delivery_uuid");
+            if (entry.has("cancelled_reason") && (!entry.getAsJsonPrimitive("cancelled_reason").isString()
+                    || !Set.of("completed_elsewhere", "abandoned", "finalization_refused").contains(entry.get("cancelled_reason").getAsString())))
+                throw new IllegalArgumentException("reconcile cancelled_reason");
+        }
         if (!reconcile && !"refused".equals(result)) {
             Set<String> fields = new HashSet<>(Set.of("contract_version", "handin_uuid", "run_public_id",
                     "objective_public_id", "request_uuid", "result", "run_revision", "replayed"));
@@ -128,9 +156,13 @@ public final class QuestV2HandinProtocol {
             throw new IllegalArgumentException("run_revision");
     }
     public static void equal(JsonObject object, String key, UUID expected) {
+        if (!object.has(key) || !object.get(key).isJsonPrimitive() || !object.getAsJsonPrimitive(key).isString())
+            throw new IllegalArgumentException(key);
         if (!expected.toString().equals(object.get(key).getAsString())) throw new IllegalArgumentException(key);
     }
     private static void canonicalUuid(JsonObject object, String key) {
+        if (!object.has(key) || !object.get(key).isJsonPrimitive() || !object.getAsJsonPrimitive(key).isString())
+            throw new IllegalArgumentException(key);
         String value = object.get(key).getAsString();
         if (!value.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
             throw new IllegalArgumentException(key);

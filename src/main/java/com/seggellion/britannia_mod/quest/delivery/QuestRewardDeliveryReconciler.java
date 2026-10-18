@@ -58,6 +58,8 @@ public final class QuestRewardDeliveryReconciler {
         final Map<UUID, Long> lastQueuedRetryAt = new HashMap<>();
         final Map<UUID, Long> lastPendingFetchAt = new HashMap<>();
         final Set<UUID> pendingFetchInFlight = new HashSet<>();
+        final Map<UUID, Long> sessions = new HashMap<>();
+        final Map<UUID, java.util.List<CompletableFuture<Boolean>>> inFlightDiscovery = new HashMap<>();
         final Map<UUID, java.util.List<CompletableFuture<Boolean>>> discovery = new HashMap<>();
         boolean pendingEndpointUnsupported;
     }
@@ -169,6 +171,10 @@ public final class QuestRewardDeliveryReconciler {
         if (server == null || playerUuid == null) return;
         State state = STATES.get(server);
         if (state == null) return;
+        state.sessions.merge(playerUuid, 1L, Long::sum);
+        state.pendingFetchInFlight.remove(playerUuid);
+        var inFlight = state.inFlightDiscovery.remove(playerUuid);
+        if (inFlight != null) inFlight.forEach(done -> done.complete(false));
         state.inventoryFingerprints.remove(playerUuid);
         state.lastQueuedRetryAt.remove(playerUuid);
         state.lastPendingFetchAt.remove(playerUuid);
@@ -218,6 +224,9 @@ public final class QuestRewardDeliveryReconciler {
         if (!state.pendingFetchInFlight.add(playerUuid)) return;
         state.lastPendingFetchAt.put(playerUuid, now);
         var waiting = state.discovery.remove(playerUuid);
+        if (waiting != null) state.inFlightDiscovery.put(playerUuid, waiting);
+        long session = state.sessions.getOrDefault(playerUuid, 0L);
+        UUID epoch = loginEpoch(server, playerUuid);
 
         CompletableFuture<QuestRewardDeliveryClient.PendingResult> future;
         try {
@@ -227,13 +236,30 @@ public final class QuestRewardDeliveryReconciler {
         }
         if (future == null) future = CompletableFuture.completedFuture(new QuestRewardDeliveryClient.Failure("no_response"));
         future.whenComplete((result, failure) -> server.execute(() -> {
+            if (STATES.get(server) != state || session != state.sessions.getOrDefault(playerUuid, 0L)
+                    || !java.util.Objects.equals(epoch, loginEpoch(server, playerUuid))) {
+                if (STATES.get(server) == state && session == state.sessions.getOrDefault(playerUuid, 0L)) {
+                    state.pendingFetchInFlight.remove(playerUuid);
+                    state.inFlightDiscovery.remove(playerUuid);
+                }
+                if (waiting != null) waiting.forEach(done -> done.complete(false));
+                return;
+            }
+            state.inFlightDiscovery.remove(playerUuid);
             boolean fetched = completePendingFetch(server, player, result, failure);
             if (waiting != null) {
                 if (fetched) waiting.forEach(done -> done.complete(true));
-                else if (server.getPlayerList().getPlayer(playerUuid) != player) waiting.forEach(done -> done.complete(false));
+                else if (server.getPlayerList().getPlayer(playerUuid) == null) waiting.forEach(done -> done.complete(false));
+                // A replacement entity in this login epoch needs its own listing. The rejected
+                // old response never applies, but the existing tick/cooldown retains the work.
                 else state.discovery.computeIfAbsent(playerUuid, ignored -> new java.util.ArrayList<>()).addAll(waiting);
             }
         }));
+    }
+
+    private static UUID loginEpoch(MinecraftServer server, UUID player) {
+        var loader = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.find(server);
+        return loader == null ? null : loader.loginEpoch(player);
     }
 
     private static boolean completePendingFetch(MinecraftServer server, ServerPlayer player,

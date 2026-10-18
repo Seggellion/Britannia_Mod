@@ -417,6 +417,10 @@ public final class QuestItemHandinReconciler {
         for (PlayerDataStore.HandinRemovalMarker marker : PlayerDataStore.handinRemovals(player)) {
             Optional<QuestHandinLedgerEntry> row = store.find(marker.handinUuid());
             if (row.isEmpty() || !row.get().localState().settled()) continue;
+            var entry = row.get();
+            if (entry.v2() != null && (entry.settledGeneration() == 0 || entry.settledGeneration() != entry.generation()
+                    || (entry.localState() != QuestHandinLocalState.CONSUMED && entry.localState() != QuestHandinLocalState.REFUNDED)
+                    || !entry.requestUuid().equals(marker.requestUuid()) || !entry.proof().equals(marker.proof()))) continue;
             dropped |= PlayerDataStore.forgetHandinRemoval(player, marker.handinUuid());
         }
         if (dropped) {

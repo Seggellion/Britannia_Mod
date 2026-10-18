@@ -128,6 +128,149 @@ class QuestV2HandinPersistenceTest {
         }
     }
 
+    static void settle(Rig rig, QuestHandinLedgerEntry expected, QuestV2HandinRecovery.Action action) throws Exception {
+        var method = QuestV2Handins.class.getDeclaredMethod("settle", ServerPlayer.class, QuestHandinLedgerEntry.class, QuestV2HandinRecovery.Action.class);
+        method.setAccessible(true); method.invoke(null, rig.player, expected, action);
+    }
+
+    @Test void delayedAbandonmentCannotOverwriteRemovalAndRestartResendsSameEvidence() throws Exception {
+        try (Rig rig = new Rig(directory)) {
+            var expected = rig.prepared();
+            var held = new CompletableFuture<com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryClient.PendingResult>();
+            rig.listings.add(held);
+            settle(rig, expected, QuestV2HandinRecovery.Action.ABANDONED);
+            rig.player.getInventory().add(new ItemStack(Items.WHEAT, 6)); rig.savePlayer();
+            QuestV2Handins.afterRemovalForTesting = () -> { throw new Crash(); };
+            assertThrows(Crash.class, () -> QuestV2Handins.remove(rig.player, expected));
+            var removed = rig.row(); var evidence = QuestV2HandinProtocol.result(removed);
+            held.complete(new com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryClient.PendingFetched(
+                    new com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryParser.PendingListing(rig.owner, List.of())));
+            rig.world.drain(); rig.now += 30_000; QuestRewardDeliveryReconciler.tick(rig.server); rig.world.drain();
+            assertEquals(removed.localState(), rig.row().localState());
+            var reap = QuestItemHandinReconciler.class.getDeclaredMethod("reapSettledMarkers", ServerPlayer.class, QuestHandinLedgerStore.class);
+            reap.setAccessible(true); reap.invoke(null, rig.player, rig.store);
+            assertTrue(PlayerDataStore.handinRemovalRecorded(rig.player, rig.handin));
+            rig.restart();
+            QuestV2Handins.recover(rig.player); rig.until(QuestHandinLocalState.CONSUMED);
+            assertArrayEquals(evidence, rig.results.getFirst()); assertEquals(1, rig.results.size());
+            assertEquals(3, rig.player.getInventory().countItem(Items.WHEAT));
+        }
+    }
+
+    @Test void everySettlementRejectsStaleStateAndSameStateNewGeneration() throws Exception {
+        for (var action : List.of(QuestV2HandinRecovery.Action.CONSUMED, QuestV2HandinRecovery.Action.REFUNDED,
+                QuestV2HandinRecovery.Action.ABANDONED, QuestV2HandinRecovery.Action.PREPARED, QuestV2HandinRecovery.Action.STRANDED)) {
+            for (boolean sameState : List.of(false, true)) try (Rig rig = new Rig(directory)) {
+                var expected = rig.prepared();
+                QuestHandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2));
+                if (sameState) QuestHandinLedger.transition(rig.server, rig.handin, QuestHandinLedgerEntry::withPrepared);
+                var newer = rig.row(); settle(rig, expected, action);
+                for (int i = 0; i < 3; i++) { rig.world.drain(); rig.now += 30_000; QuestRewardDeliveryReconciler.tick(rig.server); }
+                rig.world.drain(); assertEquals(newer, rig.row(), action + " sameState=" + sameState);
+            }
+        }
+    }
+
+    @Test void abandonmentRefusesProofOrMarkerAndReaperKeepsIt() throws Exception {
+        for (boolean marker : List.of(false, true)) try (Rig rig = new Rig(directory)) {
+            var row = rig.prepared();
+            if (marker) PlayerDataStore.markHandinRemoved(rig.player, new PlayerDataStore.HandinRemovalMarker(rig.handin, row.requestUuid(), 2, row.v2().required()));
+            else QuestHandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2));
+            var expected = rig.row(); settle(rig, expected, QuestV2HandinRecovery.Action.ABANDONED);
+            for (int i = 0; i < 3; i++) { rig.world.drain(); rig.now += 30_000; QuestRewardDeliveryReconciler.tick(rig.server); }
+            rig.world.drain(); assertEquals(expected.localState(), rig.row().localState());
+            assertEquals(expected.proof(), rig.row().proof());
+            if (marker) assertTrue(PlayerDataStore.handinRemovalRecorded(rig.player, rig.handin));
+        }
+    }
+
+    @Test void heldReconcileCannotRepairOrResetANewerRemoval() throws Exception {
+        for (String outcome : List.of("pending", "unknown", "consumed", "cancelled_refunded"))
+            for (boolean sameState : List.of(false, true)) try (Rig rig = new Rig(directory)) {
+            var old = rig.prepared();
+            if (sameState) {
+                old = QuestHandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2).withRemovedLocally(3)).orElseThrow();
+                PlayerDataStore.markHandinRemoved(rig.player, new PlayerDataStore.HandinRemovalMarker(rig.handin, old.requestUuid(), 3, old.proof()));
+            }
+            var held = new CompletableFuture<QuestV2Client.Response>();
+            QuestItemHandinClient.installV2ClientForTesting(new QuestV2Client((server, endpoint, query, body) -> held));
+            QuestV2Handins.recover(rig.player);
+            QuestHandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2).withRemovedLocally(3));
+            PlayerDataStore.markHandinRemoved(rig.player, new PlayerDataStore.HandinRemovalMarker(rig.handin, old.requestUuid(), 3, old.v2().required()));
+            var newer = rig.row();
+            var answer = QuestV2HandinLoopbackTest.reconcileFixture(QuestV2HandinRecovery.Outcome.valueOf(outcome.toUpperCase(Locale.ROOT)), old);
+            held.complete(new QuestV2Client.Response(200, answer.toString().getBytes(StandardCharsets.UTF_8), null));
+            for (int i = 0; i < 3; i++) { rig.world.drain(); rig.now += 30_000; QuestRewardDeliveryReconciler.tick(rig.server); }
+            rig.world.drain(); assertEquals(newer, rig.row(), outcome);
+            assertTrue(PlayerDataStore.handinRemovalRecorded(rig.player, rig.handin));
+        }
+    }
+
+    @Test void malformedReconcileKeepsProofAndRetriesWithoutSecondRemoval() throws Exception {
+        for (String mutation : List.of("required", "refund", "reason", "extra", "reason_value", "handin", "items", "count", "order", "index")) try (Rig rig = new Rig(directory)) {
+            rig.player.getInventory().add(new ItemStack(Items.WHEAT, 3)); rig.savePlayer(); rig.prepared();
+            QuestV2Handins.afterRemovalForTesting = () -> { throw new Crash(); };
+            assertThrows(Crash.class, () -> QuestV2Handins.remove(rig.player, rig.row()));
+            QuestV2Handins.afterRemovalForTesting = () -> {};
+            rig.malformedReconcile = mutation; rig.outcome = "cancelled_refunded";
+            QuestV2Handins.recover(rig.player); rig.pump(() -> rig.inquiries > 0 && rig.inquiryFinished());
+            assertEquals(QuestHandinLocalState.REMOVED_LOCAL, rig.row().localState(), mutation);
+            assertEquals(rig.row().v2().required(), rig.row().proof());
+            assertTrue(PlayerDataStore.handinRemovalRecorded(rig.player, rig.handin));
+            assertEquals(0, rig.results.size());
+            rig.malformedReconcile = null; rig.outcome = "pending";
+            QuestV2Handins.logout(rig.player); QuestV2Handins.recover(rig.player); rig.until(QuestHandinLocalState.CONSUMED);
+            assertEquals(1, rig.results.size()); assertEquals(0, rig.player.getInventory().countItem(Items.WHEAT));
+        }
+    }
+
+    @Test void settlementDiscoveryCompletesThroughReplacementPlayerOnly() throws Exception {
+        try (Rig rig = new Rig(directory)) {
+            rig.prepared();
+            var held = new CompletableFuture<com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryClient.PendingResult>();
+            rig.listings.add(held);
+            settle(rig, rig.row(), QuestV2HandinRecovery.Action.CONSUMED);
+            rig.savePlayer(); rig.world.restorePlayer(); rig.player = rig.world.player;
+            held.complete(new com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryClient.PendingFetched(
+                    new com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryParser.PendingListing(rig.owner, List.of())));
+            rig.until(QuestHandinLocalState.CONSUMED);
+            assertTrue(rig.listingCalls >= 2);
+        }
+    }
+
+    @Test void matchingTransitionsApplyAndGenerationSurvivesDiskWithSafeOldRowDefault() throws Exception {
+        for (var action : List.of(QuestV2HandinRecovery.Action.CONSUMED, QuestV2HandinRecovery.Action.REFUNDED,
+                QuestV2HandinRecovery.Action.ABANDONED, QuestV2HandinRecovery.Action.PREPARED, QuestV2HandinRecovery.Action.STRANDED)) {
+            try (Rig rig = new Rig(directory)) {
+                var row = rig.prepared(); long before = row.generation();
+                settle(rig, row, action); rig.until(QuestHandinLocalState.valueOf(action.name()));
+                rig.world.drain();
+                assertTrue(rig.row().generation() > before, action.toString());
+                assertEquals(rig.row(), QuestHandinLedgerEntry.fromNbt(rig.row().toNbt()));
+                var old = row.toNbt(); old.remove("Generation"); old.remove("SettledGeneration");
+                assertEquals(0, QuestHandinLedgerEntry.fromNbt(old).generation());
+            }
+        }
+    }
+
+    @Test void markerReaperRequiresMatchedConsumedOrRefundedSettlement() throws Exception {
+        var reap = QuestItemHandinReconciler.class.getDeclaredMethod("reapSettledMarkers", ServerPlayer.class, QuestHandinLedgerStore.class);
+        reap.setAccessible(true);
+        for (var state : QuestHandinLocalState.values()) try (Rig rig = new Rig(directory)) {
+            var row = rig.prepared();
+            QuestHandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2).withSettled(state, 3));
+            PlayerDataStore.markHandinRemoved(rig.player, new PlayerDataStore.HandinRemovalMarker(rig.handin, row.requestUuid(), 2, row.v2().required()));
+            reap.invoke(null, rig.player, rig.store);
+            assertTrue(PlayerDataStore.handinRemovalRecorded(rig.player, rig.handin), state.toString());
+            if (state == QuestHandinLocalState.CONSUMED || state == QuestHandinLocalState.REFUNDED) {
+                settle(rig, rig.row(), QuestV2HandinRecovery.Action.valueOf(state.name()));
+                for (int i = 0; i < 3; i++) { rig.world.drain(); rig.now += 30_000; QuestRewardDeliveryReconciler.tick(rig.server); }
+                rig.world.drain(); reap.invoke(null, rig.player, rig.store);
+                assertFalse(PlayerDataStore.handinRemovalRecorded(rig.player, rig.handin), "matched " + state);
+            }
+        }
+    }
+
     static final class Rig implements AutoCloseable {
         final Path directory; final UUID owner;
         final QuestV2TestWorld world;
@@ -135,7 +278,7 @@ class QuestV2HandinPersistenceTest {
         final Queue<Runnable> callbacks;
         final List<byte[]> results = new CopyOnWriteArrayList<>();
         final HttpServer rails; QuestHandinLedgerStore store;
-        ServerPlayer player; UUID handin; volatile String outcome = "pending", refusal, malformedRefusal;
+        ServerPlayer player; UUID handin; volatile String outcome = "pending", refusal, malformedRefusal, malformedReconcile;
         volatile int inquiries; long now = 100_000; int listingCalls;
         final Queue<CompletableFuture<com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryClient.PendingResult>> listings = new ArrayDeque<>();
         Rig(Path directory) throws Exception {
@@ -186,6 +329,21 @@ class QuestV2HandinPersistenceTest {
                             answer.addProperty("objective_public_id", row().v2().objective().toString());
                             answer.add("handin_uuid", request.get("handin_uuid"));
                         } else if (answer.has("run_public_id")) answer.addProperty("run_public_id", row().v2().run().toString());
+                    }
+                    if (exchange.getRequestURI().getPath().endsWith("/reconcile") && malformedReconcile != null) {
+                        var entry = answer.getAsJsonArray("handins").get(0).getAsJsonObject();
+                        switch (malformedReconcile) {
+                            case "required" -> { entry.addProperty("outcome", "consumed"); entry.remove("refund_delivery_uuid"); entry.remove("cancelled_reason"); entry.remove("required_items"); }
+                            case "refund" -> entry.remove("refund_delivery_uuid");
+                            case "reason" -> entry.remove("cancelled_reason");
+                            case "extra" -> entry.addProperty("extra", true);
+                            case "reason_value" -> entry.addProperty("cancelled_reason", "invented");
+                            case "handin" -> entry.addProperty("handin_uuid", UUID.randomUUID().toString());
+                            case "items" -> entry.getAsJsonArray("required_items").get(0).getAsJsonObject().addProperty("count", 99);
+                            case "count" -> answer.getAsJsonArray("handins").add(entry.deepCopy());
+                            case "order" -> { var wrong = entry.deepCopy(); wrong.addProperty("handin_uuid", UUID.randomUUID().toString()); var entries = new JsonArray(); entries.add(wrong); entries.add(entry); answer.add("handins", entries); }
+                            case "index" -> entry.getAsJsonArray("removed_items").get(0).getAsJsonObject().addProperty("requirement_index", 1);
+                        }
                     }
                     answer.add("request_uuid", request.get("request_uuid"));
                     if (refusal != null && malformedRefusal != null) {
