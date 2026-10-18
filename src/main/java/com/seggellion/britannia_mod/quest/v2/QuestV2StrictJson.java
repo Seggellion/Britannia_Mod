@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
 
 /** Strict JSON and durable-text primitives shared by the v2 response and store readers. */
 final class QuestV2StrictJson {
+    static final int MAX_NESTING_DEPTH = 64;
     private static final Pattern CANONICAL_UUID = Pattern.compile(
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
@@ -39,7 +40,7 @@ final class QuestV2StrictJson {
         }
         try (JsonReader reader = new JsonReader(new StringReader(text))) {
             reader.setLenient(false);
-            JsonElement value = readValue(reader);
+            JsonElement value = readValue(reader, 0);
             if (reader.peek() != JsonToken.END_DOCUMENT) {
                 throw new IllegalArgumentException("content after JSON document");
             }
@@ -49,10 +50,16 @@ final class QuestV2StrictJson {
         }
     }
 
-    private static JsonElement readValue(JsonReader reader) throws IOException {
+    private static JsonElement readValue(JsonReader reader, int depth) throws IOException {
         return switch (reader.peek()) {
-            case BEGIN_OBJECT -> readObject(reader);
-            case BEGIN_ARRAY -> readArray(reader);
+            case BEGIN_OBJECT -> {
+                requireContainerDepth(depth);
+                yield readObject(reader, depth + 1);
+            }
+            case BEGIN_ARRAY -> {
+                requireContainerDepth(depth);
+                yield readArray(reader, depth + 1);
+            }
             case STRING -> new JsonPrimitive(validUnicode(reader.nextString()));
             case NUMBER -> new JsonPrimitive(new LazilyParsedNumber(reader.nextString()));
             case BOOLEAN -> new JsonPrimitive(reader.nextBoolean());
@@ -61,23 +68,27 @@ final class QuestV2StrictJson {
         };
     }
 
-    private static JsonObject readObject(JsonReader reader) throws IOException {
+    private static void requireContainerDepth(int depth) {
+        if (depth >= MAX_NESTING_DEPTH) throw new IllegalArgumentException("JSON nesting exceeds limit");
+    }
+
+    private static JsonObject readObject(JsonReader reader, int depth) throws IOException {
         JsonObject object = new JsonObject();
         Set<String> names = new HashSet<>();
         reader.beginObject();
         while (reader.hasNext()) {
             String name = validUnicode(reader.nextName());
             if (!names.add(name)) throw new IllegalArgumentException("duplicate object member " + name);
-            object.add(name, readValue(reader));
+            object.add(name, readValue(reader, depth));
         }
         reader.endObject();
         return object;
     }
 
-    private static JsonArray readArray(JsonReader reader) throws IOException {
+    private static JsonArray readArray(JsonReader reader, int depth) throws IOException {
         JsonArray array = new JsonArray();
         reader.beginArray();
-        while (reader.hasNext()) array.add(readValue(reader));
+        while (reader.hasNext()) array.add(readValue(reader, depth));
         reader.endArray();
         return array;
     }

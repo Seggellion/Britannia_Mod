@@ -25,7 +25,7 @@ public final class QuestV2Client {
         public Response { body = body == null ? new byte[0] : body.clone(); }
         @Override public byte[] body() { return body.clone(); }
         public boolean transportFailure() { return failure != null; }
-        public boolean retryable() { return transportFailure() || status == 429 || status >= 500; }
+        public boolean retryable() { return transportFailure() || status == 429 || (status >= 500 && status <= 599); }
         public boolean terminal() { return !retryable(); }
     }
 

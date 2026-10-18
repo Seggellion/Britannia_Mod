@@ -1319,6 +1319,53 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void statuses499And600AreDurablyHeldWithoutResendAcrossMaintenanceAndReload() throws Exception {
+        for (int status : List.of(499, 600)) {
+            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+            UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+            Path durable = temp.resolve("held-" + status);
+            initial(http);
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, status, "{}");
+            QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink, clock);
+            assertTrue(loader.refresh(null, player).join());
+            assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+
+            QuestV2QueueStore.Pending held = loader.queue().all().getFirst();
+            byte[] exactBody = http.bodies.getLast().clone();
+            UUID exactIdentity = held.replayIdentity();
+            assertTrue(held.held(), Integer.toString(status));
+            assertArrayEquals(exactBody, held.body());
+            assertEquals(1, java.util.Collections.frequency(sink.messages,
+                    "A quest request could not be confirmed and is waiting for review."));
+
+            maintainPastEveryBackoff(loader, clock, player);
+            assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+
+            FakeExchange restartedHttp = new FakeExchange();
+            QuestV2Loader restarted = new QuestV2Loader(durable, new QuestV2Client(restartedHttp),
+                    new RecordingSink(), clock);
+            restarted.retryDue(null, player);
+            QuestV2QueueStore.Pending reloaded = restarted.queue().all().getFirst();
+            assertTrue(reloaded.held());
+            assertArrayEquals(exactBody, reloaded.body());
+            assertEquals(exactIdentity, reloaded.replayIdentity());
+            assertEquals(0, restartedHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+        }
+    }
+
+    @Test
+    void responseRetryableHasExactTransport429And5xxBoundaries() {
+        assertFalse(new QuestV2Client.Response(428, new byte[0], null).retryable());
+        assertTrue(new QuestV2Client.Response(429, new byte[0], null).retryable());
+        assertFalse(new QuestV2Client.Response(430, new byte[0], null).retryable());
+        assertFalse(new QuestV2Client.Response(499, new byte[0], null).retryable());
+        assertTrue(new QuestV2Client.Response(500, new byte[0], null).retryable());
+        assertTrue(new QuestV2Client.Response(599, new byte[0], null).retryable());
+        assertFalse(new QuestV2Client.Response(600, new byte[0], null).retryable());
+        assertTrue(new QuestV2Client.Response(0, new byte[0], "transport_error").retryable());
+    }
+
+    @Test
     void malformedAcceptanceIsHeldWithoutChangingItsIdentityOrRequestBytes() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
         UUID player = UUID.randomUUID(); Path durable = temp.resolve("held-acceptance");
@@ -1339,8 +1386,8 @@ class QuestV2LoaderTest {
     }
 
     @Test
-    void onlyTransport429And5xxRetryWithTheSameIdentityAndBody() throws Exception {
-        for (String failure : List.of("transport", "429", "503")) {
+    void transport429AndStatuses500And599RetryWithTheSameIdentityAndBody() throws Exception {
+        for (String failure : List.of("transport", "429", "500", "599")) {
             FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
             UUID player = UUID.randomUUID(); Path durable = temp.resolve("retry-" + failure);
             initial(http); initial(http);
@@ -1368,6 +1415,33 @@ class QuestV2LoaderTest {
             assertArrayEquals(exactBody, http.bodies.getLast());
             assertEquals(exactIdentity.toString(), resent.get("command_replay_identity").getAsString());
         }
+    }
+
+
+    @Test
+    void deeplyNestedCommandAnswerIsDurablyHeldWithoutResend() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
+        Path durable = temp.resolve("held-deep-response");
+        initial(http);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS, 200, nestedJson(10_000));
+        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink, clock);
+        assertTrue(loader.refresh(null, player).join());
+        assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
+
+        QuestV2QueueStore.Pending held = loader.queue().all().getFirst();
+        byte[] exactBody = held.body();
+        UUID exactIdentity = held.replayIdentity();
+        assertTrue(held.held());
+        maintainPastEveryBackoff(loader, clock, player);
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS));
+
+        QuestV2Loader restarted = new QuestV2Loader(durable, new QuestV2Client(new FakeExchange()),
+                new RecordingSink(), clock);
+        QuestV2QueueStore.Pending reloaded = restarted.queue().all().getFirst();
+        assertTrue(reloaded.held());
+        assertArrayEquals(exactBody, reloaded.body());
+        assertEquals(exactIdentity, reloaded.replayIdentity());
     }
 
     @Test
@@ -1561,7 +1635,7 @@ class QuestV2LoaderTest {
 
     @Test
     void permittedWriteRetriesKeepTheSettledImmediateThenBackoffSchedule() throws Exception {
-        for (String failure : List.of("transport", "429", "503")) {
+        for (String failure : List.of("transport", "429", "500", "599")) {
             FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
             UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);
             initial(http);
@@ -2066,6 +2140,10 @@ class QuestV2LoaderTest {
             clock.millis += 300_001L;
             loader.maintain(null, player);
         }
+    }
+
+    private static String nestedJson(int depth) {
+        return "[".repeat(depth) + "0" + "]".repeat(depth);
     }
 
     private static void assertPendingUnchanged(QuestV2QueueStore.Pending expected,

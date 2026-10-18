@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
@@ -129,6 +131,22 @@ class AuditProtocolReproTest {
         assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.parseJournal(utf8(duplicateVersion)));
     }
 
+    @Test void strictJsonAcceptsFixturesAndDepth64ButRefusesDeeperDocumentsWithoutOverflow() throws Exception {
+        for (String fixture : List.of("capability_matrix.json", "client_projection.json", "command_refusals.json",
+                "command_replay.json", "handin_envelopes.json", "journal.json", "new_run_pins.json",
+                "observation_receipts.json", "observation_replay.json", "requirements.json")) {
+            var resource = AuditProtocolReproTest.class.getClassLoader()
+                    .getResource("quest_platform_contract/v2-r2/" + fixture);
+            assertNotNull(resource, fixture);
+            byte[] bytes = Files.readAllBytes(Path.of(resource.toURI()));
+            assertDoesNotThrow(() -> QuestV2StrictJson.read(bytes), fixture);
+        }
+        assertDoesNotThrow(() -> QuestV2StrictJson.read(nestedJson(QuestV2StrictJson.MAX_NESTING_DEPTH)));
+        assertThrows(IllegalArgumentException.class,
+                () -> QuestV2StrictJson.read(nestedJson(QuestV2StrictJson.MAX_NESTING_DEPTH + 1)));
+        assertThrows(IllegalArgumentException.class, () -> QuestV2StrictJson.read(nestedJson(10_000)));
+    }
+
     private static byte[] replaceBytes(String text, String marker, byte[] replacement) {
         byte[] source = utf8(text);
         byte[] target = utf8(marker);
@@ -140,5 +158,9 @@ class AuditProtocolReproTest {
         System.arraycopy(source, offset + target.length, result, offset + replacement.length,
                 source.length - offset - target.length);
         return result;
+    }
+
+    private static byte[] nestedJson(int depth) {
+        return utf8("[".repeat(depth) + "0" + "]".repeat(depth));
     }
 }

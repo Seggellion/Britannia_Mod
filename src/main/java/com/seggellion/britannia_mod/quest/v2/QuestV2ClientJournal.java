@@ -3,7 +3,6 @@ package com.seggellion.britannia_mod.quest.v2;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,8 +18,8 @@ public final class QuestV2ClientJournal {
     private static String lastOutcome;
     private QuestV2ClientJournal() {}
 
-    public static synchronized void install(String json) {
-        JsonElement parsed = QuestV2StrictJson.read(json.getBytes(StandardCharsets.UTF_8));
+    public static synchronized void install(byte[] json) {
+        JsonElement parsed = QuestV2StrictJson.read(json);
         if (!parsed.isJsonObject()) throw new IllegalArgumentException("journal is not an object");
         JsonObject root = parsed.getAsJsonObject();
         if (!root.keySet().equals(Set.of("contract_version", "runs"))
@@ -37,8 +36,8 @@ public final class QuestV2ClientJournal {
         runs = List.copyOf(replacement);
     }
 
-    public static synchronized TerminalReceipt terminal(String json) {
-        JsonElement parsed = QuestV2StrictJson.read(json.getBytes(StandardCharsets.UTF_8));
+    public static synchronized TerminalReceipt terminal(byte[] json) {
+        JsonElement parsed = QuestV2StrictJson.read(json);
         if (!parsed.isJsonObject()) throw new IllegalArgumentException("terminal notice is not an object");
         JsonObject root = parsed.getAsJsonObject();
         if (!root.keySet().equals(Set.of("contract_version", "run"))

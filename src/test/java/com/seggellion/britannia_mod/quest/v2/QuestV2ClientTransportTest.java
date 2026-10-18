@@ -48,8 +48,7 @@ class QuestV2ClientTransportTest {
                 ClientboundQuestV2Payload.Kind.JOURNAL, json);
         assertTrue(frames.size() > 1);
         assertTrue(frames.stream().allMatch(frame -> frame.data().length <= ClientboundQuestV2Payload.MAX_CHUNK_BYTES));
-        QuestV2ClientJournal.install(new String(QuestV2Protocol.clientJournal(List.of(source.getFirst())),
-                java.nio.charset.StandardCharsets.UTF_8));
+        QuestV2ClientJournal.install(QuestV2Protocol.clientJournal(List.of(source.getFirst())));
         List<com.google.gson.JsonObject> prior = QuestV2ClientJournal.runs();
         for (int index = 0; index < frames.size() - 1; index++) ClientboundQuestV2Payload.handle(frames.get(index));
         assertEquals(prior, QuestV2ClientJournal.runs(), "partial transport must leave the prior projection untouched");
@@ -96,6 +95,124 @@ class QuestV2ClientTransportTest {
     }
 
     @Test
+    void malformedUtf8JournalTransfersAreDroppedWithoutChangingClientState() {
+        installJournal(QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))));
+        List<JsonObject> before = QuestV2ClientJournal.runs();
+        String outcomeBefore = QuestV2ClientJournal.lastOutcome();
+        QuestV2ClientJournal.Mode modeBefore = QuestV2ClientJournal.mode();
+
+        for (byte[] malformed : malformedUtf8Sequences()) {
+            byte[] frame = rawJson("{\"contract_version\":2,\"runs\":[{\"label\":\"", malformed, "\"}]}");
+            for (ClientboundQuestV2Payload fragment : ClientboundQuestV2Payload.fragments(
+                    ClientboundQuestV2Payload.Kind.JOURNAL, frame)) {
+                assertNull(assertDoesNotThrow(() -> ClientboundQuestV2Payload.handle(fragment)));
+            }
+            assertEquals(before, QuestV2ClientJournal.runs());
+            assertEquals(outcomeBefore, QuestV2ClientJournal.lastOutcome());
+            assertEquals(modeBefore, QuestV2ClientJournal.mode());
+        }
+    }
+
+    @Test
+    void malformedUtf8TerminalTransfersAreDroppedWithoutAcknowledgementOrMutation() {
+        installJournal(QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))));
+        List<JsonObject> before = QuestV2ClientJournal.runs();
+        String outcomeBefore = QuestV2ClientJournal.lastOutcome();
+        QuestV2ClientJournal.Mode modeBefore = QuestV2ClientJournal.mode();
+
+        for (byte[] malformed : malformedUtf8Sequences()) {
+            byte[] frame = rawJson(
+                    "{\"contract_version\":2,\"run\":{\"public_id\":\"" + QuestV2TestJson.RUN
+                            + "\",\"status\":\"terminal\",\"revision\":4,\"outcome\":\"s",
+                    malformed, "uccess\"}}");
+            for (ClientboundQuestV2Payload fragment : ClientboundQuestV2Payload.fragments(
+                    ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE, frame)) {
+                assertNull(assertDoesNotThrow(() -> ClientboundQuestV2Payload.handle(fragment)));
+            }
+            assertEquals(before, QuestV2ClientJournal.runs());
+            assertEquals(outcomeBefore, QuestV2ClientJournal.lastOutcome());
+            assertEquals(modeBefore, QuestV2ClientJournal.mode());
+        }
+    }
+
+    @Test
+    void splitFourByteUtf8CharacterSurvivesJournalReassemblyByteExactly() {
+        String prefix = "{\"contract_version\":2,\"runs\":[{\"label\":\"";
+        int padding = ClientboundQuestV2Payload.MAX_CHUNK_BYTES - 2
+                - prefix.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        String label = "a".repeat(padding) + "\ud83d\ude00";
+        byte[] json = (prefix + label + "\"}]}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        List<ClientboundQuestV2Payload> fragments = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.JOURNAL, json);
+
+        assertEquals(2, fragments.size());
+        assertEquals(ClientboundQuestV2Payload.MAX_CHUNK_BYTES, fragments.getFirst().data().length);
+        fragments.forEach(ClientboundQuestV2Payload::handle);
+
+        String installed = QuestV2ClientJournal.runs().getFirst().get("label").getAsString();
+        assertEquals(label, installed);
+        assertArrayEquals(label.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                installed.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void literalReplacementCharacterAndValidTerminalNoticeAreAccepted() {
+        byte[] replacement = "\ufffd".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        assertArrayEquals(new byte[]{(byte) 0xef, (byte) 0xbf, (byte) 0xbd}, replacement);
+        installJournal(rawJson("{\"contract_version\":2,\"runs\":[{\"label\":\"", replacement, "\"}]}"));
+        assertEquals("\ufffd", QuestV2ClientJournal.runs().getFirst().get("label").getAsString());
+
+        QuestV2ClientJournal.unknown();
+        JsonObject notice = JsonParser.parseString(QuestV2TestJson.requirements(true)).getAsJsonObject()
+                .getAsJsonObject("terminal_notice");
+        List<ClientboundQuestV2Payload> fragments = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE,
+                notice.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(1, fragments.size());
+        var acknowledgement = ClientboundQuestV2Payload.handle(fragments.getFirst());
+        assertNotNull(acknowledgement);
+        assertEquals(QuestV2TestJson.RUN, acknowledgement.runPublicId());
+        assertEquals(4, acknowledgement.revision());
+        assertEquals("success", acknowledgement.outcome());
+    }
+
+    @Test
+    void deeplyNestedJournalAndTerminalTransfersAreDroppedWithoutEscapingOrMutation() {
+        installJournal(QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))));
+        List<JsonObject> before = QuestV2ClientJournal.runs();
+        QuestV2ClientJournal.Mode modeBefore = QuestV2ClientJournal.mode();
+        byte[] nested = nestedJson(10_000);
+
+        for (ClientboundQuestV2Payload.Kind kind : List.of(
+                ClientboundQuestV2Payload.Kind.JOURNAL,
+                ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE)) {
+            for (ClientboundQuestV2Payload fragment : ClientboundQuestV2Payload.fragments(kind, nested)) {
+                assertNull(assertDoesNotThrow(() -> ClientboundQuestV2Payload.handle(fragment)));
+            }
+            assertEquals(before, QuestV2ClientJournal.runs());
+            assertNull(QuestV2ClientJournal.lastOutcome());
+            assertEquals(modeBefore, QuestV2ClientJournal.mode());
+        }
+    }
+
+    @Test
+    void terminalNoticeAfterStructurallyIncompleteJournalIsDroppedTotally() {
+        installJournal(utf8("{\"contract_version\":2,\"runs\":[{}]}"));
+        List<JsonObject> before = QuestV2ClientJournal.runs();
+        QuestV2ClientJournal.Mode modeBefore = QuestV2ClientJournal.mode();
+        byte[] notice = JsonParser.parseString(QuestV2TestJson.requirements(true)).getAsJsonObject()
+                .getAsJsonObject("terminal_notice").toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        for (ClientboundQuestV2Payload fragment : ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.TERMINAL_NOTICE, notice)) {
+            assertNull(assertDoesNotThrow(() -> ClientboundQuestV2Payload.handle(fragment)));
+        }
+        assertEquals(before, QuestV2ClientJournal.runs());
+        assertNull(QuestV2ClientJournal.lastOutcome());
+        assertEquals(modeBefore, QuestV2ClientJournal.mode());
+    }
+
+    @Test
     void clientCompatibilityRequiresAMatchingServerHelloAndResetsOnDisconnect() {
         assertFalse(QuestV2ClientSession.compatible());
         assertEquals(com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL,
@@ -109,9 +226,7 @@ class QuestV2ClientTransportTest {
 
     @Test
     void malformedTerminalNoticeIsFullyValidatedBeforeClientStateChanges() {
-        QuestV2ClientJournal.install(new String(
-                QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))),
-                java.nio.charset.StandardCharsets.UTF_8));
+        QuestV2ClientJournal.install(QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))));
         List<JsonObject> before = QuestV2ClientJournal.runs();
         String outcomeBefore = QuestV2ClientJournal.lastOutcome();
         QuestV2ClientJournal.Mode modeBefore = QuestV2ClientJournal.mode();
@@ -119,7 +234,7 @@ class QuestV2ClientTransportTest {
                 .getAsJsonObject("terminal_notice").deepCopy();
         malformed.getAsJsonObject("run").remove("outcome");
 
-        assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.terminal(malformed.toString()));
+        assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.terminal(utf8(malformed.toString())));
         assertEquals(before, QuestV2ClientJournal.runs());
         assertEquals(outcomeBefore, QuestV2ClientJournal.lastOutcome());
         assertEquals(modeBefore, QuestV2ClientJournal.mode());
@@ -127,45 +242,39 @@ class QuestV2ClientTransportTest {
 
     @Test
     void round16TerminalAndJournalNumbersAreExactAndMutationIsAtomic() {
-        QuestV2ClientJournal.install(new String(
-                QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))),
-                java.nio.charset.StandardCharsets.UTF_8));
+        QuestV2ClientJournal.install(QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))));
         List<JsonObject> terminalBefore = QuestV2ClientJournal.runs();
         String validNotice = JsonParser.parseString(QuestV2TestJson.requirements(true)).getAsJsonObject()
                 .getAsJsonObject("terminal_notice").toString();
 
         for (String bad : List.of("2.5", "4294967298", "-2", "\"2\"")) {
             String frame = validNotice.replaceFirst("\"contract_version\":2", "\"contract_version\":" + bad);
-            assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.terminal(frame), bad);
+            assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.terminal(utf8(frame)), bad);
             assertEquals(terminalBefore, QuestV2ClientJournal.runs(), bad);
             assertNull(QuestV2ClientJournal.lastOutcome(), bad);
         }
         for (String bad : List.of("4.5", "9223372036854775808")) {
             String frame = validNotice.replaceFirst("\"revision\":4", "\"revision\":" + bad);
-            assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.terminal(frame), bad);
+            assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.terminal(utf8(frame)), bad);
             assertEquals(terminalBefore, QuestV2ClientJournal.runs(), bad);
         }
         for (String good : List.of("2", "2.0", "2e0")) {
-            QuestV2ClientJournal.install(new String(
-                    QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))),
-                    java.nio.charset.StandardCharsets.UTF_8));
+            QuestV2ClientJournal.install(QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))));
             String frame = validNotice.replaceFirst("\"contract_version\":2", "\"contract_version\":" + good)
                     .replaceFirst("\"revision\":4", "\"revision\":4.0");
-            assertNotNull(QuestV2ClientJournal.terminal(frame), good);
+            assertNotNull(QuestV2ClientJournal.terminal(utf8(frame)), good);
         }
 
-        QuestV2ClientJournal.install(new String(
-                QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))),
-                java.nio.charset.StandardCharsets.UTF_8));
+        QuestV2ClientJournal.install(QuestV2Protocol.clientJournal(List.of(QuestV2TestJson.projection(false))));
         List<JsonObject> journalBefore = QuestV2ClientJournal.runs();
         String journal = new String(QuestV2Protocol.clientJournal(List.of()), java.nio.charset.StandardCharsets.UTF_8);
         for (String bad : List.of("2.5", "4294967298")) {
             String frame = journal.replaceFirst("\"contract_version\":2", "\"contract_version\":" + bad);
-            assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.install(frame), bad);
+            assertThrows(IllegalArgumentException.class, () -> QuestV2ClientJournal.install(utf8(frame)), bad);
             assertEquals(journalBefore, QuestV2ClientJournal.runs(), bad);
         }
         assertThrows(IllegalArgumentException.class,
-                () -> QuestV2ClientJournal.install("{\"contract_version\":2,\"runs\":[}]}"));
+                () -> QuestV2ClientJournal.install(utf8("{\"contract_version\":2,\"runs\":[}]}")));
         assertEquals(journalBefore, QuestV2ClientJournal.runs());
     }
 
@@ -226,7 +335,7 @@ class QuestV2ClientTransportTest {
     void everyLineInTheLargestExercisedShapeIsReachableByScrolling() {
         List<QuestV2Models.Projection> assembled = new ArrayList<>();
         for (int index = 0; index < 8; index++) assembled.add(projection(index, 16, 16));
-        QuestV2ClientJournal.install(new String(QuestV2Protocol.clientJournal(assembled), java.nio.charset.StandardCharsets.UTF_8));
+        QuestV2ClientJournal.install(QuestV2Protocol.clientJournal(assembled));
         List<QuestV2JournalPresentation.Line> all = QuestV2JournalPresentation.entries();
         assertTrue(all.size() > 2_000);
 
@@ -267,5 +376,35 @@ class QuestV2ClientTransportTest {
         if (nextCursor == null) root.add("next_cursor", JsonNull.INSTANCE);
         else root.addProperty("next_cursor", nextCursor);
         return root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static void installJournal(byte[] json) {
+        ClientboundQuestV2Payload.fragments(ClientboundQuestV2Payload.Kind.JOURNAL, json)
+                .forEach(ClientboundQuestV2Payload::handle);
+    }
+
+    private static List<byte[]> malformedUtf8Sequences() {
+        return List.of(
+                new byte[]{(byte) 0xff},
+                new byte[]{(byte) 0xc0, (byte) 0xaf},
+                new byte[]{(byte) 0xe2, (byte) 0x82},
+                new byte[]{(byte) 0xed, (byte) 0xa0, (byte) 0x80});
+    }
+
+    private static byte[] rawJson(String prefix, byte[] raw, String suffix) {
+        byte[] before = prefix.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] after = suffix.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] combined = java.util.Arrays.copyOf(before, before.length + raw.length + after.length);
+        System.arraycopy(raw, 0, combined, before.length, raw.length);
+        System.arraycopy(after, 0, combined, before.length + raw.length, after.length);
+        return combined;
+    }
+
+    private static byte[] utf8(String value) {
+        return value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static byte[] nestedJson(int depth) {
+        return utf8("[".repeat(depth) + "0" + "]".repeat(depth));
     }
 }

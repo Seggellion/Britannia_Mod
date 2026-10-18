@@ -9,7 +9,6 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -96,13 +95,18 @@ public record ClientboundQuestV2Payload(Kind kind, UUID transferId, int chunkInd
         assembly.put(payload.chunkIndex, payload.data);
         if (!assembly.complete()) return null;
         ASSEMBLIES.remove(payload.kind);
-        String json = new String(assembly.bytes(), StandardCharsets.UTF_8);
-        if (payload.kind == Kind.JOURNAL) {
-            QuestV2ClientJournal.install(json);
+        byte[] json = assembly.bytes();
+        try {
+            if (payload.kind == Kind.JOURNAL) {
+                QuestV2ClientJournal.install(json);
+                return null;
+            }
+            QuestV2ClientJournal.TerminalReceipt receipt = QuestV2ClientJournal.terminal(json);
+            return new ServerboundQuestV2NoticeAckPayload(receipt.runPublicId(), receipt.revision(), receipt.outcome());
+        } catch (RuntimeException invalid) {
+            LOGGER.warn("Quest v2 client frame dropped reason=invalid_payload kind={}", payload.kind, invalid);
             return null;
         }
-        QuestV2ClientJournal.TerminalReceipt receipt = QuestV2ClientJournal.terminal(json);
-        return new ServerboundQuestV2NoticeAckPayload(receipt.runPublicId(), receipt.revision(), receipt.outcome());
     }
 
     public static synchronized void resetIncompleteTransfers() { ASSEMBLIES.clear(); }
