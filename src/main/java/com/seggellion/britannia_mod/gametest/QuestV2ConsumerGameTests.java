@@ -954,7 +954,7 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
-    private static void productionLogin(ServerPlayer player) {
+    static void productionLogin(ServerPlayer player) {
         QuestEventHandlers.onQuestV2Login(new PlayerEvent.PlayerLoggedInEvent(player));
         NetworkHandler.handleQuestV2Hello(player, new QuestV2HelloPayload(QuestV2HelloPayload.PROTOCOL));
     }
@@ -2230,13 +2230,13 @@ public final class QuestV2ConsumerGameTests {
                 ignored -> fixture("requirements.json").getAsJsonObject("open").toString());
     }
 
-    private static ServerPlayer playerBy(QuestGiverEntity giver, GameTestHelper helper) {
+    static ServerPlayer playerBy(QuestGiverEntity giver, GameTestHelper helper) {
         ServerPlayer player = helper.makeMockServerPlayerInLevel();
         player.teleportTo(giver.getX() + 1.0D, giver.getY(), giver.getZ());
         return player;
     }
 
-    private static void removePlayers(MinecraftServer server, ServerPlayer... players) {
+    static void removePlayers(MinecraftServer server, ServerPlayer... players) {
         for (ServerPlayer player : players) {
             if (server.getPlayerList().getPlayer(player.getUUID()) == player) server.getPlayerList().remove(player);
         }
@@ -2247,7 +2247,7 @@ public final class QuestV2ConsumerGameTests {
         try (var paths = Files.walk(directory)) { return paths.filter(Files::isRegularFile).count(); }
     }
 
-    private static void interact(ServerPlayer player, QuestGiverEntity giver, long requestId) {
+    static void interact(ServerPlayer player, QuestGiverEntity giver, long requestId) {
         QuestProxyService.handle(player, new QuestActionC2SPayload(requestId,
                 QuestActionC2SPayload.Action.INTERACT, 0L, "", giver.getId(), giver.getUUID(),
                 UUID.randomUUID().toString()));
@@ -2304,7 +2304,7 @@ public final class QuestV2ConsumerGameTests {
     private static JsonObject commandRefusals() { return fixture("command_refusals.json"); }
     private static JsonObject capabilityMatrix() { return fixture("capability_matrix.json"); }
 
-    private static JsonObject fixture(String name) {
+    static JsonObject fixture(String name) {
         String path = "/quest_platform_contract/v2-r2/" + name;
         try (InputStream stream = QuestV2ConsumerGameTests.class.getResourceAsStream(path)) {
             if (stream != null) {
@@ -2333,10 +2333,10 @@ public final class QuestV2ConsumerGameTests {
 
     @FunctionalInterface private interface ThrowingRunnable { void run() throws Exception; }
 
-    private static final class RecordingSink implements QuestV2Loader.ClientSink {
+    static final class RecordingSink implements QuestV2Loader.ClientSink {
         private final MinecraftServer server;
         private final Map<UUID, ServerPlayer> players;
-        private QuestV2Loader loader;
+        QuestV2Loader loader;
         final List<String> messages = new ArrayList<>(), notices = new ArrayList<>(), journals = new ArrayList<>();
         final List<UUID> journalPlayers = new ArrayList<>(), helloPlayers = new ArrayList<>();
         final List<UUID> offerTokens = new ArrayList<>();
@@ -2411,7 +2411,7 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
-    private static final class LoopbackRails implements QuestV2Client.Exchange, AutoCloseable {
+    static final class LoopbackRails implements QuestV2Client.Exchange, AutoCloseable {
         private final HttpServer server;
         volatile Function<UUID, String> pendingListing;
         private final ExecutorService httpExecutor = Executors.newCachedThreadPool(task -> {
@@ -2420,6 +2420,7 @@ public final class QuestV2ConsumerGameTests {
         private final HttpClient client = HttpClient.newHttpClient();
         private final RailsApiUrlResolver urls;
         private final Map<RailsApiUrlResolver.Endpoint, ArrayDeque<Reply>> replies = new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
+        private final Map<RailsApiUrlResolver.Endpoint, Reply> repeatedReplies = new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
         private final Map<RailsApiUrlResolver.Endpoint, ArrayDeque<CompletableFuture<Reply>>> heldReplies =
                 new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
         private final Map<RailsApiUrlResolver.Endpoint, Integer> calls = new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
@@ -2433,6 +2434,10 @@ public final class QuestV2ConsumerGameTests {
 
         synchronized void answer(RailsApiUrlResolver.Endpoint endpoint, int status, Function<byte[], String> body) {
             replies.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(new Reply(status, body, null));
+        }
+        /** Stateful fixture reads for matrix scenarios; explicitly queued/held answers still take precedence. */
+        synchronized void answerRepeatedly(RailsApiUrlResolver.Endpoint endpoint, int status, Function<byte[], String> body) {
+            repeatedReplies.put(endpoint, new Reply(status, body, null));
         }
         synchronized void hold(RailsApiUrlResolver.Endpoint endpoint) {
             CompletableFuture<Reply> held = new CompletableFuture<>();
@@ -2479,8 +2484,11 @@ public final class QuestV2ConsumerGameTests {
                         answer.add("outcome", request.get("outcome")); answer.addProperty("duplicate", false); return answer.toString();
                     }, null);
                 } else {
-                    if (queue == null || queue.isEmpty()) throw new IOException("unexpected loopback request " + endpoint);
-                    reply = queue.removeFirst();
+                    if (queue != null && !queue.isEmpty()) reply = queue.removeFirst();
+                    else {
+                        reply = repeatedReplies.get(endpoint);
+                        if (reply == null) throw new IOException("unexpected loopback request " + endpoint);
+                    }
                 }
             }
             if (reply.held() != null) {

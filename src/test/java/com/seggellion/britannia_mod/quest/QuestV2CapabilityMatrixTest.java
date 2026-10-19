@@ -113,6 +113,43 @@ class QuestV2CapabilityMatrixTest {
     }
 
     @Test
+    void unrunMatrixCandidatesExistButDoNotClaimSupportedEvidence() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        Map<String, String> methods = Map.of(
+                "C02", "exactlyActionClosesAtQuantityAndCannotOvershoot",
+                "C03", "atLeastDeliverConsumesOnlyQuantityAndRetriesSavedResult",
+                "Chain", "chainEntersTwoNonterminalNodesAndRewardsSuccessOnce",
+                "terminal:failure:1", "failureChooseRelaysVerbatimNoticeOnceWithoutQuestReward",
+                "group:sequence:1", "sequenceOpensChildrenInOrderAndUnlocksOnlyAfterLast");
+        Map<String, String> batches = Map.of(
+                "C02", "quest_v2_matrix_c02_exactly", "C03", "quest_v2_matrix_c03_at_least",
+                "Chain", "quest_v2_matrix_chain", "terminal:failure:1", "quest_v2_matrix_failure",
+                "group:sequence:1", "quest_v2_matrix_sequence");
+        String source = Files.readString(ROOT.resolve(
+                "src/main/java/com/seggellion/britannia_mod/gametest/QuestV2MatrixCoverageGameTests.java"));
+        Set<String> found = new HashSet<>();
+        for (String section : List.of("capabilities", "playbook_families", "objective_combinations")) {
+            for (JsonElement element : matrix.getAsJsonArray(section)) {
+                JsonObject row = element.getAsJsonObject();
+                String key = section.equals("capabilities") ? optionalString(row, "token")
+                        : section.equals("playbook_families") ? optionalString(row, "family") : optionalString(row, "live_row");
+                if (!methods.containsKey(key)) continue;
+                assertTrue(found.add(key), "duplicate candidate row: " + key);
+                assertEquals("blocked", requiredString(row, "status"), "unrun source is not executed evidence: " + key);
+                assertEquals("unrun, blocking", requiredString(row, "gametest"));
+                String reference = "QuestV2MatrixCoverageGameTests#" + methods.get(key);
+                assertTrue(requiredString(row, "blocking_decision").contains(reference), "blocker must name its unrun candidate");
+                Pattern declaration = Pattern.compile("@GameTest\\(template = \\\"service_npc_spawn_test_empty\\\", batch = \\\""
+                        + Pattern.quote(batches.get(key)) + "\\\", timeoutTicks = 1800\\)\\s+public static void "
+                        + Pattern.quote(methods.get(key)) + "\\(GameTestHelper helper\\)");
+                assertTrue(declaration.matcher(source).find(), "candidate must be a required test in its own batch: " + reference);
+            }
+        }
+        assertEquals(methods.keySet(), found);
+        assertEquals(5L, Pattern.compile("@GameTest\\(").matcher(source).results().count());
+    }
+
+    @Test
     void v2StagingProceduresDoNotUseBlockedOrUnsupportedCapabilityTokens() throws Exception {
         JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
         validateRunbookProcedures(matrix);
