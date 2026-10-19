@@ -25,6 +25,10 @@ class QuestV2CapabilityMatrixTest {
     private static final Path ROOT = Path.of(System.getProperty("britannia.projectDir", "."));
     private static final Path MATRIX = ROOT.resolve(
             "docs/projects/quest-platform-v2/QUEST_PLATFORM_V2_NEOFORGE_CAPABILITY_MATRIX.json");
+    private static final Path MATRIX_MARKDOWN = ROOT.resolve(
+            "docs/projects/quest-platform-v2/QUEST_PLATFORM_V2_NEOFORGE_CAPABILITY_MATRIX.md");
+    private static final Path RUNBOOK = ROOT.resolve(
+            "docs/projects/quest-platform-v2/QUEST_PLATFORM_V2_NEOFORGE_LIVE_ACCEPTANCE.md");
     private static final Set<String> ALLOWED_MARKS = Set.of(
             "supported-v1", "supported-v2", "unsupported", "blocked");
     private static final Set<String> CAPABILITIES = Set.of(
@@ -50,6 +54,7 @@ class QuestV2CapabilityMatrixTest {
         assertEquals(CAPABILITIES, capabilities, "D-0077 capability coverage differs");
         assertEquals(FAMILIES, families, "playbook-family coverage differs");
         assertEquals(COMBINATIONS.keySet(), combinations, "objective-combination coverage differs");
+        validateDocumentation(matrix);
     }
 
     private static Set<String> validateRows(JsonArray rows, String keyField) throws IOException {
@@ -87,10 +92,26 @@ class QuestV2CapabilityMatrixTest {
         if (status.equals("blocked")) {
             assertFalse(optionalString(row, "blocking_decision").isBlank(),
                     "blocked row has no blocking_decision: " + key);
+            assertSourceReference(row, "unit_test", ROOT.resolve("src/test/java"), key);
+            assertEquals("unrun, blocking", requiredString(row, "gametest"),
+                    "blocked row must not claim GameTest coverage: " + key);
         }
         if (status.equals("supported-v1") || status.equals("supported-v2")) {
             assertSourceReference(row, "unit_test", ROOT.resolve("src/test/java"), key);
             assertSourceReference(row, "gametest", ROOT.resolve("src/main/java"), key);
+            assertFalse(requiredString(row, "unit_exercises").isBlank(),
+                    "supported row does not say what its unit test exercises: " + key);
+            assertFalse(requiredString(row, "gametest_exercises").isBlank(),
+                    "supported row does not say what its GameTest exercises: " + key);
+        }
+        if (key.equals("comparator:at_most:1")) {
+            assertEquals("unsupported", status, "NeoForge refuses at_most in every objective domain");
+            assertEquals("supported-v2", requiredString(row, "rails_status"),
+                    "at_most must retain the differing Rails mark");
+            assertSourceReference(row, "unit_test", ROOT.resolve("src/test/java"), key);
+            assertEquals("unrun, blocking", requiredString(row, "gametest"));
+            assertTrue(requiredString(row, "note").contains("refuses at_most"),
+                    "at_most must record NeoForge's refusal reason");
         }
     }
 
@@ -111,6 +132,60 @@ class QuestV2CapabilityMatrixTest {
         String source = Files.readString(classes.getFirst());
         Pattern method = Pattern.compile("\\b" + Pattern.quote(parts[1]) + "\\s*\\(");
         assertTrue(method.matcher(source).find(), field + " method does not exist for " + key + ": " + reference);
+    }
+
+    private static void validateDocumentation(JsonObject matrix) throws IOException {
+        String markdown = Files.readString(MATRIX_MARKDOWN);
+        String runbook = Files.readString(RUNBOOK);
+
+        for (JsonElement element : matrix.getAsJsonArray("capabilities")) {
+            JsonObject row = element.getAsJsonObject();
+            assertTrue(markdown.lines().anyMatch(line -> line.startsWith("| `" + requiredString(row, "token")
+                            + "` | " + requiredString(row, "status") + " |")),
+                    "Markdown capability mark differs for " + requiredString(row, "token"));
+        }
+        for (JsonElement element : matrix.getAsJsonArray("playbook_families")) {
+            JsonObject row = element.getAsJsonObject();
+            String family = requiredString(row, "family");
+            String status = requiredString(row, "status");
+            assertTrue(markdown.lines().anyMatch(line -> line.startsWith("| " + family + " | " + status + " |")),
+                    "Markdown family mark differs for " + family);
+            String runbookRow = runbook.lines().filter(line -> line.startsWith("| " + family + " |")).findFirst()
+                    .orElseThrow(() -> new AssertionError("runbook family row is missing: " + family));
+            assertTrue(runbookRow.startsWith("| " + family + " | " + status + " |"),
+                    "runbook family mark differs for " + family);
+            if (status.equals("blocked")) {
+                assertTrue(runbookRow.contains("No staging procedure is claimed"),
+                        "blocked family claims a staging procedure: " + family);
+            }
+        }
+
+        Map<String, String> liveRows = new LinkedHashMap<>();
+        for (JsonElement element : matrix.getAsJsonArray("objective_combinations")) {
+            JsonObject row = element.getAsJsonObject();
+            String key = requiredString(row, "objective_type") + "/" + requiredString(row, "progress_policy")
+                    + "/" + requiredString(row, "comparator");
+            String prefix = "| " + requiredString(row, "objective_type") + " | "
+                    + requiredString(row, "progress_policy") + " | " + requiredString(row, "comparator")
+                    + " | " + requiredString(row, "rails_status") + " | " + requiredString(row, "status") + " |";
+            assertTrue(markdown.lines().anyMatch(line -> line.startsWith(prefix)),
+                    "Markdown combination mark differs for " + key);
+            String liveRow = optionalString(row, "live_row");
+            if (liveRow.isBlank()) continue;
+            liveRows.put(liveRow, requiredString(row, "status"));
+            String runbookRow = runbook.lines().filter(line -> line.startsWith("| " + liveRow + " |")).findFirst()
+                    .orElseThrow(() -> new AssertionError("runbook combination row is missing: " + liveRow));
+            if (requiredString(row, "status").equals("blocked")) {
+                assertTrue(runbookRow.contains("**Blocked — no staging procedure is claimed.**"),
+                        "blocked combination claims a staging procedure: " + liveRow);
+            } else {
+                assertFalse(runbookRow.contains("Blocked"),
+                        "supported combination is marked blocked in the runbook: " + liveRow);
+            }
+        }
+        assertEquals(Map.of("C01", "supported-v2", "C02", "blocked", "C03", "blocked",
+                "C04", "supported-v2", "C05", "supported-v2"), liveRows,
+                "runbook combination marks differ from the audited evidence result");
     }
 
     private static String requiredString(JsonObject row, String field) {

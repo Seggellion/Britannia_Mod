@@ -288,12 +288,131 @@ class QuestV2ProtocolTest {
         assertRequirementsRefused(nullReference);
     }
 
+    @Test
+    void releasedObjectiveCombinationsParseAndAtMostIsRefusedForEveryObjectiveType() {
+        JsonObject prototype = requirement(requirements(false));
+        for (List<String> combination : List.of(
+                List.of("action", "event_count", "at_least"),
+                List.of("action", "event_count", "exactly"),
+                List.of("deliver", "consumption", "at_least"),
+                List.of("deliver", "consumption", "exactly"),
+                List.of("skill_attainment", "current_possession", "at_least"))) {
+            JsonObject envelope = requirements(false);
+            JsonObject objective = objectiveForDomain(prototype, combination.get(0), combination.get(1),
+                    combination.get(2), combination.get(0).equals("deliver"));
+            JsonArray one = new JsonArray();
+            one.add(objective);
+            envelope.add("objectives", one);
+
+            QuestV2Models.Requirement parsed = QuestV2Protocol.parseRequirements(bytes(envelope))
+                    .objectives().getFirst();
+            assertEquals(combination.get(0), parsed.objectiveType());
+            assertEquals(combination.get(1), parsed.progressPolicy());
+            assertEquals(combination.get(2), parsed.comparator());
+            String expectedReferenceType = switch (combination.get(0)) {
+                case "action" -> "action";
+                case "deliver" -> "item";
+                case "skill_attainment" -> "skill";
+                default -> throw new AssertionError(combination.get(0));
+            };
+            String expectedReferenceKey = switch (combination.get(0)) {
+                case "action" -> "crop_harvest";
+                case "deliver" -> "minecraft:apple";
+                case "skill_attainment" -> "farming";
+                default -> throw new AssertionError(combination.get(0));
+            };
+            assertEquals(expectedReferenceType, parsed.referenceType());
+            assertEquals(expectedReferenceKey, parsed.referenceKey());
+            assertEquals(combination.get(0).equals("deliver"), parsed.recipientKey() != null);
+        }
+
+        for (List<String> domain : List.of(
+                List.of("action", "event_count"),
+                List.of("deliver", "consumption"),
+                List.of("skill_attainment", "current_possession"))) {
+            JsonObject envelope = requirements(false);
+            JsonObject objective = objectiveForDomain(prototype, domain.get(0), domain.get(1), "at_most",
+                    domain.get(0).equals("deliver"));
+            JsonArray one = new JsonArray();
+            one.add(objective);
+            envelope.add("objectives", one);
+            assertRequirementsRefused(envelope);
+        }
+    }
+
+    @Test
+    void allAnyAndSequenceGroupsRemainRenderableWithTheirExactComposition() {
+        for (String composition : List.of("all", "any", "sequence")) {
+            QuestV2Models.Projection projection = QuestV2TestJson.projection(false);
+            QuestV2Models.ObjectiveGroup source = projection.currentPosition().objectiveGroups().getFirst();
+            QuestV2Models.ObjectiveGroup group = new QuestV2Models.ObjectiveGroup(
+                    source.publicId(), composition, null, source.objectives());
+            QuestV2Models.Projection changed = new QuestV2Models.Projection(projection.runPublicId(),
+                    projection.revision(), projection.status(), projection.outcome(),
+                    projection.questDefinitionPublicId(), projection.questVersionPublicId(),
+                    projection.questPublicationPublicId(), new QuestV2Models.CurrentPosition(
+                    projection.currentPosition().nodePublicId(), List.of(group),
+                    projection.currentPosition().choices()));
+
+            JsonObject encoded = JsonParser.parseString(text(QuestV2Protocol.clientJournal(List.of(changed))))
+                    .getAsJsonObject();
+            assertEquals(composition, encoded.getAsJsonArray("runs").get(0).getAsJsonObject()
+                    .getAsJsonObject("current_position").getAsJsonArray("objective_groups")
+                    .get(0).getAsJsonObject().get("composition").getAsString());
+        }
+    }
+
+    @Test
+    void singleTokenAcyclicRunProgressionKeepsOneRunIdentityAcrossDistinctNodes() {
+        QuestV2Models.Projection first = QuestV2TestJson.projection(false);
+        QuestV2Models.Projection second = new QuestV2Models.Projection(first.runPublicId(),
+                first.revision() + 1, first.status(), first.outcome(), first.questDefinitionPublicId(),
+                first.questVersionPublicId(), first.questPublicationPublicId(),
+                new QuestV2Models.CurrentPosition(UUID.randomUUID(),
+                        first.currentPosition().objectiveGroups(), first.currentPosition().choices()));
+
+        JsonObject firstRun = JsonParser.parseString(text(QuestV2Protocol.clientJournal(List.of(first))))
+                .getAsJsonObject().getAsJsonArray("runs").get(0).getAsJsonObject();
+        JsonObject secondRun = JsonParser.parseString(text(QuestV2Protocol.clientJournal(List.of(second))))
+                .getAsJsonObject().getAsJsonArray("runs").get(0).getAsJsonObject();
+        assertEquals(firstRun.getAsJsonObject("run").get("public_id"),
+                secondRun.getAsJsonObject("run").get("public_id"));
+        assertFalse(firstRun.getAsJsonObject("current_position").get("node_public_id").equals(
+                secondRun.getAsJsonObject("current_position").get("node_public_id")));
+    }
+
+    @Test
+    void failureTerminalOutcomeParsesWithItsMatchingNotice() {
+        JsonObject failure = requirements(true);
+        failure.addProperty("run_outcome", "failure");
+        failure.getAsJsonObject("terminal_notice").getAsJsonObject("run")
+                .addProperty("outcome", "failure");
+
+        QuestV2Models.Requirements parsed = QuestV2Protocol.parseRequirements(bytes(failure));
+        assertEquals("failure", parsed.outcome());
+        assertEquals("failure", parsed.terminalNotice().outcome());
+    }
+
     private static JsonObject objectiveForDomain(JsonObject prototype, String type, String policy,
                                                   String comparator, boolean recipient) {
         JsonObject objective = prototype.deepCopy();
         objective.addProperty("objective_type", type);
         objective.addProperty("progress_policy", policy);
         objective.addProperty("comparator", comparator);
+        switch (type) {
+            case "action" -> {
+                objective.addProperty("reference_type", "action");
+                objective.addProperty("reference_key", "crop_harvest");
+            }
+            case "deliver" -> {
+                objective.addProperty("reference_type", "item");
+                objective.addProperty("reference_key", "minecraft:apple");
+            }
+            case "skill_attainment" -> {
+                objective.addProperty("reference_type", "skill");
+                objective.addProperty("reference_key", "farming");
+            }
+        }
         if (recipient) objective.addProperty("recipient_key", "64000000-0000-4000-8000-000000000001");
         else objective.remove("recipient_key");
         return objective;
