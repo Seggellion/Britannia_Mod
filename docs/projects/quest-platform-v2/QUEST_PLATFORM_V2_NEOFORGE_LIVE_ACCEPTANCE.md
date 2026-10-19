@@ -49,6 +49,8 @@ Use this notation in all evidence cells:
 
 No blank means pass. Use `none observed` when no delivery is expected, and attach the pending-listing query/output that proves it.
 
+The adjacent JSON matrix's `runbook_procedures` array is the machine-readable capability declaration for every C01-C05, H1-H3, X1-X6, and family row below. A `supported-v2` or `rejection-only` row lists every capability token its procedure requires, and every listed token is `supported-v2`. `no-procedure`, `historical-v1`, and `reference` rows require no tokens of their own. In particular, no supported procedure requires `terminal:failure:1`.
+
 ## Historical L1-L10
 
 Run these in order with the detailed historical procedure. These rows preserve the historical v1/live regression surface alongside the new v2 rows; they are not evidence that a refused v2 observation kind became supported.
@@ -66,9 +68,9 @@ Run these in order with the detailed historical procedure. These rows preserve t
 | L9 | Start the MC shard with Rails down, join, restore Rails, then act. | Refresh requested then completed; action proceeds; no persistent `server_journal_not_loaded` refusal. | unrun, blocking |
 | L10 | Activate an escort, restart the shard, rejoin. | Assignment tags survive and following resumes. | unrun, blocking |
 
-## Rowan 1-5
+## Historical v1 Rowan 1-5
 
-Run the complete **From Soil to Supper** chain for A, and run one concurrent stage with B to retain player isolation evidence. At every stage attach the pre/post journal, inventory, requirements response if v2, stable choice key where present, and every delivery UUID/outcome.
+Run the complete existing v1 **From Soil to Supper** chain for A, and run one concurrent stage with B to retain player isolation evidence. These historical rows claim no v2 support. At every stage attach the pre/post journal, inventory, stable choice key where present, and every delivery UUID/outcome.
 
 | Row | Stage | Required evidence | Result |
 | --- | --- | --- | --- |
@@ -80,19 +82,27 @@ Run the complete **From Soil to Supper** chain for A, and run one concurrent sta
 
 ## Supported-v2 objective combinations
 
-There is exactly one staging procedure for each `supported-v2` combination in the NeoForge matrix. C02 and C03 remain listed only as blocked evidence-gap rows and intentionally have no staging procedure. Use a separately published staging quest for each supported row so comparator behavior is unambiguous. In every supported row: accept a v2 offer, read requirements after acceptance and after every state-changing response, perform only the named progress operation, perform a choice if the fixture exposes one, continue to terminal success, and show the terminal notice. Fill every `r__`, requirement, and delivery blank; attach raw sanitized responses.
+There is exactly one staging procedure for each `supported-v2` combination in the NeoForge matrix. C02 and C03 remain listed only as blocked evidence-gap rows and intentionally have no staging procedure. Use a separately published staging quest for each supported row so comparator behavior is unambiguous. In every supported row: accept a v2 offer, read requirements after acceptance and after every state-changing response, perform only the named progress operation, perform a choice if the fixture exposes one, continue forward from the entry node to terminal success, and show the terminal notice. Fill every `r__`, requirement, and delivery blank; attach raw sanitized responses.
 
 | Row | Combination | Step-by-step procedure | Per-step evidence record | Result |
 | --- | --- | --- | --- | --- |
 | C01 | action / event_count / at_least | Accept at revision 0; emit distinct action observations until target is met (and one safe extra only if the published quest expects at-least overshoot); choose if offered; reach success and display the terminal notice. | Accept: `r__ req=____ deliveries=____`; each observation: `event_uuid=____ r__ req=____ deliveries=____`; choice: `request_uuid=____ r__ req=____ deliveries=____/N/A`; terminal: `r__ req=terminal/____ deliveries=[delivery_uuid,outcome]____ notice=____`. | unrun, blocking |
 | C02 | action / event_count / exactly | **Blocked — no staging procedure is claimed.** No existing GameTest exercises this exact combination; adding one requires the out-of-lane GameTest path and an owner scope decision. | Unit evidence: `QuestV2ProtocolTest#releasedObjectiveCombinationsParseAndAtMostIsRefusedForEveryObjectiveType`; GameTest: `unrun, blocking`. | blocked — unrun, blocking |
 | C03 | deliver / consumption / at_least | **Blocked — no staging procedure is claimed.** No existing GameTest exercises this exact combination; adding one requires the out-of-lane GameTest path and an owner scope decision. | Unit evidence: `QuestV2ProtocolTest#releasedObjectiveCombinationsParseAndAtMostIsRefusedForEveryObjectiveType`; GameTest: `unrun, blocking`. | blocked — unrun, blocking |
-| C04 | deliver / consumption / exactly | Accept; read the exact item/count/recipient; use the same single-versus-multiple hand-in interaction flow; remove exactly the required count once; choose if offered; reach success and display terminal notice. | Accept: `r__ req=____ deliveries=____`; prepare/view: `handin_uuid=____ r__ req=____ deliveries=none`; removal/result: `proof=____ r__ req=____ deliveries=____`; choice: `request_uuid=____ r__ req=____ deliveries=____/N/A`; terminal: `r__ req=terminal/____ deliveries=[delivery_uuid,outcome]____ notice=____`. | unrun, blocking |
+| C04 | deliver / consumption / exactly | Accept; read the exact item/count/recipient; execute the one-eligible-objective flow below (and H3 separately for the several-eligible control); remove exactly the required count once; choose if offered; reach success and display terminal notice. | Accept: `r__ req=____ deliveries=____`; first offer: `message=____ inventory=unchanged ledger=none Rails_calls=0`; prepare/removal/result: `handin_uuid=____ request_uuid=____ proof=____ r__ req=____ deliveries=____`; choice: `request_uuid=____ r__ req=____ deliveries=____/N/A`; terminal: `r__ req=terminal/____ deliveries=[delivery_uuid,outcome]____ notice=____`. | unrun, blocking |
 | C05 | skill_attainment / current_possession / at_least | Accept below threshold; report a skill gain through the existing skill endpoint (send no v2 observation); read requirements showing Rails skill-state satisfaction; choose if offered; reach success and display terminal notice. | Accept: `r__ req=____ deliveries=____`; skill gain: `skill/value=____ r__ req=____ observations=0 deliveries=____`; choice: `request_uuid=____ r__ req=____ deliveries=____/N/A`; terminal: `r__ req=terminal/____ deliveries=[delivery_uuid,outcome]____ notice=____`. | unrun, blocking |
 
 ## Hand-in restart, retry, and reconcile
 
 Selection is server-held, bound to the login epoch, and expires after 30 seconds. Merely viewing/cycling never removes inventory.
+
+### One eligible deliver objective (C04)
+
+1. At the required NPC with exactly one eligible deliver objective, record the inventory and ledger/Rails hand-in call counts, then interact once. The server must say `Interact again to hand over the quest items.` Inventory must remain unchanged, no `QuestHandinLedger` row may exist, and no hand-in Rails call may have been made.
+2. For the confirmation case, interact again with the same NPC within 30 seconds. Prepare, local removal, and result must then follow. Record `handin_uuid`, request UUID, removal proof, every returned `run_revision`, the full requirements attachments, and every delivery UUID/outcome; prove the exact required inventory count was removed once.
+3. As a separate expiry control, return to the one-eligible starting state, interact once, wait more than 30 seconds, and interact with the same NPC again. The second interaction must only re-offer `Interact again to hand over the quest items.`; inventory remains unchanged, no ledger row is created, and no hand-in Rails call is made.
+
+H3 remains the distinct several-eligible-objectives flow: ordinary interactions cycle `Hand-in N of M`, and sneak-interact confirms the selected objective.
 
 | Row | Procedure | Required evidence | Result |
 | --- | --- | --- | --- |
@@ -105,11 +115,11 @@ Selection is server-held, bound to the login epoch, and expires after 30 seconds
 | Row | Scenario | Procedure and pass evidence | Result |
 | --- | --- | --- | --- |
 | X1 | Reissue | Make eligible tutorial equipment genuinely absent, request reissue, repeat with item carried and after the Rails two-grant limit. Record answer plus pending-listing `delivery_uuid`, application/proof and inventory. First eligible grant arrives once; carried/limit cases refuse without a grant. | unrun, blocking |
-| X2 | Same player, two shards | With the one D-0094-admitted player configured on shards A and B, accept/progress on A and read/act on B using current state. Record shard identities, revisions, requirements, durable request identities and deliveries. No stale overwrite, duplicate progress, reward, or terminal notice. | unrun, blocking |
-| X3 | Capability rejection | Offer/accept a quest requiring a token absent from the shard's enabled set. Record `unsupported_capability`, zero partial application, offer withdrawal/refresh, and unchanged revision/inventory. | unrun, blocking |
-| X4 | Revoked token | Start with a valid enabled token, revoke it on Rails, refresh capabilities, then exercise offers, acceptance, observations and hand-in as applicable. Reads remain allowed; writes follow D-0104/D-0110 refusal/refund rules; after-removal result settles `cancelled_refunded` with the recorded `refund_delivery_uuid`. | unrun, blocking |
-| X5 | Journal groups | Accept a quest containing all/any/sequence groups; attach every requirements read and journal projection. Composition, required counts, objective ordering, choices and revisions remain exact through progress and relog. | unrun, blocking |
-| X6 | Random reward replay | Complete a staging quest whose reward choice is recorded by Rails, lose the first response, and replay. Record the same `delivery_uuid` and item selection; inventory/proof apply once. | unrun, blocking |
+| X2 | Same player, two shards | Use the C01 supported fixture. With the one D-0094-admitted player configured on shards A and B, accept/progress on A and read/act on B using current state through terminal success. Record shard identities, revisions, requirements, durable request identities and deliveries. No stale overwrite, duplicate progress, reward, or terminal notice. | unrun, blocking |
+| X3 | Capability rejection | **Rejection-only; no support procedure is claimed for the absent token.** Offer/accept a quest requiring a token absent from the shard's enabled set. Record `unsupported_capability`, zero partial application, offer withdrawal/refresh, and unchanged revision/inventory. | unrun, blocking |
+| X4 | Revoked token | **Rejection-only; no support procedure is claimed for the revoked token.** Start with a valid enabled token, revoke it on Rails, refresh capabilities, then exercise offers, acceptance, observations and hand-in as applicable. Reads remain allowed; writes follow D-0104/D-0110 refusal/refund rules; after-removal result settles `cancelled_refunded` with the recorded `refund_delivery_uuid`. | unrun, blocking |
+| X5 | Journal groups | Use separate C01-based v2 quests with ungrouped objectives, `all` groups, and `any` groups only; attach every requirements read and journal projection. Composition, objective ordering, choices and revisions remain exact through progress, relog, and terminal success. `sequence` is blocked and has no staging procedure. Count groups are outside the D-0077 enabled set and have no staging procedure. | unrun, blocking |
+| X6 | Historical v1 Rowan random reward replay | **Historical v1 only; this row claims no v2 support.** Replay the existing persisted Rowan random reward after losing the first response. Record the same delivery identity and item selection; inventory/proof apply once. M16 v2 effects are fixed `reward_items`, not random rewards. | unrun, blocking |
 
 ## Family representatives
 
@@ -120,11 +130,11 @@ Run one published representative for every matrix-supported family. Also attempt
 | Deliver | supported-v2 | C04, recipient-bound exact-count hand-in through consumption to terminal success. | unrun, blocking |
 | Skill | supported-v2 | C05, ordinary skill gain, zero observations, terminal success. | unrun, blocking |
 | Dialogue | supported-v2 | Unlocked choice applies once; locked/unavailable choice refuses; requirements and terminal notice recorded. | unrun, blocking |
-| Chain | blocked | No staging procedure is claimed. Unit-only evidence preserves one run identity across distinct nodes, but no GameTest specifically exercises single-token acyclic multi-node progression; adding one requires the out-of-lane GameTest path and an owner scope decision. | blocked — unrun, blocking |
-| Slay | unsupported | Required kill capability is rejected; do not use legacy `record_kill` as v2 evidence. | unrun, blocking |
-| Possession | unsupported | Required item-possession capability is rejected. | unrun, blocking |
-| Craft | unsupported | Required craft/non-admitted observation is rejected. | unrun, blocking |
-| Escort | unsupported | Required escort facts are rejected; L10 remains historical v1 coverage only. | unrun, blocking |
+| Chain | blocked | No staging procedure is claimed. Chain means a run passing through at least two non-terminal nodes (chained stages) before terminal; no GameTest exercises that. The supported entry-to-terminal forward move is not Chain evidence. | blocked — unrun, blocking |
+| Slay | unsupported | No staging procedure is claimed. Use only X3's generic capability-rejection check; do not use legacy `record_kill` as v2 evidence. | unrun, blocking |
+| Possession | unsupported | No staging procedure is claimed. Use only X3's generic capability-rejection check for the required item-possession token. | unrun, blocking |
+| Craft | unsupported | No staging procedure is claimed. Use only X3's generic capability-rejection check for the required craft/non-admitted observation token. | unrun, blocking |
+| Escort | unsupported | No staging procedure is claimed. Use only X3's generic capability-rejection check for the required escort token; L10 remains historical v1 coverage only. | unrun, blocking |
 
 ## Completion record
 

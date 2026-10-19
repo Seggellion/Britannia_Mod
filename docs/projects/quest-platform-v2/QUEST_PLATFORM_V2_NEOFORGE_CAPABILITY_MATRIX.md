@@ -39,8 +39,8 @@ Allowed NeoForge marks are `supported-v1`, `supported-v2`, `unsupported`, and `b
 | --- | --- | --- | --- | --- |
 | `schema:1` | supported-v2 | U1 | G1 | unrun, blocking |
 | `contract:2` | supported-v2 | U2 | G1 | unrun, blocking |
-| `graph:single_token:1` | blocked | U17 | unrun, blocking | unrun, blocking |
-| `graph:acyclic:1` | blocked | U17 | unrun, blocking | unrun, blocking |
+| `graph:single_token:1` | supported-v2 | U17 | G2 | unrun, blocking |
+| `graph:acyclic:1` | supported-v2 | U17 | G2 | unrun, blocking |
 | `terminal:success:1` | supported-v2 | U4 | G2 | unrun, blocking |
 | `terminal:failure:1` | blocked | U18 | unrun, blocking | unrun, blocking |
 | `group:all:1` | supported-v2 | U16 | G6 | unrun, blocking |
@@ -64,7 +64,9 @@ Allowed NeoForge marks are `supported-v1`, `supported-v2`, `unsupported`, and `b
 
 The token matrix describes parser/runtime capability. It does not make every Cartesian objective combination publishable. D-0115 and D-0117 restrict the M16 combinations below. In particular, `skill_attainment/current_possession/at_least` needs no observation: Rails evaluates its own skill state after the existing skill endpoint receives the gain.
 
-Rails marks `comparator:at_most:1` `supported-v2`, but NeoForge marks it `unsupported`: `QuestV2Protocol.parseRequirements` refuses `at_most` for action, deliver, and skill attainment (lines 60-67), and every Rails combination using it is `refused-at-publication`. U15 proves all three refusals. Rails also marks `group:sequence:1` `supported-v2`; NeoForge blocks that token because no GameTest exercises a sequence composition. The two graph tokens and `terminal:failure:1` are likewise blocked because no existing GameTest exercises those exact features. Each missing GameTest requires `src/main/java/com/seggellion/britannia_mod/gametest/`, outside this task's lanes (owner scope decision).
+Rails marks `comparator:at_most:1` `supported-v2`, but NeoForge marks it `unsupported`: `QuestV2Protocol.parseRequirements` refuses `at_most` for action, deliver, and skill attainment (lines 60-67), and every Rails combination using it is `refused-at-publication`. U15 proves all three refusals. Rails also marks `group:sequence:1` `supported-v2`; NeoForge blocks that token because no GameTest exercises a sequence composition. `terminal:failure:1` remains blocked because no existing GameTest exercises a failure terminal, and no supported runbook procedure requires one. Each missing GameTest requires `src/main/java/com/seggellion/britannia_mod/gametest/`, outside this task's lanes (owner scope decision).
+
+U17 keeps one `run_public_id` while a later revision presents a distinct `current_position.node_public_id`. G2 runs one run with one current position; after action, deliver and skill completion, `handleQuestV2Choose` moves that run forward from its current node into its terminal success node. Its loopback serves a `node_reward` delivery and, at terminal, the `quest_reward` delivery, and the test asserts that each applies once with permanent proof. This supports the single-token forward move used by C01, C04, and C05; it does not support a Chain representative.
 
 ## Playbook families
 
@@ -79,7 +81,7 @@ The family names come from `context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM
 | Skill | supported-v2 | U15 | G2 | Rails skill state, no observation (D-0117); unrun, blocking |
 | Escort | unsupported | — | — | D-0117 defers both escort facts to `questv2-m17-205`; unrun, blocking |
 | Dialogue | supported-v2 | U12 | G1 | Current-node `current_position.choices`, choose and lock rules; authored labels are deferred to `questv2-m17-110a`; unrun, blocking |
-| Chain | blocked | U17 | unrun, blocking | Evidence gap: no GameTest specifically exercises single-token acyclic multi-node progression; adding one requires the out-of-lane GameTest path (owner scope decision); unrun, blocking |
+| Chain | blocked | U17 | unrun, blocking | Chain means a run passing through at least two non-terminal nodes (chained stages) before terminal. No GameTest exercises that; adding one requires the out-of-lane GameTest path (owner scope decision); unrun, blocking |
 
 ## Objective combinations
 

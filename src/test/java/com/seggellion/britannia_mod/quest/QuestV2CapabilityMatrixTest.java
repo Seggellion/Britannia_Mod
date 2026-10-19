@@ -42,6 +42,18 @@ class QuestV2CapabilityMatrixTest {
     private static final Set<String> FAMILIES = Set.of(
             "Slay", "Possession", "Deliver", "Craft", "Skill", "Escort", "Dialogue", "Chain");
     private static final Map<String, String> COMBINATIONS = expectedCombinations();
+    private static final Map<String, String> RUNBOOK_PROCEDURES = Map.ofEntries(
+            Map.entry("C01", "supported-v2"), Map.entry("C02", "no-procedure"),
+            Map.entry("C03", "no-procedure"), Map.entry("C04", "supported-v2"),
+            Map.entry("C05", "supported-v2"), Map.entry("H1 retry", "supported-v2"),
+            Map.entry("H2 restart", "supported-v2"), Map.entry("H3 several eligible", "supported-v2"),
+            Map.entry("X1", "supported-v2"), Map.entry("X2", "supported-v2"),
+            Map.entry("X3", "rejection-only"), Map.entry("X4", "rejection-only"),
+            Map.entry("X5", "supported-v2"), Map.entry("X6", "historical-v1"),
+            Map.entry("Deliver", "reference"), Map.entry("Skill", "reference"),
+            Map.entry("Dialogue", "supported-v2"), Map.entry("Chain", "no-procedure"),
+            Map.entry("Slay", "no-procedure"), Map.entry("Possession", "no-procedure"),
+            Map.entry("Craft", "no-procedure"), Map.entry("Escort", "no-procedure"));
 
     @Test
     void matrixRowsHaveCompleteCoverageAllowedMarksAndExistingEvidence() throws Exception {
@@ -55,6 +67,126 @@ class QuestV2CapabilityMatrixTest {
         assertEquals(FAMILIES, families, "playbook-family coverage differs");
         assertEquals(COMBINATIONS.keySet(), combinations, "objective-combination coverage differs");
         validateDocumentation(matrix);
+    }
+
+    @Test
+    void v2StagingProceduresDoNotUseBlockedOrUnsupportedCapabilityTokens() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        validateRunbookProcedures(matrix);
+    }
+
+    private static void validateRunbookProcedures(JsonObject matrix) throws IOException {
+        Map<String, String> capabilityStatuses = new LinkedHashMap<>();
+        for (JsonElement element : matrix.getAsJsonArray("capabilities")) {
+            JsonObject row = element.getAsJsonObject();
+            capabilityStatuses.put(requiredString(row, "token"), requiredString(row, "status"));
+        }
+        assertEquals("supported-v2", capabilityStatuses.get("graph:single_token:1"),
+                "entry-to-terminal procedures require the single-token graph capability");
+        assertEquals("supported-v2", capabilityStatuses.get("graph:acyclic:1"),
+                "entry-to-terminal procedures require the acyclic graph capability");
+        assertEquals("blocked", capabilityStatuses.get("terminal:failure:1"),
+                "failure-terminal evidence remains blocked");
+
+        Map<String, String> combinationStatuses = new LinkedHashMap<>();
+        for (JsonElement element : matrix.getAsJsonArray("objective_combinations")) {
+            JsonObject row = element.getAsJsonObject();
+            String liveRow = optionalString(row, "live_row");
+            if (!liveRow.isBlank()) combinationStatuses.put(liveRow, requiredString(row, "status"));
+        }
+        Map<String, String> familyStatuses = new LinkedHashMap<>();
+        for (JsonElement element : matrix.getAsJsonArray("playbook_families")) {
+            JsonObject row = element.getAsJsonObject();
+            familyStatuses.put(requiredString(row, "family"), requiredString(row, "status"));
+        }
+
+        JsonArray procedureRows = matrix.getAsJsonArray("runbook_procedures");
+        assertNotNull(procedureRows, "runbook_procedures are missing");
+        Map<String, JsonObject> procedures = new LinkedHashMap<>();
+        for (JsonElement element : procedureRows) {
+            JsonObject row = element.getAsJsonObject();
+            String id = requiredString(row, "row");
+            assertTrue(procedures.put(id, row) == null, "duplicate runbook procedure row: " + id);
+        }
+        assertEquals(RUNBOOK_PROCEDURES.keySet(), procedures.keySet(),
+                "C01-C05, H1-H3, X1-X6 and family procedure coverage differs");
+
+        String runbook = Files.readString(RUNBOOK);
+        for (Map.Entry<String, JsonObject> entry : procedures.entrySet()) {
+            String id = entry.getKey();
+            JsonObject procedure = entry.getValue();
+            String kind = requiredString(procedure, "kind");
+            assertEquals(RUNBOOK_PROCEDURES.get(id), kind, "unexpected procedure kind for " + id);
+            Set<String> required = requiredStringSet(procedure, "required_capabilities");
+            boolean executableV2 = kind.equals("supported-v2") || kind.equals("rejection-only");
+            if (executableV2) assertFalse(required.isEmpty(), "v2 procedure declares no capabilities: " + id);
+            else assertTrue(required.isEmpty(), "non-procedure row declares capabilities: " + id);
+            for (String token : required) {
+                assertTrue(capabilityStatuses.containsKey(token),
+                        "runbook procedure requires an unknown capability: " + id + " -> " + token);
+                assertEquals("supported-v2", capabilityStatuses.get(token),
+                        "runbook procedure requires a capability that is not supported-v2: " + id + " -> " + token);
+            }
+
+            String runbookRow = runbook.lines().filter(line -> line.startsWith("| " + id + " |")).findFirst()
+                    .orElseThrow(() -> new AssertionError("runbook procedure row is missing: " + id));
+            if (kind.equals("no-procedure")) {
+                assertTrue(runbookRow.toLowerCase().contains("no staging procedure is claimed"),
+                        "blocked or unsupported row claims a procedure: " + id);
+            } else if (kind.equals("historical-v1")) {
+                assertTrue(runbookRow.contains("v1") && runbookRow.contains("no v2 support"),
+                        "historical row must explicitly claim no v2 support: " + id);
+            } else if (kind.equals("rejection-only")) {
+                assertTrue(runbookRow.contains("Rejection-only") && runbookRow.contains("no support procedure"),
+                        "rejection row is not clearly separated from support: " + id);
+            } else if (kind.equals("reference")) {
+                String reference = requiredString(procedure, "procedure_ref");
+                JsonObject target = procedures.get(reference);
+                assertNotNull(target, "referenced runbook procedure is missing: " + id + " -> " + reference);
+                assertEquals("supported-v2", requiredString(target, "kind"),
+                        "family references a non-supported procedure: " + id);
+            }
+
+            String combinationStatus = combinationStatuses.get(id);
+            if (combinationStatus != null) {
+                assertEquals(combinationStatus.equals("supported-v2") ? "supported-v2" : "no-procedure", kind,
+                        "combination procedure disagrees with its matrix status: " + id);
+            }
+            String family = optionalString(procedure, "family");
+            if (!family.isBlank()) {
+                String familyStatus = familyStatuses.get(family);
+                assertNotNull(familyStatus, "procedure names an unknown family: " + family);
+                if (familyStatus.equals("supported-v2")) {
+                    assertTrue(kind.equals("supported-v2") || kind.equals("reference"),
+                            "supported family lacks a supported procedure: " + family);
+                } else {
+                    assertEquals("no-procedure", kind,
+                            "blocked or unsupported family has a staging procedure: " + family);
+                }
+            }
+        }
+
+        assertTrue(procedures.values().stream().map(row -> requiredStringSet(row, "required_capabilities"))
+                        .noneMatch(tokens -> tokens.contains("terminal:failure:1")),
+                "a runbook procedure requires the blocked failure terminal");
+        String x5 = runbook.lines().filter(line -> line.startsWith("| X5 |")).findFirst().orElseThrow();
+        assertFalse(x5.contains("all/any/sequence") || x5.contains("required counts"),
+                "X5 still claims the blocked sequence/count procedure");
+        assertTrue(x5.contains("`sequence` is blocked and has no staging procedure")
+                        && x5.contains("Count groups are outside the D-0077 enabled set"),
+                "X5 must list sequence and count groups without procedures");
+    }
+
+    private static Set<String> requiredStringSet(JsonObject row, String field) {
+        JsonArray values = row.getAsJsonArray(field);
+        assertNotNull(values, "row has no " + field + ": " + requiredString(row, "row"));
+        Set<String> result = new HashSet<>();
+        for (JsonElement value : values) {
+            String token = value.getAsString();
+            assertFalse(token.isBlank(), "blank " + field + " in " + requiredString(row, "row"));
+            assertTrue(result.add(token), "duplicate " + field + " in " + requiredString(row, "row") + ": " + token);
+        }
+        return result;
     }
 
     private static Set<String> validateRows(JsonArray rows, String keyField) throws IOException {
