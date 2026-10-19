@@ -33,17 +33,25 @@ Allowed NeoForge marks are `supported-v1`, `supported-v2`, `unsupported`, and `b
 | G5 | `QuestV2ConsumerGameTests#anySiblingCarrotsSelectableWithoutPreparingWheat` (`quest_v2_selection_carrots`) |
 | G6 | `QuestV2ConsumerGameTests#identicalItemsSecondObjectiveSelectableWithoutPreparingFirst` (`quest_v2_selection_identical`) |
 
-## Unrun GameTest candidates
+## Recorded matrix GameTest evidence
 
-Task `questv2-m16-134` adds the following source candidates. None has compiled or executed through the required gates in this session. The harness rejects Git ownership under the sandbox account; direct Gradle commands cannot download the wrapper distribution because network access is denied. All five rows retain their blocked marks and all live cells remain `unrun, blocking`. No staging procedure is claimed for these candidates. Their batches and negative controls must execute, and the final-commit gate must report `All 1405 required tests passed`, before these five candidates can support promotion.
+Task `questv2-m16-134` recorded passing harness gates at `3cbcf77552c77b7343bae513c6a3ec00e3b79fa6`: unit `neoforge-unit-20261019T142538Z.log` (4,439 tests) and GameTest `neoforge-gametest-20261019T143303Z.log` (`All 1405 required tests passed`). All five batches below appear in that GameTest gate. These records establish the five promotions; the harness must rerun both gates at the final remediation commit. Every live cell remains `unrun, blocking`; staging procedures are plans for `questv2-m16-208` and `questv2-m16-209`.
 
-| Blocked row | Candidate (not passing evidence) | Required batch |
+| Key / row | GameTest reference | Recorded batch |
 | --- | --- | --- |
-| C02 | `QuestV2MatrixCoverageGameTests#exactlyActionClosesAtQuantityAndCannotOvershoot` | `quest_v2_matrix_c02_exactly` |
-| C03 | `QuestV2MatrixCoverageGameTests#atLeastDeliverConsumesOnlyQuantityAndRetriesSavedResult` | `quest_v2_matrix_c03_at_least` |
-| Chain | `QuestV2MatrixCoverageGameTests#chainEntersTwoNonterminalNodesAndRewardsSuccessOnce` | `quest_v2_matrix_chain` |
-| terminal:failure:1 | `QuestV2MatrixCoverageGameTests#failureChooseRelaysVerbatimNoticeOnceWithoutQuestReward` | `quest_v2_matrix_failure` |
-| group:sequence:1 | `QuestV2MatrixCoverageGameTests#sequenceOpensChildrenInOrderAndUnlocksOnlyAfterLast` | `quest_v2_matrix_sequence` |
+| G7 / C02 | `QuestV2MatrixCoverageGameTests#exactlyActionClosesAtQuantityAndCannotOvershoot` | `quest_v2_matrix_c02_exactly` |
+| G8 / C03 | `QuestV2MatrixCoverageGameTests#atLeastDeliverConsumesOnlyQuantityAndRetriesSavedResult` | `quest_v2_matrix_c03_at_least` |
+| G9 / Chain | `QuestV2MatrixCoverageGameTests#chainEntersTwoNonterminalNodesAndRewardsSuccessOnce` | `quest_v2_matrix_chain` |
+| G10 / terminal:failure:1 | `QuestV2MatrixCoverageGameTests#failureChooseRelaysVerbatimNoticeOnceWithoutQuestReward` | `quest_v2_matrix_failure` |
+| G11 / group:sequence:1 | `QuestV2MatrixCoverageGameTests#sequenceOpensChildrenInOrderAndUnlocksOnlyAfterLast` | `quest_v2_matrix_sequence` |
+
+Counts (supported-v2 / blocked / unsupported):
+
+| Matrix | Supported-v2 | Blocked | Unsupported |
+| --- | --- | --- | --- |
+| Tokens | 23 | 0 | 1 |
+| Families | 4 | 0 | 4 |
+| Combinations | 5 | 0 | 22 |
 
 ## D-0077 enabled tokens
 
@@ -54,10 +62,10 @@ Task `questv2-m16-134` adds the following source candidates. None has compiled o
 | `graph:single_token:1` | supported-v2 | supported-v2 | U17 | G2 | unrun, blocking |
 | `graph:acyclic:1` | supported-v2 | supported-v2 | U17 | G2 | unrun, blocking |
 | `terminal:success:1` | supported-v2 | supported-v2 | U4 | G2 | unrun, blocking |
-| `terminal:failure:1` | supported-v2 | blocked | U18 | unrun, blocking | unrun, blocking |
+| `terminal:failure:1` | supported-v2 | supported-v2 | U18 | G10 | unrun, blocking |
 | `group:all:1` | supported-v2 | supported-v2 | U16 | G6 | unrun, blocking |
 | `group:any:1` | supported-v2 | supported-v2 | U16 | G5 | unrun, blocking |
-| `group:sequence:1` | supported-v2 | blocked | U16 | unrun, blocking | unrun, blocking |
+| `group:sequence:1` | supported-v2 | supported-v2 | U16 | G11 | unrun, blocking |
 | `quantity:target_set:1` | supported-v2 | supported-v2 | U6 | G3 | unrun, blocking |
 | `comparator:at_least:1` | supported-v2 | supported-v2 | U15 | G3 | unrun, blocking |
 | `comparator:exactly:1` | supported-v2 | supported-v2 | U15 | G2 | unrun, blocking |
@@ -76,9 +84,9 @@ Task `questv2-m16-134` adds the following source candidates. None has compiled o
 
 The token matrix describes parser/runtime capability. It does not make every Cartesian objective combination publishable. D-0115 and D-0117 restrict the M16 combinations below. In particular, `skill_attainment/current_possession/at_least` needs no observation: Rails evaluates its own skill state after the existing skill endpoint receives the gain.
 
-Rails 126b marks all 24 tokens `supported-v2`; the Rails column retains every producer mark even where NeoForge differs. NeoForge marks `comparator:at_most:1` `unsupported`: `QuestV2Protocol.parseRequirements` refuses `at_most` for action, deliver, and skill attainment (lines 60-67), and every Rails combination using it is `refused-at-publication`. U15 proves all three refusals. Rails also marks `group:sequence:1` `supported-v2`; NeoForge blocks that token because its new sequence GameTest has not run in a recorded gate. Rails marks `terminal:failure:1` `supported-v2` while NeoForge keeps it blocked because its new failure-terminal GameTest has not run in a recorded gate; no supported runbook procedure requires one.
+Rails 126b marks all 24 tokens `supported-v2`; the Rails column retains every producer mark even where NeoForge differs. NeoForge marks `comparator:at_most:1` `unsupported`: `QuestV2Protocol.parseRequirements` refuses `at_most` for action, deliver, and skill attainment (lines 60-67), and every Rails combination using it is `refused-at-publication`. U15 proves all three refusals. G10 proves failure-terminal notice relay and client removal without a quest reward; G11 proves ordered sequence activations and choice unlocking only after the last child. Both tokens are now supported-v2.
 
-U17 keeps one `run_public_id` while a later revision presents a distinct `current_position.node_public_id`. G2 runs one run with one current position; after action, deliver and skill completion, `handleQuestV2Choose` moves that run forward from its current node into its terminal success node. Its loopback serves a `node_reward` delivery and, at terminal, the `quest_reward` delivery, and the test asserts that each applies once with permanent proof. This supports the single-token forward move used by C01, C04, and C05; it does not support a Chain representative.
+U17 keeps one `run_public_id` while a later revision presents a distinct `current_position.node_public_id`. G2 runs one run with one current position; after action, deliver and skill completion, `handleQuestV2Choose` moves that run forward from its current node into its terminal success node. Its loopback serves a `node_reward` delivery and, at terminal, the `quest_reward` delivery, and the test asserts that each applies once with permanent proof. This supports the single-token forward move used by C01, C04, and C05. G9 separately proves the Chain representative across two non-terminal nodes, distinct durable choices, closed prior activation, permanent node/quest reward proofs and one terminal notice.
 
 ## Playbook families
 
@@ -93,7 +101,7 @@ The family names come from `context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM
 | Skill | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | supported-v2 | U15 | G2 | Rails skill state, no observation (D-0117); unrun, blocking |
 | Escort | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | unsupported | — | — | D-0117 defers both escort facts to `questv2-m17-205`; unrun, blocking |
 | Dialogue | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | supported-v2 | U12 | G1 | Current-node `current_position.choices`, choose and lock rules; authored labels are deferred to `questv2-m17-110a`; unrun, blocking |
-| Chain | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | blocked | U17 | unrun, blocking | Chain means a run passing through at least two non-terminal nodes (chained stages) before terminal. The new Chain GameTest is unrun; no passing recorded gate proves it; unrun, blocking |
+| Chain | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | supported-v2 | U17 | G9 | One run through two non-terminal nodes before success, with node and quest rewards applied once; unrun, blocking |
 
 ## Objective combinations
 
@@ -102,7 +110,7 @@ The family names come from `context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM
 | Objective | Policy | Comparator | Rails mark | NeoForge mark | Unit | GameTest | Live |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | action | event_count | at_least | supported-v2 | supported-v2 | U15 | G3 | C01 — unrun, blocking |
-| action | event_count | exactly | supported-v2 | blocked | U15 | unrun, blocking | C02 — unrun, blocking; exact-combination GameTest candidate is unrun |
+| action | event_count | exactly | supported-v2 | supported-v2 | U15 | G7 | C02 — unrun, blocking |
 | action | event_count | at_most | refused-at-publication | unsupported | — | — | unrun, blocking |
 | action | current_possession | at_least | refused-at-publication | unsupported | — | — | unrun, blocking |
 | action | current_possession | exactly | refused-at-publication | unsupported | — | — | unrun, blocking |
@@ -116,7 +124,7 @@ The family names come from `context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM
 | deliver | current_possession | at_least | refused-at-publication | unsupported | — | — | unrun, blocking |
 | deliver | current_possession | exactly | refused-at-publication | unsupported | — | — | unrun, blocking |
 | deliver | current_possession | at_most | refused-at-publication | unsupported | — | — | unrun, blocking |
-| deliver | consumption | at_least | supported-v2 | blocked | U15 | unrun, blocking | C03 — unrun, blocking; exact-combination GameTest candidate is unrun |
+| deliver | consumption | at_least | supported-v2 | supported-v2 | U15 | G8 | C03 — unrun, blocking |
 | deliver | consumption | exactly | supported-v2 | supported-v2 | U15 | G2 | C04 — unrun, blocking |
 | deliver | consumption | at_most | refused-at-publication | unsupported | — | — | unrun, blocking |
 | skill_attainment | event_count | at_least | refused-at-publication | unsupported | — | — | unrun, blocking |

@@ -60,14 +60,15 @@ class QuestV2CapabilityMatrixTest {
             Map.entry("reference:item:1", "supported-v2"), Map.entry("reference:npc:1", "supported-v2"));
     private static final Map<String, String> COMBINATIONS = expectedCombinations();
     private static final Map<String, String> RUNBOOK_PROCEDURES = Map.ofEntries(
-            Map.entry("C01", "supported-v2"), Map.entry("C02", "no-procedure"),
-            Map.entry("C03", "no-procedure"), Map.entry("C04", "supported-v2"),
+            Map.entry("C01", "supported-v2"), Map.entry("C02", "supported-v2"),
+            Map.entry("C03", "supported-v2"), Map.entry("C04", "supported-v2"),
             Map.entry("C05", "supported-v2"), Map.entry("H1 retry", "supported-v2"),
             Map.entry("H2 restart", "supported-v2"), Map.entry("H3 several eligible", "supported-v2"),
             Map.entry("X1", "supported-v2"), Map.entry("X2", "supported-v2"),
             Map.entry("X3", "rejection-only"), Map.entry("X4a", "rejection-only"),
             Map.entry("X4b", "rejection-only"),
             Map.entry("X5", "supported-v2"), Map.entry("X6", "historical-v1"),
+            Map.entry("X7", "supported-v2"),
              Map.entry("L1", "historical-v1"), Map.entry("L2", "historical-v1"),
              Map.entry("L3", "historical-v1"), Map.entry("L4", "historical-v1"),
              Map.entry("L5", "historical-v1"), Map.entry("L6", "historical-v1"),
@@ -77,12 +78,12 @@ class QuestV2CapabilityMatrixTest {
              Map.entry("R3", "historical-v1"), Map.entry("R4", "historical-v1"),
              Map.entry("R5", "historical-v1"),
             Map.entry("Deliver", "reference"), Map.entry("Skill", "reference"),
-            Map.entry("Dialogue", "supported-v2"), Map.entry("Chain", "no-procedure"),
+            Map.entry("Dialogue", "supported-v2"), Map.entry("Chain", "supported-v2"),
             Map.entry("Slay", "no-procedure"), Map.entry("Possession", "no-procedure"),
             Map.entry("Craft", "no-procedure"), Map.entry("Escort", "no-procedure"));
     private static final Set<String> PROCEDURE_EXERCISES = Set.of(
             "acceptance", "observation", "hand-in", "skill-gain", "choice",
-            "terminal-success", "delivery", "reissue");
+            "terminal-success", "terminal-failure", "delivery", "reissue");
     private static final Map<String, List<String>> NEGATED_OBJECTIVE_EXERCISE_PHRASES = Map.of(
             "C05", List.of("send no v2 observation", "observations=0"));
 
@@ -98,22 +99,21 @@ class QuestV2CapabilityMatrixTest {
         assertEquals(FAMILIES, families, "playbook-family coverage differs");
         assertEquals(COMBINATIONS.keySet(), combinations, "objective-combination coverage differs");
         assertStatusCounts(matrix.getAsJsonArray("capabilities"), Map.of(
-                "supported-v2", 21, "blocked", 2, "unsupported", 1));
+                "supported-v2", 23, "blocked", 0, "unsupported", 1));
         assertStatusCounts(matrix.getAsJsonArray("playbook_families"), Map.of(
-                "supported-v2", 3, "blocked", 1, "unsupported", 4));
+                "supported-v2", 4, "blocked", 0, "unsupported", 4));
         assertStatusCounts(matrix.getAsJsonArray("objective_combinations"), Map.of(
-                "supported-v2", 3, "blocked", 2, "unsupported", 22));
+                "supported-v2", 5, "blocked", 0, "unsupported", 22));
         Set<String> blockedRows = new HashSet<>();
         collectBlockedRows(matrix.getAsJsonArray("capabilities"), "token", blockedRows);
         collectBlockedRows(matrix.getAsJsonArray("playbook_families"), "family", blockedRows);
         collectBlockedRows(matrix.getAsJsonArray("objective_combinations"), "live_row", blockedRows);
-        assertEquals(Set.of("C02", "C03", "Chain", "terminal:failure:1", "group:sequence:1"), blockedRows,
-                "the five owner-blocked rows changed");
+        assertEquals(Set.of(), blockedRows, "all five evidenced rows must be promoted");
         validateDocumentation(matrix);
     }
 
     @Test
-    void unrunMatrixCandidatesExistButDoNotClaimSupportedEvidence() throws Exception {
+    void promotedMatrixRowsNameTheirRequiredGameTestsInDistinctBatches() throws Exception {
         JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
         Map<String, String> methods = Map.of(
                 "C02", "exactlyActionClosesAtQuantityAndCannotOvershoot",
@@ -134,15 +134,15 @@ class QuestV2CapabilityMatrixTest {
                 String key = section.equals("capabilities") ? optionalString(row, "token")
                         : section.equals("playbook_families") ? optionalString(row, "family") : optionalString(row, "live_row");
                 if (!methods.containsKey(key)) continue;
-                assertTrue(found.add(key), "duplicate candidate row: " + key);
-                assertEquals("blocked", requiredString(row, "status"), "unrun source is not executed evidence: " + key);
-                assertEquals("unrun, blocking", requiredString(row, "gametest"));
+                assertTrue(found.add(key), "duplicate promoted row: " + key);
+                assertEquals("supported-v2", requiredString(row, "status"), "recorded passing evidence: " + key);
                 String reference = "QuestV2MatrixCoverageGameTests#" + methods.get(key);
-                assertTrue(requiredString(row, "blocking_decision").contains(reference), "blocker must name its unrun candidate");
+                assertEquals(reference, requiredString(row, "gametest"));
+                assertFalse(row.has("blocking_decision"), "promoted row retains a blocker: " + key);
                 Pattern declaration = Pattern.compile("@GameTest\\(template = \\\"service_npc_spawn_test_empty\\\", batch = \\\""
                         + Pattern.quote(batches.get(key)) + "\\\", timeoutTicks = 1800\\)\\s+public static void "
                         + Pattern.quote(methods.get(key)) + "\\(GameTestHelper helper\\)");
-                assertTrue(declaration.matcher(source).find(), "candidate must be a required test in its own batch: " + reference);
+                assertTrue(declaration.matcher(source).find(), "evidence must be a required test in its own batch: " + reference);
             }
         }
         assertEquals(methods.keySet(), found);
@@ -160,12 +160,22 @@ class QuestV2CapabilityMatrixTest {
         JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
         String runbook = Files.readString(RUNBOOK);
 
-        assertInvalidProcedure(matrix, runbook, "H1 retry", procedure -> {
+        JsonObject blockedCombination = deepCopy(matrix);
+        for (JsonElement element : blockedCombination.getAsJsonArray("objective_combinations")) {
+            JsonObject row = element.getAsJsonObject();
+            if ("C03".equals(optionalString(row, "live_row"))) row.addProperty("status", "blocked");
+        }
+        JsonArray reorderedProcedures = new JsonArray();
+        reorderedProcedures.add(deepCopy(findProcedure(blockedCombination, "H1 retry")));
+        removeProcedure(blockedCombination, "H1 retry");
+        reorderedProcedures.addAll(blockedCombination.getAsJsonArray("runbook_procedures"));
+        blockedCombination.add("runbook_procedures", reorderedProcedures);
+        assertInvalidProcedure(blockedCombination, runbook, "H1 retry", procedure -> {
             procedure.remove("combinations");
             JsonArray combinations = new JsonArray();
             combinations.add("deliver/consumption/at_least");
             procedure.add("combinations", combinations);
-        });
+        }, "v2 procedure depends on a combination that is not supported-v2: H1 retry");
         assertInvalidProcedure(matrix, runbook, "H1 retry", procedure -> {
             procedure.remove("combinations");
             JsonArray combinations = new JsonArray();
@@ -186,6 +196,29 @@ class QuestV2CapabilityMatrixTest {
             combinations.add("deliver/consumption/exactly");
             procedure.add("combinations", combinations);
         });
+    }
+
+    @Test
+    void promotedProceduresRejectMissingCapabilitiesAndBlockedRowsStillRequireEvidence() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+        for (Map.Entry<String, String> dependency : Map.of(
+                "C02", "comparator:exactly:1", "C03", "reference:npc:1",
+                "Chain", "reference:action:1", "X7", "terminal:failure:1",
+                "X5", "group:sequence:1").entrySet()) {
+            assertInvalidProcedure(matrix, runbook, dependency.getKey(), procedure ->
+                    procedure.getAsJsonArray("required_capabilities")
+                            .remove(new JsonPrimitive(dependency.getValue())));
+        }
+        JsonObject blocked = deepCopy(matrix.getAsJsonArray("capabilities").get(0).getAsJsonObject());
+        blocked.addProperty("status", "blocked");
+        blocked.addProperty("gametest", "unrun, blocking");
+        assertThrows(AssertionError.class, () -> validateCommon(blocked, "schema:1"));
+        blocked.addProperty("blocking_decision", "in-memory negative control");
+        validateCommon(blocked, "schema:1");
+        blocked.addProperty("gametest", requiredString(
+                matrix.getAsJsonArray("capabilities").get(0).getAsJsonObject(), "gametest"));
+        assertThrows(AssertionError.class, () -> validateCommon(blocked, "schema:1"));
     }
 
     @Test
@@ -353,8 +386,8 @@ class QuestV2CapabilityMatrixTest {
                 "entry-to-terminal procedures require the single-token graph capability");
         assertEquals("supported-v2", capabilityStatuses.get("graph:acyclic:1"),
                 "entry-to-terminal procedures require the acyclic graph capability");
-        assertEquals("blocked", capabilityStatuses.get("terminal:failure:1"),
-                "failure-terminal evidence remains blocked");
+        assertEquals("supported-v2", capabilityStatuses.get("terminal:failure:1"),
+                "failure-terminal procedure requires recorded passing evidence");
 
         Map<String, String> combinationStatuses = new LinkedHashMap<>();
         for (JsonElement element : matrix.getAsJsonArray("objective_combinations")) {
@@ -379,7 +412,7 @@ class QuestV2CapabilityMatrixTest {
             assertTrue(procedures.put(id, row) == null, "duplicate runbook procedure row: " + id);
         }
         assertEquals(expectedProcedures.keySet(), procedures.keySet(),
-                "C01-C05, H1-H3, X1-X6 and family procedure coverage differs");
+                "C01-C05, H1-H3, X1-X7 and family procedure coverage differs");
 
         for (Map.Entry<String, JsonObject> entry : procedures.entrySet()) {
             String id = entry.getKey();
@@ -438,6 +471,10 @@ class QuestV2CapabilityMatrixTest {
                     assertTrue(required.contains("terminal:success:1"),
                             "terminal-success procedure omits terminal:success:1: " + id);
                 }
+                if (exercises.contains("terminal-failure")) {
+                    assertTrue(required.contains("terminal:failure:1"),
+                            "terminal-failure procedure omits terminal:failure:1: " + id);
+                }
                 if (exercises.contains("delivery")) {
                     assertTrue(required.contains("reward:item:1"),
                             "reward/refund procedure omits reward:item:1: " + id);
@@ -450,6 +487,8 @@ class QuestV2CapabilityMatrixTest {
 
             String runbookRow = runbook.lines().filter(line -> line.startsWith("| " + id + " |")).findFirst()
                     .orElseThrow(() -> new AssertionError("runbook procedure row is missing: " + id));
+            assertTrue(runbookRow.endsWith("| unrun, blocking |"),
+                    "procedure must retain its unrun live result: " + id);
             if (executableV2) {
                 Set<String> exercises = requiredStringSet(procedure, "procedure_exercises");
                 assertEquals(exercises, runbookExerciseLabel(runbookRow, id),
@@ -499,15 +538,19 @@ class QuestV2CapabilityMatrixTest {
             }
         }
 
-        assertTrue(procedures.values().stream().map(row -> requiredStringSet(row, "required_capabilities"))
-                        .noneMatch(tokens -> tokens.contains("terminal:failure:1")),
-                "a runbook procedure requires the blocked failure terminal");
+        assertTrue(requiredStringSet(procedures.get("X7"), "required_capabilities").contains("terminal:failure:1"),
+                "X7 must declare the supported failure terminal");
+        assertTrue(requiredStringSet(procedures.get("X7"), "procedure_exercises").contains("terminal-failure"),
+                "X7 must exercise the failure terminal");
+        assertTrue(requiredStringSet(procedures.get("X5"), "required_capabilities")
+                        .containsAll(Set.of("group:all:1", "group:any:1", "group:sequence:1")),
+                "X5 must declare all three supported group compositions");
         String x5 = runbook.lines().filter(line -> line.startsWith("| X5 |")).findFirst().orElseThrow();
-        assertFalse(x5.contains("all/any/sequence") || x5.contains("required counts"),
-                "X5 still claims the blocked sequence/count procedure");
-        assertTrue(x5.contains("`sequence` is blocked and has no staging procedure")
+        assertFalse(x5.contains("`sequence` is blocked") || x5.contains("required counts"),
+                "X5 must support sequence without claiming count groups");
+        assertTrue(x5.contains("`sequence` groups")
                         && x5.contains("Count groups are outside the D-0077 enabled set"),
-                "X5 must list sequence and count groups without procedures");
+                "X5 must include sequence and keep count groups outside scope");
     }
 
     private static void assertInvalidProcedure(JsonObject matrix, String runbook, String row,
@@ -700,6 +743,7 @@ class QuestV2CapabilityMatrixTest {
                     "blocked row must not claim GameTest coverage: " + key);
         }
         if (status.equals("supported-v1") || status.equals("supported-v2")) {
+            assertFalse(row.has("blocking_decision"), "supported row retains a blocking_decision: " + key);
             assertSourceReference(row, "unit_test", ROOT.resolve("src/test/java"), key);
             assertSourceReference(row, "gametest", ROOT.resolve("src/main/java"), key);
             assertFalse(requiredString(row, "unit_exercises").isBlank(),
@@ -744,6 +788,10 @@ class QuestV2CapabilityMatrixTest {
     private static void validateDocumentation(JsonObject matrix) throws IOException {
         String markdown = Files.readString(MATRIX_MARKDOWN);
         String runbook = Files.readString(RUNBOOK);
+        for (String counts : List.of("| Tokens | 23 | 0 | 1 |", "| Families | 4 | 0 | 4 |",
+                "| Combinations | 5 | 0 | 22 |")) {
+            assertTrue(markdown.lines().anyMatch(counts::equals), "Markdown counts differ: " + counts);
+        }
 
         for (JsonElement element : matrix.getAsJsonArray("capabilities")) {
             JsonObject row = element.getAsJsonObject();
@@ -793,7 +841,7 @@ class QuestV2CapabilityMatrixTest {
                         "supported combination is marked blocked in the runbook: " + liveRow);
             }
         }
-        assertEquals(Map.of("C01", "supported-v2", "C02", "blocked", "C03", "blocked",
+        assertEquals(Map.of("C01", "supported-v2", "C02", "supported-v2", "C03", "supported-v2",
                 "C04", "supported-v2", "C05", "supported-v2"), liveRows,
                 "runbook combination marks differ from the audited evidence result");
     }
@@ -804,6 +852,7 @@ class QuestV2CapabilityMatrixTest {
             String status = requiredString(element.getAsJsonObject(), "status");
             actual.merge(status, 1, Integer::sum);
         }
+        expected.keySet().forEach(status -> actual.putIfAbsent(status, 0));
         assertEquals(expected, actual, "matrix support-label counts changed");
     }
 
