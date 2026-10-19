@@ -65,7 +65,7 @@ class QuestV2CapabilityMatrixTest {
             Map.entry("C05", "supported-v2"), Map.entry("H1 retry", "supported-v2"),
             Map.entry("H2 restart", "supported-v2"), Map.entry("H3 several eligible", "supported-v2"),
             Map.entry("X1", "supported-v2"), Map.entry("X2", "supported-v2"),
-            Map.entry("X3", "rejection-only"), Map.entry("X4a", "rejection-only"),
+            Map.entry("X3", "publication-refusal"), Map.entry("X4a", "rejection-only"),
             Map.entry("X4b", "rejection-only"),
             Map.entry("X5", "supported-v2"), Map.entry("X6", "historical-v1"),
             Map.entry("X7", "supported-v2"),
@@ -79,8 +79,27 @@ class QuestV2CapabilityMatrixTest {
              Map.entry("R5", "historical-v1"),
             Map.entry("Deliver", "reference"), Map.entry("Skill", "reference"),
             Map.entry("Dialogue", "supported-v2"), Map.entry("Chain", "supported-v2"),
-            Map.entry("Slay", "no-procedure"), Map.entry("Possession", "no-procedure"),
-            Map.entry("Craft", "no-procedure"), Map.entry("Escort", "no-procedure"));
+            Map.entry("Slay", "publication-refusal"), Map.entry("Possession", "publication-refusal"),
+            Map.entry("Craft", "publication-refusal"), Map.entry("Escort", "publication-refusal"));
+    private static final Map<String, Map<String, String>> PUBLICATION_REFUSAL_CASES = Map.of(
+            "X3", Map.of("outside_policy_enabled", "unsupported_capability",
+                    "enabled_token_absent_from_pinned_evidence", "unsupported_shard_capability"),
+            "Slay", Map.of("outside_policy_enabled", "unsupported_capability"),
+            "Possession", Map.of("outside_policy_enabled", "unsupported_capability"),
+            "Craft", Map.of("outside_policy_enabled", "unsupported_capability"),
+            "Escort", Map.of("outside_policy_enabled", "unsupported_capability"));
+    private static final Map<String, Map<String, String>> PUBLICATION_REFUSAL_TOKENS = Map.of(
+            "X3", Map.of("outside_policy_enabled", "group:optional:1",
+                    "enabled_token_absent_from_pinned_evidence", "objective:action:1"),
+            "Slay", Map.of("outside_policy_enabled", "objective:kill:1"),
+            "Possession", Map.of("outside_policy_enabled", "objective:item_possession:1"),
+            "Craft", Map.of("outside_policy_enabled", "objective:craft:1"),
+            "Escort", Map.of("outside_policy_enabled", "objective:escort:1"));
+    private static final Map<String, String> DEFERRED_FAMILY_OBJECTIVE_TYPES = Map.of(
+            "Slay", "kill", "Possession", "item_possession", "Craft", "craft", "Escort", "escort");
+    private static final Set<String> NOTHING_CREATED = Set.of(
+            "version", "publication", "availability_event", "offer", "run");
+    private static final Set<String> UNREACHABLE_SCENARIOS = Set.of("U1", "U2", "U3", "U4", "U5");
     private static final Set<String> PROCEDURE_EXERCISES = Set.of(
             "acceptance", "observation", "hand-in", "skill-gain", "choice",
             "terminal-success", "terminal-failure", "delivery", "reissue");
@@ -110,6 +129,9 @@ class QuestV2CapabilityMatrixTest {
         collectBlockedRows(matrix.getAsJsonArray("objective_combinations"), "live_row", blockedRows);
         assertEquals(Set.of(), blockedRows, "all five evidenced rows must be promoted");
         validateDocumentation(matrix);
+        validateArtifactBinding(matrix, Files.readString(RUNBOOK));
+        validateUnreachableScenarios(matrix, Files.readString(RUNBOOK));
+        validateRevocationOrder(matrix, Files.readString(RUNBOOK));
     }
 
     @Test
@@ -347,6 +369,102 @@ class QuestV2CapabilityMatrixTest {
     }
 
     @Test
+    void publicationRefusalRowsRejectRuntimeClaimsWrongCodesAndIncompleteProof() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+
+        assertInvalidProcedure(matrix, runbook, "X3", procedure ->
+                        procedure.add("procedure_exercises", new JsonArray()),
+                "publication-refusal row declares a runtime field: X3 -> procedure_exercises");
+        assertInvalidProcedure(matrix, runbook, "X3", procedure -> {
+            JsonArray combinations = new JsonArray();
+            combinations.add("action/event_count/at_least");
+            procedure.add("combinations", combinations);
+        }, "publication-refusal row declares a runtime field: X3 -> combinations");
+        assertInvalidProcedure(matrix, runbook, "X3", procedure ->
+                        procedure.addProperty("rejection_kind", "absent"),
+                "publication-refusal row declares a runtime field: X3 -> rejection_kind");
+        assertInvalidProcedure(matrix, runbook, "X3", procedure ->
+                        procedure.getAsJsonArray("publication_refusal_cases").get(0).getAsJsonObject()
+                                .addProperty("expected_code", "unsupported_shard_capability"),
+                "publication-refusal cases differ for X3");
+        assertInvalidProcedure(matrix, runbook, "X3", procedure ->
+                        procedure.getAsJsonArray("proves_absent").remove(new JsonPrimitive("run")),
+                "publication-refusal row must prove nothing was created: X3");
+        assertInvalidProcedure(matrix, runbook, "Slay", procedure ->
+                        procedure.addProperty("representative_objective_type", "action"),
+                "deferred family objective type differs: Slay");
+    }
+
+    @Test
+    void artifactBindingRejectsCandidateAndEarlierProvenanceDrift() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+
+        JsonObject wrongCandidate = deepCopy(matrix);
+        wrongCandidate.getAsJsonObject("exact_artifact").addProperty("size_bytes", 36348475L);
+        assertValidationFailure(() -> validateArtifactBinding(wrongCandidate, runbook),
+                "exact artifact size differs");
+
+        JsonObject relabelledEarlier = deepCopy(matrix);
+        relabelledEarlier.getAsJsonObject("earlier_artifact").addProperty("deploy_target", true);
+        assertValidationFailure(() -> validateArtifactBinding(relabelledEarlier, runbook),
+                "earlier artifact must not be the deploy target");
+
+        assertValidationFailure(() -> validateArtifactBinding(matrix,
+                        runbook.replace("Stop if either observed digest differs.", "Continue on mismatch.")),
+                "digest-mismatch stop rule is missing");
+    }
+
+    @Test
+    void unreachableScenariosRejectMissingRulesOrNonBlockingResults() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+
+        JsonObject missing = deepCopy(matrix);
+        missing.getAsJsonArray("unreachable_scenarios").remove(0);
+        assertValidationFailure(() -> validateUnreachableScenarios(missing, runbook),
+                "unreachable scenario coverage differs");
+
+        JsonObject passed = deepCopy(matrix);
+        passed.getAsJsonArray("unreachable_scenarios").get(0).getAsJsonObject()
+                .addProperty("status", "passed");
+        assertValidationFailure(() -> validateUnreachableScenarios(passed, runbook),
+                "unreachable scenario must remain unrun, blocking: U1");
+
+        JsonObject noRule = deepCopy(matrix);
+        noRule.getAsJsonArray("unreachable_scenarios").get(0).getAsJsonObject().remove("rule");
+        assertValidationFailure(() -> validateUnreachableScenarios(noRule, runbook),
+                "unreachable scenario has no Rails rule: U1");
+    }
+
+    @Test
+    void x4ShapeAndRevocationOrderingRejectDrift() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+
+        assertEquals("rejection-only", requiredString(findProcedure(matrix, "X4a"), "kind"));
+        assertEquals("objective:action:1", requiredString(findProcedure(matrix, "X4a"), "rejection_target"));
+        assertEquals(Set.of("action/event_count/at_least"),
+                procedureCombinationBindings(findProcedure(matrix, "X4a")));
+        assertEquals("rejection-only", requiredString(findProcedure(matrix, "X4b"), "kind"));
+        assertEquals("objective:deliver:1", requiredString(findProcedure(matrix, "X4b"), "rejection_target"));
+        assertEquals(Set.of("deliver/consumption/exactly"),
+                procedureCombinationBindings(findProcedure(matrix, "X4b")));
+
+        JsonObject notLast = deepCopy(matrix);
+        notLast.getAsJsonObject("revocation_order").addProperty("revocations_run_last", false);
+        assertValidationFailure(() -> validateRevocationOrder(notLast, runbook),
+                "revocations must run last");
+
+        JsonObject noWholeResponse = deepCopy(matrix);
+        noWholeResponse.getAsJsonObject("revocation_order")
+                .addProperty("offers_after_revocation", "individual refusal");
+        assertValidationFailure(() -> validateRevocationOrder(noWholeResponse, runbook),
+                "post-revocation offers behavior differs");
+    }
+
+    @Test
     void requiredProducerConsumerAndEvidenceFieldsCannotBeOmitted() throws Exception {
         JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
         JsonObject withoutRailsMark = deepCopy(matrix);
@@ -479,6 +597,8 @@ class QuestV2CapabilityMatrixTest {
                     assertTrue(required.contains("reward:item:1"),
                             "reward/refund procedure omits reward:item:1: " + id);
                 }
+            } else if (kind.equals("publication-refusal")) {
+                validatePublicationRefusalProcedure(procedure);
             } else if (kind.equals("historical-v1")) {
                 assertTrue(procedureCombinationBindings(procedure).isEmpty()
                                 && !optionalBoolean(procedure, "objective_free"),
@@ -503,6 +623,16 @@ class QuestV2CapabilityMatrixTest {
             if (kind.equals("no-procedure")) {
                 assertTrue(runbookRow.toLowerCase().contains("no staging procedure is claimed"),
                         "blocked or unsupported row claims a procedure: " + id);
+            } else if (kind.equals("publication-refusal")) {
+                assertTrue(runbookRow.contains("Publication-refusal")
+                                && runbookRow.contains("no runtime exercise"),
+                        "publication-refusal row claims runtime evidence: " + id);
+                for (JsonElement refusalElement : procedure.getAsJsonArray("publication_refusal_cases")) {
+                    JsonObject refusal = refusalElement.getAsJsonObject();
+                    assertTrue(runbookRow.contains("`" + requiredString(refusal, "required_token") + "`")
+                                    && runbookRow.contains("`" + requiredString(refusal, "expected_code") + "`"),
+                            "runbook publication refusal differs from JSON: " + id);
+                }
             } else if (kind.equals("historical-v1")) {
                 assertTrue(runbookRow.contains("v1") && runbookRow.contains("no v2 support"),
                         "historical row must explicitly claim no v2 support: " + id);
@@ -532,8 +662,8 @@ class QuestV2CapabilityMatrixTest {
                     assertTrue(kind.equals("supported-v2") || kind.equals("reference"),
                             "supported family lacks a supported procedure: " + family);
                 } else {
-                    assertEquals("no-procedure", kind,
-                            "blocked or unsupported family has a staging procedure: " + family);
+                    assertEquals("publication-refusal", kind,
+                            "unsupported family lacks its publication-refusal check: " + family);
                 }
             }
         }
@@ -551,6 +681,42 @@ class QuestV2CapabilityMatrixTest {
         assertTrue(x5.contains("`sequence` groups")
                         && x5.contains("Count groups are outside the D-0077 enabled set"),
                 "X5 must include sequence and keep count groups outside scope");
+    }
+
+    private static void validatePublicationRefusalProcedure(JsonObject procedure) {
+        String id = requiredString(procedure, "row");
+        for (String forbidden : List.of("procedure_exercises", "combination", "combinations",
+                "objective_free", "objective_free_reason", "rejection_kind", "rejection_target")) {
+            assertFalse(procedure.has(forbidden),
+                    "publication-refusal row declares a runtime field: " + id + " -> " + forbidden);
+        }
+        assertEquals(NOTHING_CREATED, requiredStringSet(procedure, "proves_absent"),
+                "publication-refusal row must prove nothing was created: " + id);
+
+        JsonArray cases = procedure.getAsJsonArray("publication_refusal_cases");
+        assertNotNull(cases, "publication-refusal row has no cases: " + id);
+        assertFalse(cases.isEmpty(), "publication-refusal row has no cases: " + id);
+        Map<String, String> codes = new LinkedHashMap<>();
+        Map<String, String> tokens = new LinkedHashMap<>();
+        for (JsonElement element : cases) {
+            JsonObject refusal = element.getAsJsonObject();
+            String caseName = requiredString(refusal, "case");
+            assertTrue(codes.put(caseName, requiredString(refusal, "expected_code")) == null,
+                    "duplicate publication-refusal case: " + id + " -> " + caseName);
+            tokens.put(caseName, requiredString(refusal, "required_token"));
+        }
+        assertEquals(PUBLICATION_REFUSAL_CASES.get(id), codes,
+                "publication-refusal cases differ for " + id);
+        assertEquals(PUBLICATION_REFUSAL_TOKENS.get(id), tokens,
+                "publication-refusal tokens differ for " + id);
+        String familyObjective = DEFERRED_FAMILY_OBJECTIVE_TYPES.get(id);
+        if (familyObjective != null) {
+            assertEquals(familyObjective, requiredString(procedure, "representative_objective_type"),
+                    "deferred family objective type differs: " + id);
+        } else {
+            assertFalse(procedure.has("representative_objective_type"),
+                    "X3 must not claim a deferred family objective type");
+        }
     }
 
     private static void assertInvalidProcedure(JsonObject matrix, String runbook, String row,
@@ -764,6 +930,94 @@ class QuestV2CapabilityMatrixTest {
             assertTrue(requiredString(row, "note").contains("refuses at_most"),
                     "at_most must record NeoForge's refusal reason");
         }
+    }
+
+    private static void validateArtifactBinding(JsonObject matrix, String runbook) {
+        assertEquals(2, matrix.get("schema_version").getAsInt(), "matrix schema version differs");
+        JsonObject exact = matrix.getAsJsonObject("exact_artifact");
+        assertNotNull(exact, "exact artifact binding is missing");
+        assertEquals("f7e86f1f3e9ab3405fd36b0847b0013d84ac6485", requiredString(exact, "commit"),
+                "exact artifact commit differs");
+        assertEquals("patch-19", requiredString(exact, "branch"), "exact artifact branch differs");
+        assertEquals("questv2-m16-134", requiredString(exact, "after_task"),
+                "exact artifact predecessor differs");
+        assertEquals("britannia_mod-0.1.8c-all.jar", requiredString(exact, "file"),
+                "exact artifact file differs");
+        assertEquals(36348474L, exact.get("size_bytes").getAsLong(), "exact artifact size differs");
+        assertEquals("82ddbd27cf5c541df41f9a3c48af7c07f0a28e0cb5540bd8cc32bfc8cb3591cb",
+                requiredString(exact, "sha256"), "exact artifact SHA-256 differs");
+        assertEquals("operator on the host", requiredString(exact, "built_by"),
+                "exact artifact builder differs");
+        assertFalse(optionalBoolean(exact, "reproducible"), "exact artifact must remain non-reproducible");
+        assertTrue(requiredString(exact, "release_status").contains("not an approved production release"),
+                "exact artifact is mislabelled as a production release");
+
+        JsonObject earlier = matrix.getAsJsonObject("earlier_artifact");
+        assertNotNull(earlier, "earlier artifact provenance is missing");
+        assertEquals("3c703a578dd6a4dada9feeef49e6076e3c6a7b46", requiredString(earlier, "commit"),
+                "earlier artifact commit differs");
+        assertEquals("questv2-m16-132a", requiredString(earlier, "after_task"),
+                "earlier artifact provenance differs");
+        assertEquals(36348472L, earlier.get("size_bytes").getAsLong(), "earlier artifact size differs");
+        assertEquals("57f344bcdae06c91595638dec055fc76a423b1f2df96941822d719fce2c5a964",
+                requiredString(earlier, "sha256"), "earlier artifact SHA-256 differs");
+        assertTrue(optionalBoolean(earlier, "preserved"), "earlier artifact must remain preserved");
+        assertFalse(optionalBoolean(earlier, "deploy_target"),
+                "earlier artifact must not be the deploy target");
+
+        assertTrue(runbook.contains("Stop if either observed digest differs."),
+                "digest-mismatch stop rule is missing");
+        for (String value : List.of(requiredString(exact, "commit"), requiredString(exact, "file"),
+                "36,348,474", requiredString(exact, "sha256"), requiredString(earlier, "commit"),
+                "36,348,472", requiredString(earlier, "sha256"))) {
+            assertTrue(runbook.contains(value), "runbook artifact binding is missing: " + value);
+        }
+    }
+
+    private static void validateUnreachableScenarios(JsonObject matrix, String runbook) {
+        JsonArray rows = matrix.getAsJsonArray("unreachable_scenarios");
+        assertNotNull(rows, "unreachable scenarios are missing");
+        Set<String> ids = new HashSet<>();
+        for (JsonElement element : rows) {
+            JsonObject row = element.getAsJsonObject();
+            String id = requiredString(row, "id");
+            assertTrue(ids.add(id), "duplicate unreachable scenario: " + id);
+            assertFalse(optionalString(row, "scenario").isBlank(),
+                    "unreachable scenario has no description: " + id);
+            assertFalse(optionalString(row, "rule").isBlank(),
+                    "unreachable scenario has no Rails rule: " + id);
+            assertEquals("unrun, blocking", optionalString(row, "status"),
+                    "unreachable scenario must remain unrun, blocking: " + id);
+            String runbookRow = runbook.lines().filter(line -> line.startsWith("| " + id + " |"))
+                    .findFirst().orElseThrow(() -> new AssertionError(
+                            "runbook unreachable scenario is missing: " + id));
+            assertTrue(runbookRow.endsWith("| unrun, blocking |"),
+                    "runbook unreachable scenario must remain unrun, blocking: " + id);
+        }
+        assertEquals(UNREACHABLE_SCENARIOS, ids, "unreachable scenario coverage differs");
+        assertTrue(runbook.contains("none is passed, waived, or covered by a publication refusal"),
+                "unreachable scenarios are not explicitly blocking");
+        assertTrue(runbook.contains("Publication refusal proves only the publication boundary."),
+                "publication refusal is counted as runtime evidence");
+    }
+
+    private static void validateRevocationOrder(JsonObject matrix, String runbook) {
+        JsonObject order = matrix.getAsJsonObject("revocation_order");
+        assertNotNull(order, "revocation order is missing");
+        JsonArray accepted = order.getAsJsonArray("runs_accepted_before_first_revocation");
+        assertNotNull(accepted, "pre-revocation run list is missing");
+        assertEquals(List.of("X4a", "X4b"), accepted.asList().stream().map(JsonElement::getAsString).toList(),
+                "X4 runs must be accepted before the first revocation");
+        assertTrue(optionalBoolean(order, "separate_evidence_rows"),
+                "X4 scenarios must use separate evidence rows");
+        assertTrue(optionalBoolean(order, "revocations_run_last"), "revocations must run last");
+        assertEquals("whole-response 422 unsupported_capability",
+                requiredString(order, "offers_after_revocation"),
+                "post-revocation offers behavior differs");
+        assertTrue(runbook.contains("Complete every non-revocation procedure on the shard before the first revocation")
+                        && runbook.contains("accept the X4a and X4b runs")
+                        && runbook.contains("whole-response 422 `unsupported_capability`"),
+                "runbook revocation ordering is not executable");
     }
 
     private static void assertSourceReference(JsonObject row, String field, Path sourceRoot, String key)
