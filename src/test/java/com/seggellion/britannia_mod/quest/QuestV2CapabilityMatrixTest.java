@@ -65,7 +65,8 @@ class QuestV2CapabilityMatrixTest {
             Map.entry("C05", "supported-v2"), Map.entry("H1 retry", "supported-v2"),
             Map.entry("H2 restart", "supported-v2"), Map.entry("H3 several eligible", "supported-v2"),
             Map.entry("X1", "supported-v2"), Map.entry("X2", "supported-v2"),
-            Map.entry("X3", "rejection-only"), Map.entry("X4", "rejection-only"),
+            Map.entry("X3", "rejection-only"), Map.entry("X4a", "rejection-only"),
+            Map.entry("X4b", "rejection-only"),
             Map.entry("X5", "supported-v2"), Map.entry("X6", "historical-v1"),
              Map.entry("L1", "historical-v1"), Map.entry("L2", "historical-v1"),
              Map.entry("L3", "historical-v1"), Map.entry("L4", "historical-v1"),
@@ -79,10 +80,11 @@ class QuestV2CapabilityMatrixTest {
             Map.entry("Dialogue", "supported-v2"), Map.entry("Chain", "no-procedure"),
             Map.entry("Slay", "no-procedure"), Map.entry("Possession", "no-procedure"),
             Map.entry("Craft", "no-procedure"), Map.entry("Escort", "no-procedure"));
-    private static final Set<String> PROCEDURES_REACHING_TERMINAL_SUCCESS = Set.of(
-            "C01", "C04", "C05", "X2", "X5", "Dialogue");
-    private static final Set<String> PROCEDURES_APPLYING_ITEM_DELIVERY = Set.of(
-            "C01", "C04", "C05", "H1 retry", "H2 restart", "X1", "X2", "X4", "X5", "Dialogue");
+    private static final Set<String> PROCEDURE_EXERCISES = Set.of(
+            "acceptance", "observation", "hand-in", "skill-gain", "choice",
+            "terminal-success", "delivery", "reissue");
+    private static final Map<String, List<String>> NEGATED_OBJECTIVE_EXERCISE_PHRASES = Map.of(
+            "C05", List.of("send no v2 observation", "observations=0"));
 
     @Test
     void matrixRowsHaveCompleteCoverageAllowedMarksAndExistingEvidence() throws Exception {
@@ -150,6 +152,131 @@ class QuestV2CapabilityMatrixTest {
     }
 
     @Test
+    void cycle5DocumentsSplitLegacyX4IntoObservationAndHandInRevocations() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+
+        assertThrows(AssertionError.class, () -> findProcedure(matrix, "X4"),
+                "legacy single X4 still exists instead of X4a and X4b");
+        assertNotNull(findProcedure(matrix, "X4a"));
+        assertNotNull(findProcedure(matrix, "X4b"));
+    }
+
+    @Test
+    void revokedTargetsAreKnownSupportedAndRequiredByTheirPinnedQuest() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+
+        JsonObject legacyOrObservation = findOptionalProcedure(matrix, "X4a");
+        if (legacyOrObservation == null) legacyOrObservation = findProcedure(matrix, "X4");
+        assertTrue(CAPABILITIES.contains(optionalString(legacyOrObservation, "rejection_target")),
+                "X4 uses a free-text revocation target instead of one known D-0077 token");
+        validateRunbookProcedures(matrix, runbook);
+    }
+
+    @Test
+    void revocationRowsRejectMissingCombinationBindings() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+
+        assertInvalidProcedure(matrix, runbook, "X4a", procedure -> procedure.remove("combinations"),
+                "v2 procedure must declare combinations or objective_free");
+        assertInvalidProcedure(matrix, runbook, "X4b", procedure -> procedure.remove("combinations"),
+                "v2 procedure must declare combinations or objective_free");
+    }
+
+    @Test
+    void revocationRowsRejectMissingCapabilitiesImpliedByTheirBindings() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+
+        assertInvalidProcedure(matrix, runbook, "X4a", procedure ->
+                procedure.getAsJsonArray("required_capabilities")
+                        .remove(new JsonPrimitive("reference:action:1")),
+                "v2 procedure is missing capabilities implied by action/event_count/at_least");
+        assertInvalidProcedure(matrix, runbook, "X4b", procedure ->
+                procedure.getAsJsonArray("required_capabilities")
+                        .remove(new JsonPrimitive("reward:item:1")),
+                "reward/refund procedure omits reward:item:1");
+    }
+
+    @Test
+    void revocationRowsRejectUnrelatedUnknownAndUntypedTargets() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+
+        assertInvalidProcedure(matrix, runbook, "X4a", procedure ->
+                procedure.addProperty("rejection_target", "objective:deliver:1"),
+                "revoked target is outside the pinned quest's required capabilities");
+        assertInvalidProcedure(matrix, runbook, "X4a", procedure ->
+                procedure.addProperty("rejection_target", "operator-selected revoked token"),
+                "revoked target is not a known D-0077 token");
+        assertInvalidProcedure(matrix, runbook, "X4a", procedure -> procedure.remove("rejection_kind"),
+                "row has no rejection_kind");
+    }
+
+    @Test
+    void observationInstructionsRejectDeliverOnlyAndLegacySingleX4Bindings() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+
+        assertInvalidProcedure(matrix, runbook, "X4a", procedure -> {
+            procedure.remove("combinations");
+            JsonArray combinations = new JsonArray();
+            combinations.add("deliver/consumption/exactly");
+            procedure.add("combinations", combinations);
+            procedure.remove("required_capabilities");
+            procedure.add("required_capabilities",
+                    deepCopy(findProcedure(matrix, "X4b")).getAsJsonArray("required_capabilities"));
+        }, "objective binding and procedure exercise disagree for X4a: action");
+
+        JsonObject legacy = deepCopy(findProcedure(matrix, "X4b"));
+        legacy.addProperty("row", "X4");
+        JsonArray legacyExercises = new JsonArray();
+        legacyExercises.add("acceptance");
+        legacyExercises.add("observation");
+        legacyExercises.add("hand-in");
+        legacyExercises.add("delivery");
+        legacy.add("procedure_exercises", legacyExercises);
+        JsonObject oldShape = deepCopy(matrix);
+        removeProcedure(oldShape, "X4a");
+        removeProcedure(oldShape, "X4b");
+        oldShape.getAsJsonArray("runbook_procedures").add(legacy);
+        String oldRunbook = runbook.lines()
+                .filter(line -> !line.startsWith("| X4a |") && !line.startsWith("| X4b |"))
+                .reduce("", (left, line) -> left + line + System.lineSeparator())
+                + "| X4 | Revoked token | **Exercises: acceptance, observation, hand-in, delivery.** "
+                + "**Rejection-only; no support procedure is claimed for the revoked token.** Target "
+                + "`objective:deliver:1`; exercise observations and hand-in. | unrun, blocking |";
+        Map<String, String> legacyProcedures = new LinkedHashMap<>(RUNBOOK_PROCEDURES);
+        legacyProcedures.remove("X4a");
+        legacyProcedures.remove("X4b");
+        legacyProcedures.put("X4", "rejection-only");
+        assertValidationFailure(() -> validateRunbookProcedures(oldShape, oldRunbook, legacyProcedures),
+                "objective binding and procedure exercise disagree for X4: action");
+    }
+
+    @Test
+    void undeclaredObjectiveExerciseTextIsRejected() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+        String changedRunbook = runbook.replace("| X1 | Reissue |", "| X1 | Reissue observation | ");
+
+        assertValidationFailure(() -> validateRunbookProcedures(matrix, changedRunbook),
+                "runbook text names undeclared observation exercise: X1");
+    }
+
+    @Test
+    void c05NegationExemptionDoesNotHidePositiveObservationInstructions() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String runbook = Files.readString(RUNBOOK);
+        String changedRunbook = runbook.replace("read requirements showing Rails skill-state satisfaction",
+                "emit an action observation; read requirements showing Rails skill-state satisfaction");
+
+        assertValidationFailure(() -> validateRunbookProcedures(matrix, changedRunbook),
+                "runbook text names undeclared observation exercise: C05");
+    }
+
+    @Test
     void requiredProducerConsumerAndEvidenceFieldsCannotBeOmitted() throws Exception {
         JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
         JsonObject withoutRailsMark = deepCopy(matrix);
@@ -175,6 +302,11 @@ class QuestV2CapabilityMatrixTest {
     }
 
     private static void validateRunbookProcedures(JsonObject matrix, String runbook) throws IOException {
+        validateRunbookProcedures(matrix, runbook, RUNBOOK_PROCEDURES);
+    }
+
+    private static void validateRunbookProcedures(JsonObject matrix, String runbook,
+                                                  Map<String, String> expectedProcedures) throws IOException {
         Map<String, String> capabilityStatuses = new LinkedHashMap<>();
         for (JsonElement element : matrix.getAsJsonArray("capabilities")) {
             JsonObject row = element.getAsJsonObject();
@@ -209,14 +341,14 @@ class QuestV2CapabilityMatrixTest {
             String id = requiredString(row, "row");
             assertTrue(procedures.put(id, row) == null, "duplicate runbook procedure row: " + id);
         }
-        assertEquals(RUNBOOK_PROCEDURES.keySet(), procedures.keySet(),
+        assertEquals(expectedProcedures.keySet(), procedures.keySet(),
                 "C01-C05, H1-H3, X1-X6 and family procedure coverage differs");
 
         for (Map.Entry<String, JsonObject> entry : procedures.entrySet()) {
             String id = entry.getKey();
             JsonObject procedure = entry.getValue();
             String kind = requiredString(procedure, "kind");
-            assertEquals(RUNBOOK_PROCEDURES.get(id), kind, "unexpected procedure kind for " + id);
+            assertEquals(expectedProcedures.get(id), kind, "unexpected procedure kind for " + id);
             Set<String> required = requiredStringSet(procedure, "required_capabilities");
             boolean executableV2 = kind.equals("supported-v2") || kind.equals("rejection-only");
             if (executableV2) assertFalse(required.isEmpty(), "v2 procedure declares no capabilities: " + id);
@@ -246,15 +378,30 @@ class QuestV2CapabilityMatrixTest {
                     assertTrue(required.containsAll(impliedCapabilities(binding)),
                             "v2 procedure is missing capabilities implied by " + binding + ": " + id);
                 }
+                Set<String> exercises = requiredStringSet(procedure, "procedure_exercises");
+                assertTrue(PROCEDURE_EXERCISES.containsAll(exercises),
+                        "v2 procedure declares an unknown exercise: " + id + " -> " + exercises);
+                assertExerciseBindings(id, bindings, exercises);
                 if (kind.equals("rejection-only")) {
-                    assertFalse(optionalString(procedure, "rejection_target").isBlank(),
-                            "rejection-only procedure has no rejection_target: " + id);
+                    String rejectionKind = requiredString(procedure, "rejection_kind");
+                    assertTrue(Set.of("absent", "revoked").contains(rejectionKind),
+                            "rejection-only procedure has an unknown rejection_kind: " + id);
+                    String rejectionTarget = requiredString(procedure, "rejection_target");
+                    if (rejectionKind.equals("revoked")) {
+                        assertTrue(capabilityStatuses.containsKey(rejectionTarget),
+                                "revoked target is not a known D-0077 token: " + id + " -> " + rejectionTarget);
+                        assertEquals("supported-v2", capabilityStatuses.get(rejectionTarget),
+                                "revoked target was not enabled before revocation: " + id + " -> " + rejectionTarget);
+                        assertTrue(required.contains(rejectionTarget),
+                                "revoked target is outside the pinned quest's required capabilities: "
+                                        + id + " -> " + rejectionTarget);
+                    }
                 }
-                if (PROCEDURES_REACHING_TERMINAL_SUCCESS.contains(id)) {
+                if (exercises.contains("terminal-success")) {
                     assertTrue(required.contains("terminal:success:1"),
                             "terminal-success procedure omits terminal:success:1: " + id);
                 }
-                if (PROCEDURES_APPLYING_ITEM_DELIVERY.contains(id)) {
+                if (exercises.contains("delivery")) {
                     assertTrue(required.contains("reward:item:1"),
                             "reward/refund procedure omits reward:item:1: " + id);
                 }
@@ -266,6 +413,17 @@ class QuestV2CapabilityMatrixTest {
 
             String runbookRow = runbook.lines().filter(line -> line.startsWith("| " + id + " |")).findFirst()
                     .orElseThrow(() -> new AssertionError("runbook procedure row is missing: " + id));
+            if (executableV2) {
+                Set<String> exercises = requiredStringSet(procedure, "procedure_exercises");
+                assertEquals(exercises, runbookExerciseLabel(runbookRow, id),
+                        "runbook exercise label differs from JSON: " + id);
+                assertObjectiveExerciseTextMatches(id, runbookRow, exercises);
+                if (kind.equals("rejection-only")) {
+                    String rejectionTarget = requiredString(procedure, "rejection_target");
+                    assertTrue(runbookRow.contains("`" + rejectionTarget + "`"),
+                            "runbook rejection row does not name its JSON target: " + id);
+                }
+            }
             if (kind.equals("no-procedure")) {
                 assertTrue(runbookRow.toLowerCase().contains("no staging procedure is claimed"),
                         "blocked or unsupported row claims a procedure: " + id);
@@ -324,16 +482,91 @@ class QuestV2CapabilityMatrixTest {
                 "invalid in-memory procedure mutation was accepted: " + row);
     }
 
+    private static void assertInvalidProcedure(JsonObject matrix, String runbook, String row,
+                                               Consumer<JsonObject> mutation, String expectedMessage) {
+        JsonObject changed = deepCopy(matrix);
+        JsonObject procedure = findProcedure(changed, row);
+        mutation.accept(procedure);
+        assertValidationFailure(() -> validateRunbookProcedures(changed, runbook), expectedMessage);
+    }
+
+    private static void assertValidationFailure(ThrowingRunnable validation, String expectedMessage) {
+        AssertionError failure = assertThrows(AssertionError.class, validation::run,
+                "invalid in-memory procedure mutation was accepted");
+        assertTrue(failure.getMessage() != null && failure.getMessage().contains(expectedMessage),
+                "wrong validation failure; expected '" + expectedMessage + "' but was '" + failure.getMessage() + "'");
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
     private static JsonObject findProcedure(JsonObject matrix, String id) {
+        JsonObject procedure = findOptionalProcedure(matrix, id);
+        if (procedure != null) return procedure;
+        throw new AssertionError("runbook procedure is missing: " + id);
+    }
+
+    private static JsonObject findOptionalProcedure(JsonObject matrix, String id) {
         for (JsonElement element : matrix.getAsJsonArray("runbook_procedures")) {
             JsonObject procedure = element.getAsJsonObject();
             if (id.equals(optionalString(procedure, "row"))) return procedure;
         }
-        throw new AssertionError("runbook procedure is missing: " + id);
+        return null;
+    }
+
+    private static void removeProcedure(JsonObject matrix, String id) {
+        JsonArray procedures = matrix.getAsJsonArray("runbook_procedures");
+        for (int index = procedures.size() - 1; index >= 0; index--) {
+            if (id.equals(optionalString(procedures.get(index).getAsJsonObject(), "row"))) {
+                procedures.remove(index);
+            }
+        }
     }
 
     private static JsonObject deepCopy(JsonObject matrix) {
         return JsonParser.parseString(matrix.toString()).getAsJsonObject();
+    }
+
+    private static void assertExerciseBindings(String id, Set<String> bindings, Set<String> exercises) {
+        for (String[] pair : List.of(
+                new String[] {"action", "observation"},
+                new String[] {"deliver", "hand-in"},
+                new String[] {"skill_attainment", "skill-gain"})) {
+            boolean hasBinding = bindings.stream().anyMatch(binding -> binding.startsWith(pair[0] + "/"));
+            boolean hasExercise = exercises.contains(pair[1]);
+            assertEquals(hasBinding, hasExercise,
+                    "objective binding and procedure exercise disagree for " + id + ": " + pair[0]);
+        }
+    }
+
+    private static Set<String> runbookExerciseLabel(String runbookRow, String id) {
+        var matcher = Pattern.compile("Exercises: ([a-z-]+(?:, [a-z-]+)*)\\.").matcher(runbookRow);
+        assertTrue(matcher.find(), "v2 runbook row has no parseable Exercises label: " + id);
+        String[] declared = matcher.group(1).split(", ");
+        Set<String> exercises = new HashSet<>(List.of(declared));
+        assertEquals(exercises.size(), declared.length, "runbook Exercises label contains duplicates: " + id);
+        assertFalse(matcher.find(), "v2 runbook row has more than one Exercises label: " + id);
+        return exercises;
+    }
+
+    private static void assertObjectiveExerciseTextMatches(String id, String runbookRow, Set<String> exercises) {
+        String instructionText = runbookRow.replaceFirst(
+                "\\*\\*Exercises: [a-z-]+(?:, [a-z-]+)*\\.\\*\\*", "").toLowerCase();
+        Map<String, Pattern> mentions = Map.of(
+                "observation", Pattern.compile("\\bobservations?\\b"),
+                "hand-in", Pattern.compile("\\bhand-ins?\\b"),
+                "skill-gain", Pattern.compile("\\bskill gains?\\b"));
+        for (String phrase : NEGATED_OBJECTIVE_EXERCISE_PHRASES.getOrDefault(id, List.of())) {
+            instructionText = instructionText.replace(phrase, "");
+        }
+        for (Map.Entry<String, Pattern> mention : mentions.entrySet()) {
+            if (mention.getValue().matcher(instructionText).find()
+                    && !exercises.contains(mention.getKey())) {
+                throw new AssertionError("runbook text names undeclared " + mention.getKey() + " exercise: " + id);
+            }
+        }
     }
 
     private static Set<String> procedureCombinationBindings(JsonObject procedure) {
