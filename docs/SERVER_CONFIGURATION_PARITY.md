@@ -36,6 +36,19 @@ The server key and the origin each override only themselves.
 is tolerated and stripped, so older values still work. HTTPS is required for every host except
 explicit loopback (`localhost`, `127.0.0.1`, `::1`), which may use `http` for local development.
 
+**Protocol name, not public name.** `ULTIMACRAFT_SHARD_NAME` / `shard_name` is Rails `shards.name`,
+the protocol selector, and nothing a player reads. Since the 2026-10 public rename the shard players
+see as **Metchosin** still authenticates as `Britannia`, and **GreatLakes** (the Fabric shard) still
+authenticates as `Atrevion`; the website, its Downloads page and the launcher show
+`shards.display_name`. Never replace the configured value with a public name, on either mod. Rails
+refuses it (HTTP 401, and it never creates or selects another shard), and this server keeps the
+configured name in durable work: pending NPC-spawn records (`ShardName`, compared exactly), trader-sale
+receipts (`TraderSaleSettlementService`), the house persistence outbox (whose 4xx answers are dropped,
+not retried) and resource-deposit ids (`DepositIdentity`). A changed name would stall spawns, strand
+sales whose items were already taken, drop pending houses and duplicate deposits on the next
+`/populateores`. Put a public name only where players read it: the server MOTD, the website and the
+launcher.
+
 ---
 
 ## 2. Server properties file
