@@ -8,7 +8,9 @@ The execution target is real Rails-backed NeoForge staging, two players (A and B
 
 ## Exact artifact
 
-The later authorized operator must deploy this exact already-built file after verifying its digest; do not rebuild and expect the same digest because the build timestamp makes the jar non-reproducible.
+The Harness operator built this exact artifact on the host from `3c703a578dd6a4dada9feeef49e6076e3c6a7b46`, the `patch-19` head after questv2-m16-132a. The later authorized operator must deploy this exact already-built file after verifying its digest; do not rebuild and expect the same digest because the build timestamp makes the jar non-reproducible.
+
+The questv2-m16-133a documentation commit does not change the jar and is **not** its provenance. This artifact is the staging candidate for the owner's questv2-m16-208/-209; it is not an approved production release.
 
 | Field | Required value |
 | --- | --- |
@@ -57,16 +59,16 @@ Run these in order with the detailed historical procedure. These rows preserve t
 
 | Row | Scenario and action | Pass evidence | Result |
 | --- | --- | --- | --- |
-| L1 | A accepts three simultaneous quests with location, pickup, and destroy objectives and leaves all active. | All three journal rows; each objective fires only itself; every `quest_objective_detected` has the correct `quest_state_id`. | unrun, blocking |
-| L2 | A accepts a location quest, approaches without entering, relogs, then enters. | Detection happens after relog, with before/after journal and log timestamps. | unrun, blocking |
-| L3 | A completes objective 1, takes the giver dialogue step, then completes objective 2. | Both fire exactly once; dialogue neither clears nor duplicates them. | unrun, blocking |
-| L4 | Repeat relog coverage for pickup and destroy. | Each fires after relog and the terminal transition reports `completed` where applicable. | unrun, blocking |
-| L5 | A and B hold the same quest and enter the same zone together. | Two player-scoped detections, distinct UUIDs, neither blocks the other. | unrun, blocking |
-| L6 | A completes while B remains mid-objective; B completes later. | B's journal remains unchanged until B acts; each reward is delivered once to its player. | unrun, blocking |
-| L7 | A enters a location zone and remains at least 60 seconds. | Exactly one detection line for the trigger. | unrun, blocking |
-| L8 | Interrupt the response after Rails commits a turn-in, then retry. | Same identity replays; same granted items / `delivery_uuid`; inventory changes once. | unrun, blocking |
-| L9 | Start the MC shard with Rails down, join, restore Rails, then act. | Refresh requested then completed; action proceeds; no persistent `server_journal_not_loaded` refusal. | unrun, blocking |
-| L10 | Activate an escort, restart the shard, rejoin. | Assignment tags survive and following resumes. | unrun, blocking |
+| L1 | **Historical v1 only; this row claims no v2 support.** A accepts three simultaneous quests with location, pickup, and destroy objectives and leaves all active. | All three journal rows; each objective fires only itself; every `quest_objective_detected` has the correct `quest_state_id`. | unrun, blocking |
+| L2 | **Historical v1 only; this row claims no v2 support.** A accepts a location quest, approaches without entering, relogs, then enters. | Detection happens after relog, with before/after journal and log timestamps. | unrun, blocking |
+| L3 | **Historical v1 only; this row claims no v2 support.** A completes objective 1, takes the giver dialogue step, then completes objective 2. | Both fire exactly once; dialogue neither clears nor duplicates them. | unrun, blocking |
+| L4 | **Historical v1 only; this row claims no v2 support.** Repeat relog coverage for pickup and destroy. | Each fires after relog and the terminal transition reports `completed` where applicable. | unrun, blocking |
+| L5 | **Historical v1 only; this row claims no v2 support.** A and B hold the same quest and enter the same zone together. | Two player-scoped detections, distinct UUIDs, neither blocks the other. | unrun, blocking |
+| L6 | **Historical v1 only; this row claims no v2 support.** A completes while B remains mid-objective; B completes later. | B's journal remains unchanged until B acts; each reward is delivered once to its player. | unrun, blocking |
+| L7 | **Historical v1 only; this row claims no v2 support.** A enters a location zone and remains at least 60 seconds. | Exactly one detection line for the trigger. | unrun, blocking |
+| L8 | **Historical v1 only; this row claims no v2 support.** Interrupt the response after Rails commits a turn-in, then retry. | Same identity replays; same granted items / `delivery_uuid`; inventory changes once. | unrun, blocking |
+| L9 | **Historical v1 only; this row claims no v2 support.** Start the MC shard with Rails down, join, restore Rails, then act. | Refresh requested then completed; action proceeds; no persistent `server_journal_not_loaded` refusal. | unrun, blocking |
+| L10 | **Historical v1 only; this row claims no v2 support.** Activate an escort, restart the shard, rejoin. | Assignment tags survive and following resumes. | unrun, blocking |
 
 ## Historical v1 Rowan 1-5
 
@@ -74,11 +76,11 @@ Run the complete existing v1 **From Soil to Supper** chain for A, and run one co
 
 | Row | Stage | Required evidence | Result |
 | --- | --- | --- | --- |
-| R1 | Dung Duty | Acceptance, action/progress evidence, stage transition, rewards, journal metadata. | unrun, blocking |
-| R2 | A Spade of Dirt | Stable choice key/action, item state, transition and deliveries. | unrun, blocking |
-| R3 | Water from the Well | Action trigger, keep-item behavior, requirements and transition. | unrun, blocking |
-| R4 | Fertile Ground | Eligible item hand-in, inherited flags, exact removal/refund/reward delivery evidence. | unrun, blocking |
-| R5 | Plant and Harvest | Plant/harvest actions, terminal success and terminal notice, final rewards and journal removal. | unrun, blocking |
+| R1 | **Historical v1 only; this row claims no v2 support.** Dung Duty | Acceptance, action/progress evidence, stage transition, rewards, journal metadata. | unrun, blocking |
+| R2 | **Historical v1 only; this row claims no v2 support.** A Spade of Dirt | Stable choice key/action, item state, transition and deliveries. | unrun, blocking |
+| R3 | **Historical v1 only; this row claims no v2 support.** Water from the Well | Action trigger, keep-item behavior, requirements and transition. | unrun, blocking |
+| R4 | **Historical v1 only; this row claims no v2 support.** Fertile Ground | Eligible item hand-in, inherited flags, exact removal/refund/reward delivery evidence. | unrun, blocking |
+| R5 | **Historical v1 only; this row claims no v2 support.** Plant and Harvest | Plant/harvest actions, terminal success and terminal notice, final rewards and journal removal. | unrun, blocking |
 
 ## Supported-v2 objective combinations
 
@@ -106,9 +108,9 @@ H3 remains the distinct several-eligible-objectives flow: ordinary interactions 
 
 | Row | Procedure | Required evidence | Result |
 | --- | --- | --- | --- |
-| H1 retry | Prepare an eligible hand-in, persist removal/proof, lose or block the result response, then allow retry. | Same `handin_uuid`, request UUID and byte-identical saved evidence/body; one inventory removal; one terminal consumption or refund; requirements and `run_revision` at each response; refund `delivery_uuid` if any. | unrun, blocking |
-| H2 restart | Stop the shard after removal is durably recorded but before its result arrives. Restart and log in. | Before stop: removal marker + saved evidence bytes. After restart: reconcile returns `pending`; resend is byte-identical; no second removal; Rails records a single consumption; final requirements/revision and each delivery UUID/outcome. | unrun, blocking |
-| H3 several eligible | Interact repeatedly to observe `Hand-in N of M`; prove inventory unchanged; sneak-interact to confirm the selected one. | Selection labels/order, epoch binding, 30-second expiry check, only selected objective prepared/removed, requirements/revision/delivery evidence. | unrun, blocking |
+| H1 retry | Use a C04 hand-in. Prepare the exact-count deliver/consumption hand-in, persist removal/proof, lose or block the result response, then allow retry. | Same `handin_uuid`, request UUID and byte-identical saved evidence/body; one inventory removal; one terminal consumption or refund; requirements and `run_revision` at each response; refund `delivery_uuid` if any. | unrun, blocking |
+| H2 restart | Use a C04 hand-in. Stop the shard after removal is durably recorded but before its result arrives. Restart and log in. | Before stop: removal marker + saved evidence bytes. After restart: reconcile returns `pending`; resend is byte-identical; no second removal; Rails records a single consumption; final requirements/revision and each delivery UUID/outcome. | unrun, blocking |
+| H3 several eligible | Use a C04 hand-in for each eligible objective. Interact repeatedly to observe `Hand-in N of M`; prove inventory unchanged; sneak-interact to confirm the selected one. | Selection labels/order, epoch binding, 30-second expiry check, only selected objective prepared/removed, requirements/revision/delivery evidence. | unrun, blocking |
 
 ## Other required scenarios
 
@@ -117,7 +119,7 @@ H3 remains the distinct several-eligible-objectives flow: ordinary interactions 
 | X1 | Reissue | Make eligible tutorial equipment genuinely absent, request reissue, repeat with item carried and after the Rails two-grant limit. Record answer plus pending-listing `delivery_uuid`, application/proof and inventory. First eligible grant arrives once; carried/limit cases refuse without a grant. | unrun, blocking |
 | X2 | Same player, two shards | Use the C01 supported fixture. With the one D-0094-admitted player configured on shards A and B, accept/progress on A and read/act on B using current state through terminal success. Record shard identities, revisions, requirements, durable request identities and deliveries. No stale overwrite, duplicate progress, reward, or terminal notice. | unrun, blocking |
 | X3 | Capability rejection | **Rejection-only; no support procedure is claimed for the absent token.** Offer/accept a quest requiring a token absent from the shard's enabled set. Record `unsupported_capability`, zero partial application, offer withdrawal/refresh, and unchanged revision/inventory. | unrun, blocking |
-| X4 | Revoked token | **Rejection-only; no support procedure is claimed for the revoked token.** Start with a valid enabled token, revoke it on Rails, refresh capabilities, then exercise offers, acceptance, observations and hand-in as applicable. Reads remain allowed; writes follow D-0104/D-0110 refusal/refund rules; after-removal result settles `cancelled_refunded` with the recorded `refund_delivery_uuid`. | unrun, blocking |
+| X4 | Revoked token | **Rejection-only; no support procedure is claimed for the revoked token.** Use a C04 hand-in for the after-removal case. Start with a valid enabled token, revoke it on Rails, refresh capabilities, then exercise offers, acceptance, observations and hand-in as applicable. Reads remain allowed; writes follow D-0104/D-0110 refusal/refund rules; after-removal result settles `cancelled_refunded` with the recorded `refund_delivery_uuid`. | unrun, blocking |
 | X5 | Journal groups | Use separate C01-based v2 quests with ungrouped objectives, `all` groups, and `any` groups only; attach every requirements read and journal projection. Composition, objective ordering, choices and revisions remain exact through progress, relog, and terminal success. `sequence` is blocked and has no staging procedure. Count groups are outside the D-0077 enabled set and have no staging procedure. | unrun, blocking |
 | X6 | Historical v1 Rowan random reward replay | **Historical v1 only; this row claims no v2 support.** Replay the existing persisted Rowan random reward after losing the first response. Record the same delivery identity and item selection; inventory/proof apply once. M16 v2 effects are fixed `reward_items`, not random rewards. | unrun, blocking |
 
@@ -129,7 +131,7 @@ Run one published representative for every matrix-supported family. Also attempt
 | --- | --- | --- | --- |
 | Deliver | supported-v2 | C04, recipient-bound exact-count hand-in through consumption to terminal success. | unrun, blocking |
 | Skill | supported-v2 | C05, ordinary skill gain, zero observations, terminal success. | unrun, blocking |
-| Dialogue | supported-v2 | Unlocked choice applies once; locked/unavailable choice refuses; requirements and terminal notice recorded. | unrun, blocking |
+| Dialogue | supported-v2 | Use a C01 quest with a current-node choice. Unlocked choice applies once; locked/unavailable choice refuses; requirements and terminal notice recorded through terminal success. | unrun, blocking |
 | Chain | blocked | No staging procedure is claimed. Chain means a run passing through at least two non-terminal nodes (chained stages) before terminal; no GameTest exercises that. The supported entry-to-terminal forward move is not Chain evidence. | blocked — unrun, blocking |
 | Slay | unsupported | No staging procedure is claimed. Use only X3's generic capability-rejection check; do not use legacy `record_kill` as v2 evidence. | unrun, blocking |
 | Possession | unsupported | No staging procedure is claimed. Use only X3's generic capability-rejection check for the required item-possession token. | unrun, blocking |

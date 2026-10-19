@@ -35,36 +35,36 @@ Allowed NeoForge marks are `supported-v1`, `supported-v2`, `unsupported`, and `b
 
 ## D-0077 enabled tokens
 
-| Token | NeoForge mark | Unit | GameTest | Live |
-| --- | --- | --- | --- | --- |
-| `schema:1` | supported-v2 | U1 | G1 | unrun, blocking |
-| `contract:2` | supported-v2 | U2 | G1 | unrun, blocking |
-| `graph:single_token:1` | supported-v2 | U17 | G2 | unrun, blocking |
-| `graph:acyclic:1` | supported-v2 | U17 | G2 | unrun, blocking |
-| `terminal:success:1` | supported-v2 | U4 | G2 | unrun, blocking |
-| `terminal:failure:1` | blocked | U18 | unrun, blocking | unrun, blocking |
-| `group:all:1` | supported-v2 | U16 | G6 | unrun, blocking |
-| `group:any:1` | supported-v2 | U16 | G5 | unrun, blocking |
-| `group:sequence:1` | blocked | U16 | unrun, blocking | unrun, blocking |
-| `quantity:target_set:1` | supported-v2 | U6 | G3 | unrun, blocking |
-| `comparator:at_least:1` | supported-v2 | U15 | G3 | unrun, blocking |
-| `comparator:exactly:1` | supported-v2 | U15 | G2 | unrun, blocking |
-| `comparator:at_most:1` | unsupported | U15 | unrun, blocking | unrun, blocking |
-| `progress:event_count:1` | supported-v2 | U8 | G3 | unrun, blocking |
-| `progress:current_possession:1` | supported-v2 | U15 | G2 | unrun, blocking |
-| `progress:consumption:1` | supported-v2 | U9 | G3 | unrun, blocking |
-| `objective:action:1` | supported-v2 | U8 | G3 | unrun, blocking |
-| `objective:skill_attainment:1` | supported-v2 | U15 | G2 | unrun, blocking |
-| `reference:action:1` | supported-v2 | U8 | G3 | unrun, blocking |
-| `reference:skill:1` | supported-v2 | U15 | G2 | unrun, blocking |
-| `reward:item:1` | supported-v2 | U10 | G2 | unrun, blocking |
-| `objective:deliver:1` | supported-v2 | U9 | G3 | unrun, blocking |
-| `reference:item:1` | supported-v2 | U9 | G3 | unrun, blocking |
-| `reference:npc:1` | supported-v2 | U11 | G4 | unrun, blocking |
+| Token | Rails mark | NeoForge mark | Unit | GameTest | Live |
+| --- | --- | --- | --- | --- | --- |
+| `schema:1` | supported-v2 | supported-v2 | U1 | G1 | unrun, blocking |
+| `contract:2` | supported-v2 | supported-v2 | U2 | G1 | unrun, blocking |
+| `graph:single_token:1` | supported-v2 | supported-v2 | U17 | G2 | unrun, blocking |
+| `graph:acyclic:1` | supported-v2 | supported-v2 | U17 | G2 | unrun, blocking |
+| `terminal:success:1` | supported-v2 | supported-v2 | U4 | G2 | unrun, blocking |
+| `terminal:failure:1` | supported-v2 | blocked | U18 | unrun, blocking | unrun, blocking |
+| `group:all:1` | supported-v2 | supported-v2 | U16 | G6 | unrun, blocking |
+| `group:any:1` | supported-v2 | supported-v2 | U16 | G5 | unrun, blocking |
+| `group:sequence:1` | supported-v2 | blocked | U16 | unrun, blocking | unrun, blocking |
+| `quantity:target_set:1` | supported-v2 | supported-v2 | U6 | G3 | unrun, blocking |
+| `comparator:at_least:1` | supported-v2 | supported-v2 | U15 | G3 | unrun, blocking |
+| `comparator:exactly:1` | supported-v2 | supported-v2 | U15 | G2 | unrun, blocking |
+| `comparator:at_most:1` | supported-v2 | unsupported | U15 | unrun, blocking | unrun, blocking |
+| `progress:event_count:1` | supported-v2 | supported-v2 | U8 | G3 | unrun, blocking |
+| `progress:current_possession:1` | supported-v2 | supported-v2 | U15 | G2 | unrun, blocking |
+| `progress:consumption:1` | supported-v2 | supported-v2 | U9 | G3 | unrun, blocking |
+| `objective:action:1` | supported-v2 | supported-v2 | U8 | G3 | unrun, blocking |
+| `objective:skill_attainment:1` | supported-v2 | supported-v2 | U15 | G2 | unrun, blocking |
+| `reference:action:1` | supported-v2 | supported-v2 | U8 | G3 | unrun, blocking |
+| `reference:skill:1` | supported-v2 | supported-v2 | U15 | G2 | unrun, blocking |
+| `reward:item:1` | supported-v2 | supported-v2 | U10 | G2 | unrun, blocking |
+| `objective:deliver:1` | supported-v2 | supported-v2 | U9 | G3 | unrun, blocking |
+| `reference:item:1` | supported-v2 | supported-v2 | U9 | G3 | unrun, blocking |
+| `reference:npc:1` | supported-v2 | supported-v2 | U11 | G4 | unrun, blocking |
 
 The token matrix describes parser/runtime capability. It does not make every Cartesian objective combination publishable. D-0115 and D-0117 restrict the M16 combinations below. In particular, `skill_attainment/current_possession/at_least` needs no observation: Rails evaluates its own skill state after the existing skill endpoint receives the gain.
 
-Rails marks `comparator:at_most:1` `supported-v2`, but NeoForge marks it `unsupported`: `QuestV2Protocol.parseRequirements` refuses `at_most` for action, deliver, and skill attainment (lines 60-67), and every Rails combination using it is `refused-at-publication`. U15 proves all three refusals. Rails also marks `group:sequence:1` `supported-v2`; NeoForge blocks that token because no GameTest exercises a sequence composition. `terminal:failure:1` remains blocked because no existing GameTest exercises a failure terminal, and no supported runbook procedure requires one. Each missing GameTest requires `src/main/java/com/seggellion/britannia_mod/gametest/`, outside this task's lanes (owner scope decision).
+Rails 126b marks all 24 tokens `supported-v2`; the Rails column retains every producer mark even where NeoForge differs. NeoForge marks `comparator:at_most:1` `unsupported`: `QuestV2Protocol.parseRequirements` refuses `at_most` for action, deliver, and skill attainment (lines 60-67), and every Rails combination using it is `refused-at-publication`. U15 proves all three refusals. Rails also marks `group:sequence:1` `supported-v2`; NeoForge blocks that token because no GameTest exercises a sequence composition. Rails marks `terminal:failure:1` `supported-v2` while NeoForge keeps it blocked because no existing GameTest exercises a failure terminal, and no supported runbook procedure requires one. Each missing GameTest requires `src/main/java/com/seggellion/britannia_mod/gametest/`, outside this task's lanes (owner scope decision).
 
 U17 keeps one `run_public_id` while a later revision presents a distinct `current_position.node_public_id`. G2 runs one run with one current position; after action, deliver and skill completion, `handleQuestV2Choose` moves that run forward from its current node into its terminal success node. Its loopback serves a `node_reward` delivery and, at terminal, the `quest_reward` delivery, and the test asserts that each applies once with permanent proof. This supports the single-token forward move used by C01, C04, and C05; it does not support a Chain representative.
 
@@ -72,16 +72,16 @@ U17 keeps one `run_public_id` while a later revision presents a distinct `curren
 
 The family names come from `context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md` line 426. Unsupported means there is no M16 v2 observation/test for a representative, not that the historical v1 content is removed.
 
-| Family | NeoForge mark | Unit | GameTest | Reason / live |
-| --- | --- | --- | --- | --- |
-| Slay | unsupported | — | — | D-0117 defers kill observations to `questv2-m17-205`; unrun, blocking |
-| Possession | unsupported | — | — | D-0117 defers item-possession observations to `questv2-m17-205`; unrun, blocking |
-| Deliver | supported-v2 | U9 | G3 | unrun, blocking |
-| Craft | unsupported | — | — | No M16 craft observation or representative test; unrun, blocking |
-| Skill | supported-v2 | U15 | G2 | Rails skill state, no observation (D-0117); unrun, blocking |
-| Escort | unsupported | — | — | D-0117 defers both escort facts to `questv2-m17-205`; unrun, blocking |
-| Dialogue | supported-v2 | U12 | G1 | Current-node `current_position.choices`, choose and lock rules; authored labels are deferred to `questv2-m17-110a`; unrun, blocking |
-| Chain | blocked | U17 | unrun, blocking | Chain means a run passing through at least two non-terminal nodes (chained stages) before terminal. No GameTest exercises that; adding one requires the out-of-lane GameTest path (owner scope decision); unrun, blocking |
+| Family | Producer source | NeoForge mark | Unit | GameTest | Reason / live |
+| --- | --- | --- | --- | --- | --- |
+| Slay | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | unsupported | — | — | D-0117 defers kill observations to `questv2-m17-205`; unrun, blocking |
+| Possession | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | unsupported | — | — | D-0117 defers item-possession observations to `questv2-m17-205`; unrun, blocking |
+| Deliver | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | supported-v2 | U9 | G3 | unrun, blocking |
+| Craft | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | unsupported | — | — | No M16 craft observation or representative test; unrun, blocking |
+| Skill | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | supported-v2 | U15 | G2 | Rails skill state, no observation (D-0117); unrun, blocking |
+| Escort | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | unsupported | — | — | D-0117 defers both escort facts to `questv2-m17-205`; unrun, blocking |
+| Dialogue | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | supported-v2 | U12 | G1 | Current-node `current_position.choices`, choose and lock rules; authored labels are deferred to `questv2-m17-110a`; unrun, blocking |
+| Chain | No Rails 126b row; playbook family list, context/projects/quest-v2/ULTIMACRAFT_QUEST_PLATFORM_PLAYBOOK.md line 426 | blocked | U17 | unrun, blocking | Chain means a run passing through at least two non-terminal nodes (chained stages) before terminal. No GameTest exercises that; adding one requires the out-of-lane GameTest path (owner scope decision); unrun, blocking |
 
 ## Objective combinations
 
