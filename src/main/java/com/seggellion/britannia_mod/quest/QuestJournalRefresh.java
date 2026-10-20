@@ -97,21 +97,24 @@ public final class QuestJournalRefresh {
         if (!started[0]) return Request.JOINED_IN_FLIGHT;
 
         MinecraftServer server = player.server;
+        long mutationRevisionAtStart = ServerQuestTable.mutationRevision(playerId);
         try {
             ServerHttpExecutor.submit(server, () -> fetcher.fetch(server, player))
-                .whenComplete((quests, failure) -> server.execute(() -> complete(player, quests, failure)));
+                .whenComplete((quests, failure) -> server.execute(
+                    () -> complete(player, quests, failure, mutationRevisionAtStart)));
         } catch (RejectedExecutionException rejected) {
-            server.execute(() -> complete(player, Optional.empty(), rejected));
+            server.execute(() -> complete(player, Optional.empty(), rejected, mutationRevisionAtStart));
         }
         return Request.STARTED;
     }
 
-    private static void complete(ServerPlayer player, Optional<List<ClientQuestEntry>> quests, Throwable failure) {
+    private static void complete(ServerPlayer player, Optional<List<ClientQuestEntry>> quests, Throwable failure,
+                                 long mutationRevisionAtStart) {
         UUID playerId = player.getUUID();
         boolean loaded = failure == null && quests != null && quests.isPresent();
 
         if (loaded) {
-            ServerQuestTable.replaceFromBootstrap(player, quests.get());
+            ServerQuestTable.replaceFromBootstrap(player, quests.get(), mutationRevisionAtStart);
             COOLDOWN_UNTIL.remove(playerId);
             LOGGER.info("event=quest_journal_refreshed player_uuid={} quest_count={}",
                 player.getStringUUID(), quests.get().size());

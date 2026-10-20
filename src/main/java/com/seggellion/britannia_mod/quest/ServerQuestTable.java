@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,6 +21,10 @@ public final class ServerQuestTable {
     private static final Map<UUID, Map<String, ClientQuestEntry>> QUESTS_BY_PLAYER = new ConcurrentHashMap<>();
     /** Players whose map came from a complete bootstrap/refresh rather than incremental answers. */
     private static final Set<UUID> AUTHORITATIVE_JOURNALS = ConcurrentHashMap.newKeySet();
+    /** Monotonic per-session revisions for incremental mutations made while a fetch is in flight. */
+    private static final Map<UUID, Long> JOURNAL_REVISIONS = new ConcurrentHashMap<>();
+    /** Last incremental mutation revision for each entry, including tombstones for removals. */
+    private static final Map<UUID, Map<String, Long>> ENTRY_REVISIONS = new ConcurrentHashMap<>();
 
     /**
      * What this mirror can honestly say about one quest state.
@@ -42,26 +47,46 @@ public final class ServerQuestTable {
 
     private ServerQuestTable() {}
 
-    public static void replaceFromBootstrap(ServerPlayer player, Collection<ClientQuestEntry> quests) {
+    public static synchronized void replaceFromBootstrap(ServerPlayer player, Collection<ClientQuestEntry> quests) {
         if (player == null) return;
 
-        Map<String, ClientQuestEntry> updated = new LinkedHashMap<>();
-        if (quests != null) {
-            for (ClientQuestEntry quest : quests) {
-                if (quest == null) continue;
-                if (!quest.hasKey()) {
-                    LOGGER.warn("Rejected non-authoritative quest journal entry without questStateId source=BOOTSTRAP player={} questId={} questKey={}",
-                            player.getStringUUID(), quest.questId(), quest.questKey());
-                    continue;
-                }
-                updated.put(quest.storageKey(), quest);
-            }
-        }
+        Map<String, ClientQuestEntry> updated = validatedBootstrap(player, quests);
         QUESTS_BY_PLAYER.put(player.getUUID(), updated);
         AUTHORITATIVE_JOURNALS.add(player.getUUID());
+        ENTRY_REVISIONS.remove(player.getUUID());
     }
 
-    public static void addFromRailsAcceptSuccess(ServerPlayer player, ClientQuestEntry quest) {
+    /**
+     * Installs a fetched snapshot without discarding action answers that landed after the fetch
+     * began. Both the fetch and those answers came from Rails; the per-entry revisions merely
+     * preserve their actual completion order on the server thread.
+     */
+    static synchronized void replaceFromBootstrap(ServerPlayer player,
+                                                  Collection<ClientQuestEntry> quests,
+                                                  long preserveMutationsAfterRevision) {
+        if (player == null) return;
+
+        UUID playerId = player.getUUID();
+        Map<String, ClientQuestEntry> updated = validatedBootstrap(player, quests);
+        Map<String, ClientQuestEntry> current = QUESTS_BY_PLAYER.get(playerId);
+        Map<String, Long> revisions = ENTRY_REVISIONS.get(playerId);
+        if (revisions != null) {
+            for (Map.Entry<String, Long> mutation : revisions.entrySet()) {
+                if (mutation.getValue() <= preserveMutationsAfterRevision) continue;
+                ClientQuestEntry retained = current == null ? null : current.get(mutation.getKey());
+                if (retained == null) {
+                    updated.remove(mutation.getKey());
+                } else {
+                    updated.put(mutation.getKey(), retained);
+                }
+            }
+        }
+        QUESTS_BY_PLAYER.put(playerId, updated);
+        AUTHORITATIVE_JOURNALS.add(playerId);
+        ENTRY_REVISIONS.remove(playerId);
+    }
+
+    public static synchronized void addFromRailsAcceptSuccess(ServerPlayer player, ClientQuestEntry quest) {
         if (player == null || quest == null) return;
         if (!quest.hasKey()) {
             LOGGER.warn("Rejected non-authoritative quest journal entry without questStateId source=RAILS_ACCEPT_SUCCESS player={} questId={} questKey={}",
@@ -74,6 +99,7 @@ public final class ServerQuestTable {
             quests.put(quest.storageKey(), quest);
             return quests;
         });
+        recordMutation(player.getUUID(), quest.storageKey());
     }
 
     public static boolean hasActiveQuestState(ServerPlayer player, String questStateId) {
@@ -99,16 +125,21 @@ public final class ServerQuestTable {
         }).findFirst().orElse(null);
     }
 
-    public static void removeAfterRailsCompletionSuccessByQuestId(ServerPlayer player, long questId) {
+    public static synchronized void removeAfterRailsCompletionSuccessByQuestId(ServerPlayer player, long questId) {
         if (player == null || questId <= 0) return;
+        List<String> removed = new ArrayList<>();
         QUESTS_BY_PLAYER.computeIfPresent(player.getUUID(), (uuid, existing) -> {
             Map<String, ClientQuestEntry> quests = new LinkedHashMap<>(existing);
-            quests.values().removeIf(entry -> {
-                try { return Long.parseLong(entry.questId()) == questId; }
+            quests.entrySet().removeIf(entry -> {
+                try { return Long.parseLong(entry.getValue().questId()) == questId; }
                 catch (NumberFormatException ignored) { return false; }
             });
+            for (String key : existing.keySet()) {
+                if (!quests.containsKey(key)) removed.add(key);
+            }
             return quests;
         });
+        recordMutations(player.getUUID(), removed);
     }
 
     public static ClientQuestEntry get(ServerPlayer player, String questStateId) {
@@ -144,10 +175,12 @@ public final class ServerQuestTable {
      * <p>Called on logout. This was unsafe before Milestone 5 -- an UNKNOWN journal simply
      * refused every quest action -- and is correct now that a miss fetches the journal instead.
      */
-    public static void forget(UUID playerUuid) {
+    public static synchronized void forget(UUID playerUuid) {
         if (playerUuid == null) return;
         QUESTS_BY_PLAYER.remove(playerUuid);
         AUTHORITATIVE_JOURNALS.remove(playerUuid);
+        JOURNAL_REVISIONS.remove(playerUuid);
+        ENTRY_REVISIONS.remove(playerUuid);
     }
 
     /** The environmental objectives pending on this quest, or NONE when it has none. */
@@ -189,21 +222,26 @@ public final class ServerQuestTable {
     public static void updateJournal(ServerPlayer player, String questStateId,
                                      QuestObjectiveTriggers triggers,
                                      ClientQuestEntry.JournalDetail detail) {
-        if (player == null) return;
-        String key = clean(questStateId);
-        if (key.isBlank()) return;
+        synchronized (ServerQuestTable.class) {
+            if (player == null) return;
+            String key = clean(questStateId);
+            if (key.isBlank()) return;
 
-        QUESTS_BY_PLAYER.computeIfPresent(player.getUUID(), (uuid, existing) -> {
-            ClientQuestEntry entry = existing.get(key);
-            if (entry == null) return existing;
-            ClientQuestEntry updated = entry.withTriggers(triggers);
-            if (detail != null) {
-                updated = updated.withDetail(detail);
-            }
-            Map<String, ClientQuestEntry> quests = new LinkedHashMap<>(existing);
-            quests.put(key, updated);
-            return quests;
-        });
+            boolean[] changed = { false };
+            QUESTS_BY_PLAYER.computeIfPresent(player.getUUID(), (uuid, existing) -> {
+                ClientQuestEntry entry = existing.get(key);
+                if (entry == null) return existing;
+                ClientQuestEntry updated = entry.withTriggers(triggers);
+                if (detail != null) {
+                    updated = updated.withDetail(detail);
+                }
+                Map<String, ClientQuestEntry> quests = new LinkedHashMap<>(existing);
+                quests.put(key, updated);
+                changed[0] = !Objects.equals(entry, updated);
+                return quests;
+            });
+            if (changed[0]) recordMutation(player.getUUID(), key);
+        }
     }
 
     /** Whether this player's journal is a complete, authoritative bootstrap/refresh snapshot. */
@@ -223,14 +261,17 @@ public final class ServerQuestTable {
         return quests == null ? -1 : quests.size();
     }
 
-    public static void removeAfterRailsQuitSuccess(ServerPlayer player, String questStateId) {
+    public static synchronized void removeAfterRailsQuitSuccess(ServerPlayer player, String questStateId) {
         if (player == null || questStateId == null || questStateId.isBlank()) return;
 
+        String key = questStateId.trim();
+        boolean[] removed = { false };
         QUESTS_BY_PLAYER.computeIfPresent(player.getUUID(), (uuid, existing) -> {
             Map<String, ClientQuestEntry> quests = new LinkedHashMap<>(existing);
-            quests.remove(questStateId.trim());
+            removed[0] = quests.remove(key) != null;
             return quests;
         });
+        if (removed[0]) recordMutation(player.getUUID(), key);
     }
 
     public static List<ClientQuestEntry> snapshot(ServerPlayer player) {
@@ -242,5 +283,39 @@ public final class ServerQuestTable {
 
     private static String clean(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    static synchronized long mutationRevision(UUID playerUuid) {
+        return playerUuid == null ? 0L : JOURNAL_REVISIONS.getOrDefault(playerUuid, 0L);
+    }
+
+    private static Map<String, ClientQuestEntry> validatedBootstrap(ServerPlayer player,
+                                                                    Collection<ClientQuestEntry> quests) {
+        Map<String, ClientQuestEntry> updated = new LinkedHashMap<>();
+        if (quests == null) return updated;
+        for (ClientQuestEntry quest : quests) {
+            if (quest == null) continue;
+            if (!quest.hasKey()) {
+                LOGGER.warn("Rejected non-authoritative quest journal entry without questStateId source=BOOTSTRAP player={} questId={} questKey={}",
+                    player.getStringUUID(), quest.questId(), quest.questKey());
+                continue;
+            }
+            updated.put(quest.storageKey(), quest);
+        }
+        return updated;
+    }
+
+    private static void recordMutation(UUID playerUuid, String key) {
+        recordMutations(playerUuid, List.of(key));
+    }
+
+    private static void recordMutations(UUID playerUuid, Collection<String> keys) {
+        if (playerUuid == null || keys == null || keys.isEmpty()) return;
+        long revision = JOURNAL_REVISIONS.merge(playerUuid, 1L, Long::sum);
+        Map<String, Long> entryRevisions = ENTRY_REVISIONS.computeIfAbsent(
+            playerUuid, ignored -> new LinkedHashMap<>());
+        for (String key : keys) {
+            if (key != null && !key.isBlank()) entryRevisions.put(key, revision);
+        }
     }
 }

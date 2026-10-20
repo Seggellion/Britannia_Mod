@@ -45,8 +45,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -171,6 +173,36 @@ public final class QuestJournalRefreshGameTests {
                 check(ServerQuestTable.journalSize(scenario.player.getUUID()) == 2,
                     "the first INTERACT must preserve the full fetched journal");
                 scenario.succeed();
+            });
+        });
+    }
+
+    /** A saturated fallback accept that beats the fetch completion must survive that completion. */
+    @GameTest(template = TEMPLATE, batch = "quest_journal_saturated_interleaving", timeoutTicks = 400)
+    public static void aSaturatedInteractAcceptIsNotOverwrittenByTheInFlightRefresh(GameTestHelper helper) {
+        runScenario(helper, scenario -> {
+            scenario.blockFetch(Optional.of(List.of(otherJournalEntry())));
+            scenario.rails.blockInteractResponsesAfterFirst();
+
+            // The first four requests occupy the bounded waiter list. The fifth is saturated and
+            // therefore dispatches immediately, while the original journal fetch remains held.
+            for (int i = 0; i < 5; i++) scenario.interact();
+
+            scenario.await(() -> scenario.fetches.get() == 1
+                    && scenario.rails.interactCalls() == 1
+                    && ServerQuestTable.hasActiveQuestId(scenario.player, QUEST_ID), () -> {
+                check(!ServerQuestTable.journalLoaded(scenario.player.getUUID()),
+                    "the saturated accept must land before the held refresh completes");
+                scenario.releaseFetch();
+                scenario.await(() -> ServerQuestTable.journalLoaded(scenario.player.getUUID()), () -> {
+                    check(ServerQuestTable.hasActiveQuestId(scenario.player, QUEST_ID),
+                        "refresh completion discarded the concurrently accepted quest X");
+                    check(ServerQuestTable.hasActiveQuestId(scenario.player, OTHER_QUEST_ID),
+                        "refresh completion did not install fetched quest Y");
+                    check(ServerQuestTable.journalSize(scenario.player.getUUID()) == 2,
+                        "the merged authoritative journal must contain X and Y");
+                    scenario.succeed();
+                });
             });
         });
     }
@@ -337,7 +369,11 @@ public final class QuestJournalRefreshGameTests {
         ColdJournalScenario scenario = null;
         try {
             scenario = new ColdJournalScenario(helper);
-            test.accept(scenario);
+            ColdJournalScenario readyScenario = scenario;
+            scenario.await(() -> readyScenario.rails.bootstrapCalls() == 1
+                    && "http_status_failure".equals(ServerAuthRegistry.lastBootstrapResult(readyScenario.server))
+                    && !ServerQuestTable.journalLoaded(readyScenario.player.getUUID()),
+                () -> test.accept(readyScenario));
         } catch (Throwable failure) {
             if (scenario != null) scenario.close();
             throw new GameTestAssertException("cold-journal setup failed: " + failure.getMessage());
@@ -362,6 +398,7 @@ public final class QuestJournalRefreshGameTests {
         private final QuestGiverEntity giver;
         private int latestSyncCount = -1;
         private int syncPackets;
+        private CountDownLatch blockedFetchRelease;
         private boolean closed;
 
         ColdJournalScenario(GameTestHelper helper) throws IOException {
@@ -369,6 +406,8 @@ public final class QuestJournalRefreshGameTests {
             this.server = helper.getLevel().getServer();
             this.rails = new LoopbackRails(fetchCompleted::get);
             this.priorCredentials = ServerAuthRegistry.credentials(server);
+            ServerAuthRegistry.installForGameTesting(server,
+                ServerCredentials.forGameTesting(rails.origin(), UUID.randomUUID(), "cold_journal_test"));
 
             CommonListenerCookie cookie = CommonListenerCookie.createInitial(
                 new GameProfile(UUID.randomUUID(), "cold-" + UUID.randomUUID().toString().substring(0, 8)), false);
@@ -390,8 +429,6 @@ public final class QuestJournalRefreshGameTests {
             helper.getLevel().addFreshEntity(giver);
             player.setPos(giver.getX(), giver.getY(), giver.getZ());
 
-            ServerAuthRegistry.installForGameTesting(server,
-                ServerCredentials.forGameTesting(rails.origin(), UUID.randomUUID(), "cold_journal_test"));
             ServerQuestTable.forget(player.getUUID());
             QuestJournalRefresh.forget(player.getUUID());
             QuestActionTelemetry.clear(player.getUUID());
@@ -408,6 +445,25 @@ public final class QuestJournalRefreshGameTests {
                 fetchCompleted.set(true);
                 return answer == null ? Optional.empty() : answer;
             });
+        }
+
+        void blockFetch(Optional<List<ClientQuestEntry>> answer) {
+            blockedFetchRelease = new CountDownLatch(1);
+            QuestJournalRefresh.installFetcher((ignoredServer, ignoredPlayer) -> {
+                fetches.incrementAndGet();
+                try {
+                    if (!blockedFetchRelease.await(10, TimeUnit.SECONDS)) return Optional.empty();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return Optional.empty();
+                }
+                fetchCompleted.set(true);
+                return answer;
+            });
+        }
+
+        void releaseFetch() {
+            if (blockedFetchRelease != null) blockedFetchRelease.countDown();
         }
 
         List<ClientQuestEntry> fullJournal() {
@@ -520,6 +576,8 @@ public final class QuestJournalRefreshGameTests {
         public void close() {
             if (closed) return;
             closed = true;
+            releaseFetch();
+            rails.releaseInteractResponses();
             QuestJournalRefresh.resetFetcher();
             QuestJournalRefresh.forget(player.getUUID());
             ServerQuestTable.forget(player.getUUID());
@@ -540,7 +598,9 @@ public final class QuestJournalRefreshGameTests {
         private final BooleanSupplier refreshCompleted;
         private final AtomicInteger interactCalls = new AtomicInteger();
         private final AtomicInteger chooseCalls = new AtomicInteger();
+        private final AtomicInteger bootstrapCalls = new AtomicInteger();
         private final AtomicBoolean interactObservedCompletedRefresh = new AtomicBoolean();
+        private volatile CountDownLatch additionalInteractResponses = new CountDownLatch(0);
 
         LoopbackRails(BooleanSupplier refreshCompleted) throws IOException {
             this.refreshCompleted = refreshCompleted;
@@ -562,6 +622,18 @@ public final class QuestJournalRefreshGameTests {
             return chooseCalls.get();
         }
 
+        int bootstrapCalls() {
+            return bootstrapCalls.get();
+        }
+
+        void blockInteractResponsesAfterFirst() {
+            additionalInteractResponses = new CountDownLatch(1);
+        }
+
+        void releaseInteractResponses() {
+            additionalInteractResponses.countDown();
+        }
+
         boolean interactObservedCompletedRefresh() {
             return interactObservedCompletedRefresh.get();
         }
@@ -570,8 +642,16 @@ public final class QuestJournalRefreshGameTests {
             exchange.getRequestBody().readAllBytes();
             String path = exchange.getRequestURI().getPath();
             String body;
+            int status = 200;
             if (path.endsWith("/quests/interact")) {
-                interactCalls.incrementAndGet();
+                int call = interactCalls.incrementAndGet();
+                if (call > 1) {
+                    try {
+                        additionalInteractResponses.await(10, TimeUnit.SECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
                 interactObservedCompletedRefresh.set(refreshCompleted.getAsBoolean());
                 body = acceptedAnswer(QUEST_ID, QUEST_STATE_ID, "relic_quest");
             } else if (path.endsWith("/choose")) {
@@ -580,12 +660,16 @@ public final class QuestJournalRefreshGameTests {
                 body = other
                     ? acceptedAnswer(OTHER_QUEST_ID, OTHER_QUEST_STATE_ID, "other_relic_quest")
                     : acceptedAnswer(QUEST_ID, QUEST_STATE_ID, "relic_quest");
+            } else if (path.contains("/world_bootstrap/")) {
+                bootstrapCalls.incrementAndGet();
+                status = 503;
+                body = "{\"success\":false,\"error\":\"intentional_test_bootstrap_failure\"}";
             } else {
                 body = "{\"success\":false,\"error\":\"unexpected_test_endpoint\"}";
             }
             byte[] response = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, response.length);
+            exchange.sendResponseHeaders(status, response.length);
             exchange.getResponseBody().write(response);
             exchange.close();
         }
