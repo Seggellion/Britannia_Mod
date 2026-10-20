@@ -361,12 +361,12 @@ public static void handleQuestTriggerResult(QuestTriggerResultS2CPayload payload
  * Applies the journal entry a trigger result carried, so the client's mirror is level with the
  * advance before anything is composed from it.
  *
- * <p>Reads {@code accepted_quest} / {@code accepted_quests} out of the raw body -- the same fields
- * {@code QuestActionDispatcher} reads server-side, and the reason it ships the raw Rails body
- * rather than the parsed response, which models neither. A body carrying no journal entry (the
- * watcher and the environmental handlers re-serialize the parsed response, which has no such
- * field) leaves the table exactly as it was: absent is "this response said nothing about the
- * journal", never "the journal is empty".
+ * <p>Reads {@code accepted_quest} / {@code accepted_quests} out of the payload body, as
+ * {@code QuestActionDispatcher} does server-side. Direct action paths can forward the raw Rails
+ * body; watcher and environmental paths re-serialize {@code QuestResponse}, whose
+ * {@code acceptedQuest} member preserves the singular {@code accepted_quest} entry. A body carrying
+ * no journal entry leaves the table exactly as it was: absent is "this response said nothing about
+ * the journal", never "the journal is empty".
  */
 private static void refreshJournalFromTriggerResult(String responseJson, long questId,
                                                     String triggerKey) {
