@@ -100,24 +100,33 @@ public final class QuestProxyService {
             reject(player, request, QuestActionTelemetry.Stage.NPC_RESOLVE, "quest_giver_unresolved");
             return;
         }
-        if (!authorizedForCurrentJournal(player, request)) {
-            // A miss against a journal we never loaded is not evidence that the quest is not
-            // the player's (finding Q-03): the login bootstrap is allowed to fail, and when it
-            // does this table stays empty for the session. Fetch it once and decide properly.
-            if (!ServerQuestTable.journalLoaded(player.getUUID())) {
-                QuestJournalRefresh.Request outcome = QuestJournalRefresh.refresh(player,
-                    () -> resumeAfterJournalRefresh(player, request, intent));
-                if (outcome == QuestJournalRefresh.Request.STARTED
+        boolean authorized = authorizedForCurrentJournal(player, request);
+        // Incremental accept/interact answers can retain entries after a failed bootstrap, but
+        // they are not a complete journal. CHOOSE/ABANDON must not mistake a held X for proof that
+        // there is no Y, and INTERACT is the recovery gesture most likely to arrive first.
+        if (!ServerQuestTable.journalLoaded(player.getUUID())
+                && requiresAuthoritativeJournal(request)) {
+            QuestJournalRefresh.Request outcome = QuestJournalRefresh.refresh(player,
+                () -> resumeAfterJournalRefresh(player, request, intent));
+            if (outcome == QuestJournalRefresh.Request.STARTED
                     || outcome == QuestJournalRefresh.Request.JOINED_IN_FLIGHT) {
-                    LOGGER.info("event=quest_journal_refresh_requested request_uuid={} player_uuid={} outcome={}",
-                        request.requestUuid(), player.getStringUUID(), outcome);
-                    return;
-                }
-                reject(player, request, QuestActionTelemetry.Stage.JOURNAL_GATE,
-                    outcome == QuestJournalRefresh.Request.REFUSED_COOLDOWN
-                        ? "journal_refresh_cooling_down" : "journal_refresh_saturated");
+                LOGGER.info("event=quest_journal_refresh_requested request_uuid={} player_uuid={} outcome={}",
+                    request.requestUuid(), player.getStringUUID(), outcome);
                 return;
             }
+            if (dispatchesWithoutJournal(request)) {
+                // START and INTERACT were never journal-gated. A bound (cooldown/waiter cap) must
+                // not turn this recovery attempt into a new refusal; dispatch exactly as before.
+                QuestActionTelemetry.requested(player, request, intent.argument());
+                dispatch(player, request, intent, 1);
+                return;
+            }
+            reject(player, request, QuestActionTelemetry.Stage.JOURNAL_GATE,
+                outcome == QuestJournalRefresh.Request.REFUSED_COOLDOWN
+                    ? "journal_refresh_cooling_down" : "journal_refresh_saturated");
+            return;
+        }
+        if (!authorized) {
             reject(player, request, QuestActionTelemetry.Stage.JOURNAL_GATE, journalRejectionReason(player));
             return;
         }
@@ -547,6 +556,20 @@ public final class QuestProxyService {
         return switch (request.action()) {
             case CHOOSE, TRIGGER, ABANDON -> ServerQuestTable.hasActiveQuestId(player, request.questId());
             default -> true;
+        };
+    }
+
+    private static boolean requiresAuthoritativeJournal(QuestActionC2SPayload request) {
+        return switch (request.action()) {
+            case START, CHOOSE, ABANDON, INTERACT -> true;
+            case TRIGGER -> false;
+        };
+    }
+
+    private static boolean dispatchesWithoutJournal(QuestActionC2SPayload request) {
+        return switch (request.action()) {
+            case START, INTERACT -> true;
+            default -> false;
         };
     }
 

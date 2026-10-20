@@ -26,11 +26,11 @@ import java.util.concurrent.RejectedExecutionException;
 /**
  * On-demand refresh of one player's quest journal (Milestone 5, finding Q-03).
  *
- * <p>{@link ServerQuestTable} is RAM only and is filled exclusively by the login bootstrap, which
+ * <p>{@link ServerQuestTable} is RAM only. A complete view comes from the login bootstrap, which
  * {@code WorldBootstrapHandler} is explicitly allowed to abandon on a timeout, a queue rejection,
- * a stale generation, or unavailable server authentication. A player whose bootstrap failed had
- * an empty journal for the rest of the session, and because that journal is what authorizes every
- * quest write, every quest action they attempted was refused. Silently, until Milestone 2.
+ * a stale generation, or unavailable server authentication. Successful action answers may retain
+ * individual entries after that failure, but those entries are not evidence that the rest of the
+ * journal is empty.
  *
  * <p>The fix is not to trust the empty journal less; it is to stop treating "I have no record" as
  * "there is nothing to have". A miss against a journal that was never loaded now fetches it and

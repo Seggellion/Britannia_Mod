@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -17,15 +18,18 @@ import net.minecraft.server.level.ServerPlayer;
 public final class ServerQuestTable {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<UUID, Map<String, ClientQuestEntry>> QUESTS_BY_PLAYER = new ConcurrentHashMap<>();
+    /** Players whose map came from a complete bootstrap/refresh rather than incremental answers. */
+    private static final Set<UUID> AUTHORITATIVE_JOURNALS = ConcurrentHashMap.newKeySet();
 
     /**
      * What this mirror can honestly say about one quest state.
      *
-     * <p>The distinction that matters is {@link #UNKNOWN}. This table is RAM only and is filled
-     * exclusively by the login bootstrap, which is allowed to fail. Between server start and a
-     * player's bootstrap landing -- and for the whole session if that bootstrap failed -- the
-     * table knows nothing about them. <b>"I have no record" is not "the quest is over"</b>, and a
-     * caller that destroys persisted state must never conflate the two.
+     * <p>The distinction that matters is {@link #UNKNOWN}. This table is RAM only and becomes
+     * complete only through a bootstrap/refresh, which is allowed to fail. Between server start
+     * and a player's bootstrap landing -- and for the whole session if that bootstrap failed --
+     * the table has no complete view of them. Individual action answers may add known-active
+     * entries, but <b>"I have no record" is not "the quest is over"</b>, and a caller that destroys
+     * persisted state must never conflate the two.
      */
     public enum JournalState {
         /** The journal is loaded for this player and lists this quest state. */
@@ -54,6 +58,7 @@ public final class ServerQuestTable {
             }
         }
         QUESTS_BY_PLAYER.put(player.getUUID(), updated);
+        AUTHORITATIVE_JOURNALS.add(player.getUUID());
     }
 
     public static void addFromRailsAcceptSuccess(ServerPlayer player, ClientQuestEntry quest) {
@@ -125,12 +130,12 @@ public final class ServerQuestTable {
     public static JournalState questStateStatus(UUID playerUuid, String questStateId) {
         if (playerUuid == null) return JournalState.UNKNOWN;
 
-        Map<String, ClientQuestEntry> quests = QUESTS_BY_PLAYER.get(playerUuid);
-        if (quests == null) return JournalState.UNKNOWN;
-
         String normalizedStateId = clean(questStateId);
-        if (normalizedStateId.isBlank()) return JournalState.INACTIVE;
-        return quests.containsKey(normalizedStateId) ? JournalState.ACTIVE : JournalState.INACTIVE;
+        Map<String, ClientQuestEntry> quests = QUESTS_BY_PLAYER.get(playerUuid);
+        if (!normalizedStateId.isBlank() && quests != null && quests.containsKey(normalizedStateId)) {
+            return JournalState.ACTIVE;
+        }
+        return journalLoaded(playerUuid) ? JournalState.INACTIVE : JournalState.UNKNOWN;
     }
 
     /**
@@ -140,7 +145,9 @@ public final class ServerQuestTable {
      * refused every quest action -- and is correct now that a miss fetches the journal instead.
      */
     public static void forget(UUID playerUuid) {
-        if (playerUuid != null) QUESTS_BY_PLAYER.remove(playerUuid);
+        if (playerUuid == null) return;
+        QUESTS_BY_PLAYER.remove(playerUuid);
+        AUTHORITATIVE_JOURNALS.remove(playerUuid);
     }
 
     /** The environmental objectives pending on this quest, or NONE when it has none. */
@@ -199,15 +206,16 @@ public final class ServerQuestTable {
         });
     }
 
-    /** Whether this player's journal has been loaded at all in this server run. */
+    /** Whether this player's journal is a complete, authoritative bootstrap/refresh snapshot. */
     public static boolean journalLoaded(UUID playerUuid) {
-        return playerUuid != null && QUESTS_BY_PLAYER.containsKey(playerUuid);
+        return playerUuid != null && AUTHORITATIVE_JOURNALS.contains(playerUuid);
     }
 
     /**
-     * How many quests this player's journal holds, or {@code -1} when it has never loaded.
-     * Logged on every rejection so "the journal was empty" and "the journal was never fetched"
-     * are distinguishable after the fact.
+     * How many retained quests this player's journal holds, or {@code -1} when it has neither
+     * loaded nor received an incremental answer. A seeded but not-loaded journal reports its
+     * retained size; that keeps it distinct from both never-seen ({@code -1}) and authoritatively
+     * empty ({@code 0}).
      */
     public static int journalSize(UUID playerUuid) {
         if (playerUuid == null) return -1;

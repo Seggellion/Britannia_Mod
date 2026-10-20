@@ -63,6 +63,28 @@ public final class QuestEscortAssignmentGameTests {
         helper.succeed();
     }
 
+    /** An accepted answer for another quest is knowledge of X, not evidence that Y ended. */
+    @GameTest(template = TEMPLATE)
+    public static void interactSeededJournalPreservesAnUnseededAssignment(GameTestHelper helper) {
+        ServerPlayer player = helper.makeMockServerPlayerInLevel();
+        QuestGiverEntity escort = spawnEscortFor(helper, player);
+        ServerQuestTable.addFromRailsAcceptSuccess(player, new ClientQuestEntry(
+            "seeded-state", "4472", "seeded_quest", "Other Giver",
+            "A different quest", "", "", "accepted"));
+
+        check(!ServerQuestTable.journalLoaded(player.getUUID()),
+            "an incremental accepted answer must not load the journal");
+        check(ServerQuestTable.questStateStatus(player.getUUID(), QUEST_STATE_ID)
+                == ServerQuestTable.JournalState.UNKNOWN,
+            "an unseeded quest must remain UNKNOWN in a partial journal");
+
+        boolean follows = evaluateGoal(escort);
+
+        check(!follows, "an escort must idle while its quest state is unknown");
+        assertAssignmentIntact(escort, "a partial journal destroyed the unseeded assignment");
+        helper.succeed();
+    }
+
     /** The journal loads and lists the quest: the escort follows, tags untouched. */
     @GameTest(template = TEMPLATE)
     public static void loadedJournalWithTheQuestFollows(GameTestHelper helper) {
