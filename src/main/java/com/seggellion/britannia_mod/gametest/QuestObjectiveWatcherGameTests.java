@@ -2,24 +2,62 @@ package com.seggellion.britannia_mod.gametest;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.authlib.GameProfile;
 import com.seggellion.britannia_mod.BritanniaMod;
 import com.seggellion.britannia_mod.network.payload.QuestActionC2SPayload;
+import com.seggellion.britannia_mod.network.payload.QuestTriggerResultS2CPayload;
+import com.seggellion.britannia_mod.quest.ClientQuestTable;
 import com.seggellion.britannia_mod.quest.ClientQuestEntry;
 import com.seggellion.britannia_mod.quest.QuestActionTelemetry;
 import com.seggellion.britannia_mod.quest.QuestEntryParser;
+import com.seggellion.britannia_mod.quest.QuestItemStamp;
 import com.seggellion.britannia_mod.quest.QuestObjectiveTriggers;
+import com.seggellion.britannia_mod.quest.QuestObjectiveWatcher;
 import com.seggellion.britannia_mod.quest.QuestProxyService;
 import com.seggellion.britannia_mod.quest.ServerQuestTable;
+import com.seggellion.britannia_mod.quest.events.QuestEventHandlers;
+import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
+import com.seggellion.britannia_mod.server.auth.ServerCredentials;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.ChannelAttributes;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Milestone 6 (findings Q-02, Q-05, Q-06): objectives are the server's to decide.
@@ -160,6 +198,350 @@ public final class QuestObjectiveWatcherGameTests {
         check(decoded.triggers().isEmpty(),
             "quest objectives must not travel to the client: they are its solutions");
         helper.succeed();
+    }
+
+    // --- M16 legacy trigger journal refresh ------------------------------------------------
+
+    @GameTest(template = TEMPLATE, batch = "quest_legacy_journal_location", timeoutTicks = 300)
+    public static void aLocationTriggerAppliesRailsAdvancedJournal(GameTestHelper helper) {
+        characterizeLegacyAdvance(helper, TriggerPath.LOCATION);
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_legacy_journal_pickup", timeoutTicks = 300)
+    public static void aPickupTriggerAppliesRailsAdvancedJournal(GameTestHelper helper) {
+        characterizeLegacyAdvance(helper, TriggerPath.PICKUP);
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_legacy_journal_destroy", timeoutTicks = 300)
+    public static void aWatcherDestroyTriggerAppliesRailsAdvancedJournal(GameTestHelper helper) {
+        characterizeLegacyAdvance(helper, TriggerPath.WATCHER_DESTROY);
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_legacy_journal_escort", timeoutTicks = 300)
+    public static void anEscortArrivalTriggerAppliesRailsAdvancedJournal(GameTestHelper helper) {
+        characterizeLegacyAdvance(helper, TriggerPath.ESCORT_ARRIVAL);
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_legacy_journal_stamped_destroy", timeoutTicks = 300)
+    public static void aStampedItemDestroyTriggerAppliesRailsAdvancedJournal(GameTestHelper helper) {
+        characterizeLegacyAdvance(helper, TriggerPath.STAMPED_DESTROY);
+    }
+
+    private static void characterizeLegacyAdvance(GameTestHelper helper, TriggerPath path) {
+        try {
+            new LegacyAdvanceScenario(helper, path).start();
+        } catch (Throwable failure) {
+            throw new GameTestAssertException(path + " setup failed: " + failure.getMessage());
+        }
+    }
+
+    private enum TriggerPath {
+        LOCATION, PICKUP, WATCHER_DESTROY, ESCORT_ARRIVAL, STAMPED_DESTROY
+    }
+
+    /**
+     * Drives one legacy production entry through the real HTTP client. The response deliberately
+     * disagrees with {@code node.metadata}: the accepted journal entry says pickup, while the node
+     * fallback says destroy. That proves both the detail and the retained triggers came from the
+     * one authoritative journal entry Rails returned.
+     */
+    private static final class LegacyAdvanceScenario {
+        private static final long QUEST_ID = 136L;
+        private static final String STATE_ID = "legacy-state-136";
+        private static final String TRIGGER_KEY = "legacy_trigger_136";
+        private static final String ADVANCED_OBJECTIVE = "Return to the Staging Validator.";
+
+        private final GameTestHelper helper;
+        private final TriggerPath path;
+        private final MinecraftServer server;
+        private final ServerPlayer player;
+        private final EmbeddedChannel channel;
+        private final LegacyLoopbackRails rails;
+        private final Optional<ServerCredentials> priorCredentials;
+        private QuestTriggerResultS2CPayload triggerResult;
+
+        LegacyAdvanceScenario(GameTestHelper helper, TriggerPath path) throws IOException {
+            this.helper = helper;
+            this.path = path;
+            this.server = helper.getLevel().getServer();
+            this.rails = new LegacyLoopbackRails();
+            this.priorCredentials = ServerAuthRegistry.credentials(server);
+
+            CommonListenerCookie cookie = CommonListenerCookie.createInitial(
+                    new GameProfile(UUID.randomUUID(), "legacy-" + path.name().toLowerCase()), false);
+            this.player = new ServerPlayer(
+                    server, helper.getLevel(), cookie.gameProfile(), cookie.clientInformation());
+            Connection connection = new Connection(PacketFlow.SERVERBOUND);
+            this.channel = new EmbeddedChannel(connection);
+            ChannelAttributes.getOrCreateAdHocChannels(connection)
+                    .add(QuestTriggerResultS2CPayload.TYPE.id());
+            server.getPlayerList().placeNewPlayer(connection, player, cookie);
+            player.setGameMode(GameType.SURVIVAL);
+            player.setPos(2.5D, 2.0D, 2.5D);
+            drainChannel();
+
+            ServerAuthRegistry.installForGameTesting(server,
+                    ServerCredentials.forGameTesting(rails.origin(), UUID.randomUUID(),
+                            "legacy_journal_test"));
+            ClientQuestTable.clear();
+            ServerQuestTable.replaceFromBootstrap(player, List.of(initialEntry(path)));
+        }
+
+        void start() {
+            switch (path) {
+                case LOCATION -> {
+                    player.tickCount = 20;
+                    QuestObjectiveWatcher.onPlayerTick(player);
+                }
+                case PICKUP -> QuestObjectiveWatcher.onItemPickedUp(player, new ItemStack(Items.DIAMOND));
+                case WATCHER_DESTROY -> QuestObjectiveWatcher.onQuestItemDestroyed(
+                        player, new ItemStack(Items.DIAMOND), player.blockPosition());
+                case ESCORT_ARRIVAL -> QuestObjectiveWatcher.fireDirect(
+                        player, QUEST_ID, STATE_ID, TRIGGER_KEY, "escort_arrival");
+                case STAMPED_DESTROY -> fireStampedDestroy();
+            }
+            awaitAnswer(200);
+        }
+
+        private void fireStampedDestroy() {
+            BlockPos at = helper.absolutePos(new BlockPos(2, 2, 2));
+            helper.getLevel().setBlock(at, net.minecraft.world.level.block.Blocks.LAVA.defaultBlockState(), 3);
+            ItemStack stack = new ItemStack(Items.DIAMOND);
+            CompoundTag tag = new CompoundTag();
+            tag.putString(QuestItemStamp.ITEM, "minecraft:diamond");
+            tag.putString(QuestItemStamp.OWNER_UUID, player.getStringUUID());
+            tag.putLong(QuestItemStamp.QUEST_ID, QUEST_ID);
+            tag.putString(QuestItemStamp.QUEST_STATE_ID, STATE_ID);
+            tag.putString(QuestItemStamp.TRIGGER_KEY, TRIGGER_KEY);
+            tag.putInt(QuestItemStamp.MIN_X, at.getX() - 1);
+            tag.putInt(QuestItemStamp.MIN_Y, at.getY() - 1);
+            tag.putInt(QuestItemStamp.MIN_Z, at.getZ() - 1);
+            tag.putInt(QuestItemStamp.MAX_X, at.getX() + 1);
+            tag.putInt(QuestItemStamp.MAX_Y, at.getY() + 1);
+            tag.putInt(QuestItemStamp.MAX_Z, at.getZ() + 1);
+            stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+
+            ItemEntity item = new ItemEntity(helper.getLevel(), at.getX() + 0.5D,
+                    at.getY() + 0.1D, at.getZ() + 0.5D, stack);
+            helper.getLevel().addFreshEntity(item);
+            item.updateFluidHeightAndDoFluidPushing(FluidTags.LAVA, 0.014D);
+            QuestEventHandlers.onItemEntityTick(
+                    new net.neoforged.neoforge.event.tick.EntityTickEvent.Post(item));
+        }
+
+        private void awaitAnswer(int remaining) {
+            helper.runAfterDelay(1, () -> {
+                try {
+                    captureTriggerResult();
+                    if (rails.calls() == 1 && advancedDetailInstalled() && triggerResult != null) {
+                        assertAdvancedStateAndClientPayload();
+                        cleanup();
+                        helper.succeed();
+                    } else if (remaining == 0) {
+                        String objective = ServerQuestTable.snapshot(player).stream()
+                                .findFirst().map(entry -> entry.detail().objective()).orElse("<missing>");
+                        cleanup();
+                        helper.fail(path + " did not apply the advanced journal entry; calls="
+                                + rails.calls() + " objective=" + objective);
+                    } else {
+                        awaitAnswer(remaining - 1);
+                    }
+                } catch (Throwable failure) {
+                    cleanup();
+                    helper.fail(path + ": " + failure.getMessage());
+                }
+            });
+        }
+
+        private boolean advancedDetailInstalled() {
+            return ServerQuestTable.snapshot(player).stream()
+                    .anyMatch(entry -> ADVANCED_OBJECTIVE.equals(entry.detail().objective()));
+        }
+
+        private void assertAdvancedStateAndClientPayload() {
+            check(rails.calls() == 1, path + " sent " + rails.calls() + " trigger requests");
+            ClientQuestEntry retained = ServerQuestTable.snapshot(player).stream()
+                    .filter(entry -> STATE_ID.equals(entry.questStateId()))
+                    .findFirst().orElseThrow(() -> new GameTestAssertException("retained journal row is missing"));
+            check(ADVANCED_OBJECTIVE.equals(retained.detail().objective()),
+                    "server retained stale objective " + retained.detail().objective());
+            check(retained.detail().progress().size() == 1
+                            && "return".equals(retained.detail().progress().get(0).key()),
+                    "server retained stale progress " + retained.detail().progress());
+            check(retained.detail().claimPending(), "server retained stale claim_pending=false");
+            check(retained.triggers().pickup() != null
+                            && "advanced_pickup".equals(retained.triggers().pickup().triggerKey()),
+                    "server did not take triggers from accepted_quest: " + retained.triggers());
+
+            QuestTriggerResultS2CPayload decoded = throughOwnCodec(triggerResult);
+            String body = decoded.responseJson();
+            check(body.contains("\"accepted_quest\""), "client payload discarded accepted_quest: " + body);
+            for (String forbidden : new String[]{"\"triggers\"", "\"action_trigger\"",
+                    "\"action_steps\"", "\"location_trigger\"", "\"pickup_trigger\"",
+                    "\"destroy_trigger\"", "\"match\"", "\"require_bound\""}) {
+                check(!body.contains(forbidden), forbidden + " reached the client: " + body);
+            }
+
+            ClientQuestTable.clear();
+            ClientQuestTable.updateFromTriggerResult(QuestEntryParser.parseAcceptedQuests(
+                    JsonParser.parseString(body).getAsJsonObject()));
+            ClientQuestEntry clientEntry = ClientQuestTable.snapshot().stream()
+                    .filter(entry -> STATE_ID.equals(entry.questStateId()))
+                    .findFirst().orElseThrow(() -> new GameTestAssertException(
+                            "client journal screen snapshot has no advanced row"));
+            check(ADVANCED_OBJECTIVE.equals(clientEntry.detail().objective()),
+                    "client journal screen snapshot retained stale objective "
+                            + clientEntry.detail().objective());
+            check(clientEntry.detail().progress().size() == 1
+                            && "return".equals(clientEntry.detail().progress().get(0).key()),
+                    "client journal screen snapshot retained stale progress "
+                            + clientEntry.detail().progress());
+            check(clientEntry.detail().claimPending(),
+                    "client journal screen snapshot retained stale claim_pending=false");
+        }
+
+        private void captureTriggerResult() {
+            channel.runPendingTasks();
+            channel.flushOutbound();
+            channel.runPendingTasks();
+            Object message;
+            while ((message = channel.outboundMessages().poll()) != null) {
+                QuestTriggerResultS2CPayload found = findTriggerResult(message);
+                if (found != null) triggerResult = found;
+            }
+        }
+
+        private static QuestTriggerResultS2CPayload findTriggerResult(Object message) {
+            if (message instanceof ClientboundBundlePacket bundle) {
+                for (Packet<?> packet : bundle.subPackets()) {
+                    QuestTriggerResultS2CPayload found = findTriggerResult(packet);
+                    if (found != null) return found;
+                }
+            }
+            if (message instanceof ClientboundCustomPayloadPacket custom
+                    && custom.payload() instanceof QuestTriggerResultS2CPayload result) {
+                return result;
+            }
+            return null;
+        }
+
+        private static QuestTriggerResultS2CPayload throughOwnCodec(QuestTriggerResultS2CPayload payload) {
+            io.netty.buffer.ByteBuf storage = io.netty.buffer.Unpooled.buffer();
+            try {
+                RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(storage, RegistryAccess.EMPTY);
+                QuestTriggerResultS2CPayload.STREAM_CODEC.encode(buffer, payload);
+                return QuestTriggerResultS2CPayload.STREAM_CODEC.decode(buffer);
+            } finally {
+                storage.release();
+            }
+        }
+
+        private void drainChannel() {
+            channel.flushOutbound();
+            while (channel.outboundMessages().poll() != null) {
+                // discard join traffic
+            }
+        }
+
+        private void cleanup() {
+            ClientQuestTable.clear();
+            QuestObjectiveWatcher.forget(player.getUUID());
+            rails.close();
+            QuestActionTestSupport.disconnect(player);
+            if (priorCredentials.isPresent()) {
+                ServerAuthRegistry.installForGameTesting(server, priorCredentials.get());
+            } else {
+                ServerAuthRegistry.clear(server);
+            }
+        }
+
+        private static ClientQuestEntry initialEntry(TriggerPath path) {
+            BlockPos min = new BlockPos(-100, -100, -100);
+            BlockPos max = new BlockPos(100, 100, 100);
+            QuestObjectiveTriggers triggers = switch (path) {
+                case LOCATION -> new QuestObjectiveTriggers(
+                        new QuestObjectiveTriggers.Location(TRIGGER_KEY, min, max), null, null);
+                case PICKUP -> new QuestObjectiveTriggers(null,
+                        new QuestObjectiveTriggers.Pickup(TRIGGER_KEY, "minecraft:diamond"), null);
+                case WATCHER_DESTROY -> new QuestObjectiveTriggers(null, null,
+                        new QuestObjectiveTriggers.Destroy(TRIGGER_KEY, "minecraft:diamond", min, max));
+                case ESCORT_ARRIVAL, STAMPED_DESTROY -> QuestObjectiveTriggers.NONE;
+            };
+            ClientQuestEntry.JournalDetail stale = new ClientQuestEntry.JournalDetail(
+                    ClientQuestEntry.Stage.NONE, "", "Find the old objective.", List.of(),
+                    List.of(), List.of(), List.of(), List.of(), false);
+            return new ClientQuestEntry(STATE_ID, Long.toString(QUEST_ID), "legacy_quest_136",
+                    "Staging Validator", "Legacy journal", "", "", "accepted", triggers)
+                    .withDetail(stale);
+        }
+    }
+
+    private static final class LegacyLoopbackRails implements AutoCloseable {
+        private final HttpServer server;
+        private final ExecutorService executor = Executors.newSingleThreadExecutor();
+        private final AtomicInteger calls = new AtomicInteger();
+
+        LegacyLoopbackRails() throws IOException {
+            server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+            server.createContext("/", this::serve);
+            server.setExecutor(executor);
+            server.start();
+        }
+
+        URI origin() {
+            return URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        }
+
+        int calls() {
+            return calls.get();
+        }
+
+        private void serve(HttpExchange exchange) throws IOException {
+            exchange.getRequestBody().readAllBytes();
+            boolean triggerNode = exchange.getRequestURI().getPath().endsWith("/trigger_node");
+            if (triggerNode) calls.incrementAndGet();
+            byte[] response = (triggerNode ? advancedAnswer() : "{}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        }
+
+        private static String advancedAnswer() {
+            return """
+                    {
+                      "success": true,
+                      "quest_id": 136,
+                      "quest_state_id": "legacy-state-136",
+                      "completed": false,
+                      "node": {"id": 901, "title": "Fallback", "text": "fallback", "metadata": {
+                        "destroy_trigger": {"trigger_key": "metadata_fallback", "item_tag": "minecraft:coal",
+                          "min_x": -5, "min_y": -5, "min_z": -5,
+                          "max_x": 5, "max_y": 5, "max_z": 5}
+                      }},
+                      "accepted_quest": {
+                        "quest_state_id": "legacy-state-136",
+                        "quest_id": "136",
+                        "quest_key": "legacy_quest_136",
+                        "quest_giver_name": "Staging Validator",
+                        "name": "Legacy journal",
+                        "status": "accepted",
+                        "objective": "Return to the Staging Validator.",
+                        "claim_pending": true,
+                        "progress": [{"key": "return", "label": "Return", "done": false}],
+                        "triggers": {"pickup": {"trigger_key": "advanced_pickup",
+                          "item_tag": "minecraft:emerald"}}
+                      }
+                    }
+                    """;
+        }
+
+        @Override
+        public void close() {
+            server.stop(0);
+            executor.shutdownNow();
+        }
     }
 
     // --- helpers ---------------------------------------------------------------------------

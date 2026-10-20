@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 /**
  * Server-side detection of environmental quest objectives (Milestone 6, findings Q-02, Q-05, Q-06).
@@ -156,7 +157,8 @@ public final class QuestObjectiveWatcher {
                         response == null ? "null_response" : response.error);
                     return;
                 }
-                applySuccess(player, response, questId, questStateId, triggerKey);
+                applySuccess(player, response, questId, questStateId, triggerKey,
+                    root -> QuestClientPayload.toJson(root));
             });
     }
 
@@ -167,17 +169,19 @@ public final class QuestObjectiveWatcher {
      * advanced the node, and the response carries the new one, so the objective this player just
      * met is gone from the server's view without waiting for a refetch.
      */
-    private static void applySuccess(ServerPlayer player, QuestModels.QuestResponse response,
-                                     long questId, String questStateId, String triggerKey) {
+    public static void applySuccess(ServerPlayer player, QuestModels.QuestResponse response,
+                                    long questId, String questStateId, String triggerKey,
+                                    Function<JsonObject, String> clientPayload) {
+        JsonObject responseRoot = GSON.toJsonTree(response).getAsJsonObject();
         QuestRewardService.apply(player, response);
 
         if (response.completed) {
             ServerQuestTable.removeAfterRailsCompletionSuccessByQuestId(player, questId);
         } else {
-            QuestObjectiveTriggers updated = response.currentNode == null
-                ? QuestObjectiveTriggers.NONE
-                : QuestObjectiveTriggers.fromNodeMetadata(response.currentNode.metadata);
-            ServerQuestTable.updateTriggers(player, questStateId, updated);
+            ClientQuestEntry advanced = advancedJournalEntry(responseRoot);
+            ServerQuestTable.updateJournal(player, questStateId,
+                updatedTriggers(advanced, response),
+                advanced == null ? null : advanced.detail());
         }
 
         // M10 item 3. The legacy observer is the third and last path an authoritative answer can
@@ -185,18 +189,31 @@ public final class QuestObjectiveWatcher {
         // achievement announced here gets the same advancement, and the same suppression when the
         // player already has it, as one announced by a turn-in or an action event.
         JsonObject forwarded = QuestAchievementAward.grantAndFilter(
-            player, GSON.toJsonTree(response).getAsJsonObject(), "", "objective_watcher");
+            player, responseRoot, "", "objective_watcher");
 
         // M11 deferred defect 2. The journal and the triggers above are installed from `response`
         // before this line; what leaves for the client is the same answer with `node.metadata`'s
         // objective machinery -- `action_trigger`, `action_steps` and the three legacy observers --
         // stripped. Nothing the client reads from this body is in that set.
         PacketDistributor.sendToPlayer(player,
-            new QuestTriggerResultS2CPayload(QuestClientPayload.toJson(forwarded), questId, triggerKey));
+            new QuestTriggerResultS2CPayload(clientPayload.apply(forwarded), questId, triggerKey));
 
         LOGGER.info("event=quest_objective_applied player_uuid={} quest_id={} quest_state_id={} "
                 + "trigger_key={} completed={}",
             player.getStringUUID(), questId, questStateId, triggerKey, response.completed);
+    }
+
+    private static ClientQuestEntry advancedJournalEntry(JsonObject root) {
+        List<ClientQuestEntry> refreshed = QuestEntryParser.parseAcceptedQuests(root);
+        return refreshed.isEmpty() ? null : refreshed.get(0);
+    }
+
+    private static QuestObjectiveTriggers updatedTriggers(ClientQuestEntry advanced,
+                                                           QuestModels.QuestResponse response) {
+        if (advanced != null) return advanced.triggers();
+        return response.currentNode == null
+            ? QuestObjectiveTriggers.NONE
+            : QuestObjectiveTriggers.fromNodeMetadata(response.currentNode.metadata);
     }
 
     /** Drops everything remembered about a player; called when they log out. */

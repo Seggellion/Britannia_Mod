@@ -28,6 +28,14 @@ public class QuestModels {
         public QuestNode currentNode;
         
         public List<QuestChoice> choices;
+
+        /**
+         * The authoritative journal row Rails publishes after advancing a legacy trigger.
+         * Kept as JSON so the server can install the complete row and forward its sanitized
+         * client-facing fields without maintaining a second partial response model.
+         */
+        @SerializedName("accepted_quest")
+        public JsonElement acceptedQuest;
         
         // NEW: Array to hold the list of items the server wants to give the player
         public List<ItemData> granted_items; 

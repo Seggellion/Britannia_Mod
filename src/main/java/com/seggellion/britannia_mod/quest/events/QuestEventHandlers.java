@@ -1,6 +1,5 @@
 package com.seggellion.britannia_mod.quest.events;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
@@ -10,10 +9,8 @@ import com.seggellion.britannia_mod.quest.network.QuestClientPayload;
 import com.seggellion.britannia_mod.quest.network.QuestModels;
 import com.seggellion.britannia_mod.quest.QuestItemMatcher;
 import com.seggellion.britannia_mod.quest.QuestObjectiveWatcher;
-import com.seggellion.britannia_mod.quest.QuestRewardService;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import com.seggellion.britannia_mod.quest.network.QuestServerAPI;
-import com.seggellion.britannia_mod.network.payload.QuestTriggerResultS2CPayload;
 import com.seggellion.britannia_mod.network.payload.ItemBurnedS2CPayload;
 import com.seggellion.britannia_mod.network.ClientNetworkHandler;
 import net.minecraft.advancements.AdvancementHolder;
@@ -51,7 +48,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public class QuestEventHandlers {
 
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final Gson GSON = new Gson();
     private static final long QUEST_ITEM_RETURN_DELAY_TICKS = 200L;
     private static final ResourceLocation FONT_UO_CLASSIC =
             ResourceLocation.fromNamespaceAndPath("britannia_mod", "uo_classic");
@@ -196,6 +192,7 @@ public class QuestEventHandlers {
 
         String questItemTag = tag.getString("quest_item");
         String triggerKey = tag.getString("quest_trigger_key");
+        String questStateId = tag.getString("quest_state_id");
         long questId = tag.getLong("quest_id");
         boolean hasServerContext = questId > 0 && !triggerKey.isBlank();
 
@@ -255,7 +252,7 @@ public class QuestEventHandlers {
         MinecraftServer server = serverPlayer.getServer();
         QuestServerAPI.sendTrigger(server, serverPlayer.getStringUUID(), questId, triggerKey, response -> {
             if (response != null && response.success) {
-                handleQuestTriggerSuccess(serverPlayer, response, questId, triggerKey);
+                handleQuestTriggerSuccess(serverPlayer, response, questId, questStateId, triggerKey);
                 serverPlayer.sendSystemMessage(uoMessage("The quest item is consumed."));
             } else {
                 LOGGER.warn("Quest destroy Rails trigger failed player={} quest_id={} trigger_key={} error={}",
@@ -320,14 +317,10 @@ public class QuestEventHandlers {
         return true;
     }
 
-    private static void handleQuestTriggerSuccess(ServerPlayer player, QuestModels.QuestResponse response, long questId, String triggerKey) {
-        QuestRewardService.apply(player, response);
-        // M11 deferred defect 2: the response is serialized through QuestClientPayload, which strips
-        // `node.metadata`'s objective machinery -- `action_trigger`, `action_steps` and the three
-        // legacy observers -- from what the client is handed. The reward above has already been
-        // applied from the parsed object, so nothing here depends on the stripped keys.
-        String responseJson = QuestClientPayload.toJson(response);
-        PacketDistributor.sendToPlayer(player, new QuestTriggerResultS2CPayload(responseJson, questId, triggerKey));
+    private static void handleQuestTriggerSuccess(ServerPlayer player, QuestModels.QuestResponse response,
+                                                  long questId, String questStateId, String triggerKey) {
+        QuestObjectiveWatcher.applySuccess(player, response, questId, questStateId, triggerKey,
+                root -> QuestClientPayload.toJson(root));
     }
 
     private static void processPendingQuestItemReturns(ServerPlayer player) {

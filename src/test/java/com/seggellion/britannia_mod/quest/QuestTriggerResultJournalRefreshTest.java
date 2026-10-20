@@ -121,9 +121,9 @@ class QuestTriggerResultJournalRefreshTest {
 
     @Test
     void aResponseCarryingNoJournalEntryLeavesTheJournalAlone() {
-        // QuestObjectiveWatcher and QuestEventHandlers re-serialize the parsed QuestResponse, which
-        // models no accepted_quest at all. Absent is "this response said nothing about the journal",
-        // never "the journal is empty" -- blanking it here would lose a row the player still has.
+        // A legacy answer may still omit accepted_quest. Absent is "this response said nothing
+        // about the journal", never "the journal is empty" -- blanking it here would lose a row
+        // the player still has.
         arrive(triggerResult("Plant your carrot seed.", false));
         List<ClientQuestEntry> before = ClientQuestTable.snapshot();
 

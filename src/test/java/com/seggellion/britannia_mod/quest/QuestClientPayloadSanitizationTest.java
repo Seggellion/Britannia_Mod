@@ -274,6 +274,10 @@ class QuestClientPayloadSanitizationTest {
         assertEquals("A Full Basket", response.currentNode.title);
         assertNotNull(response.choices);
         assertEquals(1, response.choices.size());
+        assertNotNull(response.acceptedQuest,
+                "the parsed legacy response discarded the journal row Rails returned");
+        assertFalse(response.acceptedQuest.getAsJsonObject().has("triggers"),
+                "the parsed client response recovered server-only journal triggers");
     }
 
     @Test
