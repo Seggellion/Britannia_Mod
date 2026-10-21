@@ -64,7 +64,7 @@ public final class QuestEscortAssignmentGameTests {
     }
 
     /** An accepted answer for another quest is knowledge of X, not evidence that Y ended. */
-    @GameTest(template = TEMPLATE)
+    @GameTest(template = TEMPLATE, batch = "quest_escort_seeded_unknown")
     public static void interactSeededJournalPreservesAnUnseededAssignment(GameTestHelper helper) {
         ServerPlayer player = helper.makeMockServerPlayerInLevel();
         QuestGiverEntity escort = spawnEscortFor(helper, player);

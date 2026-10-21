@@ -15,6 +15,7 @@ import com.seggellion.britannia_mod.quest.ServerQuestTable;
 import com.seggellion.britannia_mod.registry.EntityRegistry;
 import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.auth.ServerCredentials;
+import com.seggellion.britannia_mod.server.http.ServerHttpExecutor;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -186,24 +187,30 @@ public final class QuestJournalRefreshGameTests {
             scenario.blockFetch(Optional.of(List.of(otherJournalEntry())));
             scenario.rails.blockInteractResponsesAfterFirst();
 
-            // The first four requests occupy the bounded waiter list. The fifth is saturated and
-            // therefore dispatches immediately, while the original journal fetch remains held.
-            for (int i = 0; i < 5; i++) scenario.interact();
+            // First prove the held fetch owns the core worker. Then fill the shared executor
+            // queue so its bounded second worker runs the later saturated dispatch instead of
+            // leaving that dispatch queued behind the held fetch. Three more requests fill the
+            // waiter list; the fifth is saturated and therefore dispatches immediately.
+            scenario.interact();
+            scenario.await(() -> scenario.fetches.get() == 1, () -> {
+                scenario.blockHttpExecutorQueue();
+                for (int i = 0; i < 4; i++) scenario.interact();
 
-            scenario.await(() -> scenario.fetches.get() == 1
-                    && scenario.rails.interactCalls() == 1
-                    && ServerQuestTable.hasActiveQuestId(scenario.player, QUEST_ID), () -> {
-                check(!ServerQuestTable.journalLoaded(scenario.player.getUUID()),
-                    "the saturated accept must land before the held refresh completes");
-                scenario.releaseFetch();
-                scenario.await(() -> ServerQuestTable.journalLoaded(scenario.player.getUUID()), () -> {
-                    check(ServerQuestTable.hasActiveQuestId(scenario.player, QUEST_ID),
-                        "refresh completion discarded the concurrently accepted quest X");
-                    check(ServerQuestTable.hasActiveQuestId(scenario.player, OTHER_QUEST_ID),
-                        "refresh completion did not install fetched quest Y");
-                    check(ServerQuestTable.journalSize(scenario.player.getUUID()) == 2,
-                        "the merged authoritative journal must contain X and Y");
-                    scenario.succeed();
+                scenario.await(() -> scenario.rails.interactCalls() == 1
+                        && ServerQuestTable.hasActiveQuestId(scenario.player, QUEST_ID), () -> {
+                    check(!ServerQuestTable.journalLoaded(scenario.player.getUUID()),
+                        "the saturated accept must land before the held refresh completes");
+                    scenario.releaseHttpExecutorQueue();
+                    scenario.releaseFetch();
+                    scenario.await(() -> ServerQuestTable.journalLoaded(scenario.player.getUUID()), () -> {
+                        check(ServerQuestTable.hasActiveQuestId(scenario.player, QUEST_ID),
+                            "refresh completion discarded the concurrently accepted quest X");
+                        check(ServerQuestTable.hasActiveQuestId(scenario.player, OTHER_QUEST_ID),
+                            "refresh completion did not install fetched quest Y");
+                        check(ServerQuestTable.journalSize(scenario.player.getUUID()) == 2,
+                            "the merged authoritative journal must contain X and Y");
+                        scenario.succeed();
+                    });
                 });
             });
         });
@@ -401,6 +408,7 @@ public final class QuestJournalRefreshGameTests {
         private int latestSyncCount = -1;
         private int syncPackets;
         private CountDownLatch blockedFetchRelease;
+        private CountDownLatch blockedHttpQueueRelease;
         private boolean closed;
 
         ColdJournalScenario(GameTestHelper helper) throws IOException {
@@ -466,6 +474,26 @@ public final class QuestJournalRefreshGameTests {
 
         void releaseFetch() {
             if (blockedFetchRelease != null) blockedFetchRelease.countDown();
+        }
+
+        void blockHttpExecutorQueue() {
+            blockedHttpQueueRelease = new CountDownLatch(1);
+            // ServerHttpExecutor has one core worker and a queue of 32. The held fetch occupies
+            // that worker, so these tasks fill the queue and make the saturated action use the
+            // executor's existing second-worker bound.
+            for (int i = 0; i < 32; i++) {
+                ServerHttpExecutor.run(server, () -> {
+                    try {
+                        blockedHttpQueueRelease.await(10, TimeUnit.SECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+            }
+        }
+
+        void releaseHttpExecutorQueue() {
+            if (blockedHttpQueueRelease != null) blockedHttpQueueRelease.countDown();
         }
 
         List<ClientQuestEntry> fullJournal() {
@@ -578,6 +606,7 @@ public final class QuestJournalRefreshGameTests {
         public void close() {
             if (closed) return;
             closed = true;
+            releaseHttpExecutorQueue();
             releaseFetch();
             rails.releaseInteractResponses();
             QuestJournalRefresh.resetFetcher();
