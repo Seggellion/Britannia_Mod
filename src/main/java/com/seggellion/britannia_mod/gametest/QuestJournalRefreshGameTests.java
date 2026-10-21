@@ -57,14 +57,16 @@ import java.util.function.Consumer;
 /**
  * Milestone 5 (findings Q-03, Q-09): a quest action must survive a failed login bootstrap.
  *
- * <p>{@code ServerQuestTable} is RAM only and filled solely by that bootstrap, which
- * {@code WorldBootstrapHandler} may abandon on a timeout, a queue rejection, a stale generation,
- * or unavailable authentication. Because the same table authorizes every quest write, a player
- * whose bootstrap failed had every quest action refused for the rest of the session -- and until
- * Milestone 2, refused silently.
+ * <p>{@code ServerQuestTable} is a RAM-only mirror with two distinct states: login bootstrap or a
+ * successful journal refresh supplies an authoritative snapshot, while incremental Rails action
+ * answers may retain known entries without making that partial view authoritative. A bootstrap
+ * may still be abandoned on a timeout, a queue rejection, a stale generation, or unavailable
+ * authentication; absence from a partial journal must therefore remain unknown rather than deny
+ * later quest actions.
  *
- * <p>These tests drive the real {@code QuestProxyService.handle} with a stand-in transport, so
- * they pin the decision ("fetch, then decide properly") rather than the HTTP call.
+ * <p>These tests drive the real {@code QuestProxyService.handle} against loopback HTTP for quest
+ * actions. Only {@code QuestJournalRefresh.Fetcher} is stubbed, so they pin both the production
+ * proxy boundary and the refresh/resume decision without contacting a non-loopback Rails service.
  */
 @GameTestHolder(BritanniaMod.MODID)
 @PrefixGameTestTemplate(false)
