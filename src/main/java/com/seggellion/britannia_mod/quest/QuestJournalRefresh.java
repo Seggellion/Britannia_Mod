@@ -20,8 +20,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Supplier;
 
 /**
  * On-demand refresh of one player's quest journal (Milestone 5, finding Q-03).
@@ -56,6 +59,7 @@ public final class QuestJournalRefresh {
     private static final Map<UUID, List<Runnable>> WAITING = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> COOLDOWN_UNTIL = new ConcurrentHashMap<>();
     private static volatile Fetcher fetcher = QuestJournalRefresh::fetchFromRails;
+    private static volatile Executor fetchExecutor;
 
     private QuestJournalRefresh() {}
 
@@ -99,13 +103,21 @@ public final class QuestJournalRefresh {
         MinecraftServer server = player.server;
         long mutationRevisionAtStart = ServerQuestTable.mutationRevision(playerId);
         try {
-            ServerHttpExecutor.submit(server, () -> fetcher.fetch(server, player))
+            submitFetch(server, () -> fetcher.fetch(server, player))
                 .whenComplete((quests, failure) -> server.execute(
                     () -> complete(player, quests, failure, mutationRevisionAtStart)));
         } catch (RejectedExecutionException rejected) {
             server.execute(() -> complete(player, Optional.empty(), rejected, mutationRevisionAtStart));
         }
         return Request.STARTED;
+    }
+
+    private static CompletableFuture<Optional<List<ClientQuestEntry>>> submitFetch(
+            MinecraftServer server, Supplier<Optional<List<ClientQuestEntry>>> task) {
+        Executor replacement = fetchExecutor;
+        return replacement == null
+            ? ServerHttpExecutor.submit(server, task)
+            : CompletableFuture.supplyAsync(task, replacement);
     }
 
     private static void complete(ServerPlayer player, Optional<List<ClientQuestEntry>> quests, Throwable failure,
@@ -192,10 +204,21 @@ public final class QuestJournalRefresh {
     /** Installs a stand-in transport. Tests only; always restore with {@link #resetFetcher()}. */
     public static void installFetcher(Fetcher replacement) {
         fetcher = replacement == null ? QuestJournalRefresh::fetchFromRails : replacement;
+        fetchExecutor = null;
+    }
+
+    /**
+     * Installs a stand-in transport on a test-owned executor. This lets an intentionally blocked
+     * fetch be synchronized without consuming or making assumptions about the shared HTTP pool.
+     */
+    public static void installFetcher(Fetcher replacement, Executor executor) {
+        fetcher = replacement == null ? QuestJournalRefresh::fetchFromRails : replacement;
+        fetchExecutor = executor;
     }
 
     public static void resetFetcher() {
         fetcher = QuestJournalRefresh::fetchFromRails;
+        fetchExecutor = null;
     }
 
     public static void clearCooldown(UUID playerId) {

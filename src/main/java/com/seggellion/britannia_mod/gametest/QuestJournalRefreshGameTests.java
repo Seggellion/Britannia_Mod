@@ -15,7 +15,6 @@ import com.seggellion.britannia_mod.quest.ServerQuestTable;
 import com.seggellion.britannia_mod.registry.EntityRegistry;
 import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.auth.ServerCredentials;
-import com.seggellion.britannia_mod.server.http.ServerHttpExecutor;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -66,8 +65,9 @@ import java.util.function.Consumer;
  * later quest actions.
  *
  * <p>These tests drive the real {@code QuestProxyService.handle} against loopback HTTP for quest
- * actions. Only {@code QuestJournalRefresh.Fetcher} is stubbed, so they pin both the production
- * proxy boundary and the refresh/resume decision without contacting a non-loopback Rails service.
+ * actions. {@code QuestJournalRefresh.Fetcher} is stubbed, and the saturation case runs its held
+ * stub on a private executor so it does not depend on shared HTTP-pool state. The production proxy
+ * boundary and refresh/resume decision are still exercised without contacting non-loopback Rails.
  */
 @GameTestHolder(BritanniaMod.MODID)
 @PrefixGameTestTemplate(false)
@@ -187,20 +187,17 @@ public final class QuestJournalRefreshGameTests {
             scenario.blockFetch(Optional.of(List.of(otherJournalEntry())));
             scenario.rails.blockInteractResponsesAfterFirst();
 
-            // First prove the held fetch owns the core worker. Then fill the shared executor
-            // queue so its bounded second worker runs the later saturated dispatch instead of
-            // leaving that dispatch queued behind the held fetch. Three more requests fill the
-            // waiter list; the fifth is saturated and therefore dispatches immediately.
+            // The held fetch runs on a private test executor, independent of live workers or
+            // queued work left in the server's shared HTTP executor. Three more requests fill
+            // the waiter list; the fifth is saturated and therefore dispatches immediately.
             scenario.interact();
             scenario.await(() -> scenario.fetches.get() == 1, () -> {
-                scenario.blockHttpExecutorQueue();
                 for (int i = 0; i < 4; i++) scenario.interact();
 
                 scenario.await(() -> scenario.rails.interactCalls() == 1
                         && ServerQuestTable.hasActiveQuestId(scenario.player, QUEST_ID), () -> {
                     check(!ServerQuestTable.journalLoaded(scenario.player.getUUID()),
                         "the saturated accept must land before the held refresh completes");
-                    scenario.releaseHttpExecutorQueue();
                     scenario.releaseFetch();
                     scenario.await(() -> ServerQuestTable.journalLoaded(scenario.player.getUUID()), () -> {
                         check(ServerQuestTable.hasActiveQuestId(scenario.player, QUEST_ID),
@@ -390,9 +387,9 @@ public final class QuestJournalRefreshGameTests {
     }
 
     /**
-     * One connected player, a real loopback Rails action endpoint, and only the journal fetch
-     * transport stubbed. This keeps the characterization on the production proxy entry point and
-     * lets it inspect the actual client-bound journal sync.
+     * One connected player, a real loopback Rails action endpoint, and a stubbed journal fetch
+     * transport. The held-fetch case gives that stub a private executor; all Rails actions still
+     * use the production proxy and shared HTTP executor, and the actual client sync is inspected.
      */
     private static final class ColdJournalScenario implements AutoCloseable {
         private final GameTestHelper helper;
@@ -408,7 +405,7 @@ public final class QuestJournalRefreshGameTests {
         private int latestSyncCount = -1;
         private int syncPackets;
         private CountDownLatch blockedFetchRelease;
-        private CountDownLatch blockedHttpQueueRelease;
+        private ExecutorService blockedFetchExecutor;
         private boolean closed;
 
         ColdJournalScenario(GameTestHelper helper) throws IOException {
@@ -459,6 +456,11 @@ public final class QuestJournalRefreshGameTests {
 
         void blockFetch(Optional<List<ClientQuestEntry>> answer) {
             blockedFetchRelease = new CountDownLatch(1);
+            blockedFetchExecutor = Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "quest-journal-refresh-test");
+                thread.setDaemon(true);
+                return thread;
+            });
             QuestJournalRefresh.installFetcher((ignoredServer, ignoredPlayer) -> {
                 fetches.incrementAndGet();
                 try {
@@ -469,31 +471,11 @@ public final class QuestJournalRefreshGameTests {
                 }
                 fetchCompleted.set(true);
                 return answer;
-            });
+            }, blockedFetchExecutor);
         }
 
         void releaseFetch() {
             if (blockedFetchRelease != null) blockedFetchRelease.countDown();
-        }
-
-        void blockHttpExecutorQueue() {
-            blockedHttpQueueRelease = new CountDownLatch(1);
-            // ServerHttpExecutor has one core worker and a queue of 32. The held fetch occupies
-            // that worker, so these tasks fill the queue and make the saturated action use the
-            // executor's existing second-worker bound.
-            for (int i = 0; i < 32; i++) {
-                ServerHttpExecutor.run(server, () -> {
-                    try {
-                        blockedHttpQueueRelease.await(10, TimeUnit.SECONDS);
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                    }
-                });
-            }
-        }
-
-        void releaseHttpExecutorQueue() {
-            if (blockedHttpQueueRelease != null) blockedHttpQueueRelease.countDown();
         }
 
         List<ClientQuestEntry> fullJournal() {
@@ -606,10 +588,10 @@ public final class QuestJournalRefreshGameTests {
         public void close() {
             if (closed) return;
             closed = true;
-            releaseHttpExecutorQueue();
             releaseFetch();
             rails.releaseInteractResponses();
             QuestJournalRefresh.resetFetcher();
+            if (blockedFetchExecutor != null) blockedFetchExecutor.shutdownNow();
             QuestJournalRefresh.forget(player.getUUID());
             ServerQuestTable.forget(player.getUUID());
             QuestActionTelemetry.clear(player.getUUID());
