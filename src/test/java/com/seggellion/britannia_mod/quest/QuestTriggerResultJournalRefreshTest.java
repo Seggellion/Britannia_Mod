@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.seggellion.britannia_mod.client.gui.QuestScreenText;
 import com.seggellion.britannia_mod.client.gui.QuestTriggerResultPresentation;
+import com.seggellion.britannia_mod.network.ClientNetworkHandler;
+import com.seggellion.britannia_mod.network.payload.ClientboundSyncQuestsPayload;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -134,6 +136,27 @@ class QuestTriggerResultJournalRefreshTest {
     }
 
     @Test
+    void aFrozenCompletingTriggerAnswerAndTheFollowingServerSnapshotLeaveNoJournalRow() {
+        JsonObject escortArrival = completingTriggerResult();
+
+        arrive(triggerResult("Escort Dupre to the shrine.", false));
+        arrive(escortArrival);
+        boolean absentAfterTriggerResult = ClientQuestTable.snapshot().isEmpty();
+
+        // This is the same read path QuestJournalScreen uses after the authoritative sync that
+        // follows a server-side removal. Keep it in this test so both no-relog client paths are
+        // characterized by one frozen-answer scenario.
+        arrive(triggerResult("Escort Dupre to the shrine.", false));
+        ClientboundSyncQuestsPayload.handle(new ClientboundSyncQuestsPayload(List.of()));
+        boolean absentAfterServerSnapshot = ClientQuestTable.snapshot().isEmpty();
+
+        assertTrue(absentAfterTriggerResult,
+                "the completing trigger result left the completed quest in the client journal");
+        assertTrue(absentAfterServerSnapshot,
+                "the empty authoritative server snapshot left the completed quest in the client journal");
+    }
+
+    @Test
     void anEntryWithNoQuestStateIdIsRefusedTheSameWayASyncRefusesIt() {
         JsonObject root = triggerResult("Plant your carrot seed.", false);
         root.getAsJsonObject("accepted_quest").remove("quest_state_id");
@@ -211,9 +234,16 @@ class QuestTriggerResultJournalRefreshTest {
 
     // ---------------------------------------------------------------- helpers
 
-    /** What {@code ClientNetworkHandler.refreshJournalFromTriggerResult} does with a body. */
+    /** Drives the private packet-shell helper itself without constructing a Minecraft client. */
     private static void arrive(JsonObject root) {
-        ClientQuestTable.updateFromTriggerResult(QuestEntryParser.parseAcceptedQuests(root));
+        try {
+            var method = ClientNetworkHandler.class.getDeclaredMethod(
+                    "refreshJournalFromTriggerResult", String.class, long.class, String.class);
+            method.setAccessible(true);
+            method.invoke(null, root.toString(), Long.parseLong(QUEST_ID), "test_trigger");
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("cannot drive trigger-result journal refresh", failure);
+        }
     }
 
     private static ClientQuestEntry entry() {
@@ -264,6 +294,27 @@ class QuestTriggerResultJournalRefreshTest {
                 """.formatted(QUEST_ID, STATE_ID, STATE_ID, QUEST_ID, objective,
                         claimPending, progress);
         return JsonParser.parseString(json).getAsJsonObject();
+    }
+
+    /** Frozen v1 escort-arrival shape: completion is only on the accepted journal entry. */
+    private static JsonObject completingTriggerResult() {
+        return JsonParser.parseString("""
+                {
+                  "success": true,
+                  "quest_id": 4412,
+                  "quest_state_id": "state-rowan-5",
+                  "node": {"id": 991, "type": "ending", "title": "Safe Arrival"},
+                  "accepted_quest": {
+                    "quest_state_id": "state-rowan-5",
+                    "quest_id": "4412",
+                    "quest_key": "escort_dupre",
+                    "quest_giver_name": "Dupre",
+                    "name": "Safe Arrival",
+                    "status": "completed",
+                    "objective": "Next:"
+                  }
+                }
+                """).getAsJsonObject();
     }
 
     private static String read(Path path) {

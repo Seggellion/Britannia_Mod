@@ -1,5 +1,6 @@
 package com.seggellion.britannia_mod.quest;
 
+import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 
@@ -46,6 +47,23 @@ public final class ClientQuestTable {
         for (ClientQuestEntry quest : quests) {
             addInternal(quest, "quest trigger result");
         }
+    }
+
+    /** Applies the full authoritative trigger answer, including its frozen v1 completion signal. */
+    public static synchronized void updateFromTriggerResult(JsonObject response, long answeredQuestId) {
+        updateFromTriggerResult(response, answeredQuestId, QuestEntryParser.parseAcceptedQuests(response));
+    }
+
+    public static synchronized void updateFromTriggerResult(JsonObject response, long answeredQuestId,
+                                                             Collection<ClientQuestEntry> acceptedQuests) {
+        ClientQuestEntry active = findByQuestId(Long.toString(answeredQuestId));
+        String answeredQuestStateId = active == null
+                ? QuestEntryParser.answeredQuestStateId(response) : active.questStateId();
+        if (QuestEntryParser.isCompletedQuestAnswer(response, answeredQuestStateId)) {
+            removeAfterRailsCompletionSuccessByQuestId(Long.toString(answeredQuestId));
+            return;
+        }
+        updateFromTriggerResult(acceptedQuests);
     }
 
     public static synchronized void removeAfterRailsQuitSuccess(String questStateId) {

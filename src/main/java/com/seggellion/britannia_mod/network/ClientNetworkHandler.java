@@ -376,8 +376,7 @@ private static void refreshJournalFromTriggerResult(String responseJson, long qu
         if (!parsed.isJsonObject()) return;
         java.util.List<ClientQuestEntry> advanced =
                 QuestEntryParser.parseAcceptedQuests(parsed.getAsJsonObject());
-        if (advanced.isEmpty()) return;
-        ClientQuestTable.updateFromTriggerResult(advanced);
+        ClientQuestTable.updateFromTriggerResult(parsed.getAsJsonObject(), questId, advanced);
     } catch (RuntimeException malformed) {
         // The response already parsed as a QuestResponse to get here, so this is a shape problem
         // rather than a syntax one. A journal that could not be refreshed is the old behaviour,

@@ -4,7 +4,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import com.seggellion.britannia_mod.BritanniaMod;
+import com.seggellion.britannia_mod.network.payload.ClientboundSyncQuestsPayload;
 import com.seggellion.britannia_mod.network.payload.QuestActionC2SPayload;
+import com.seggellion.britannia_mod.network.payload.QuestActionResultS2CPayload;
 import com.seggellion.britannia_mod.network.payload.QuestTriggerResultS2CPayload;
 import com.seggellion.britannia_mod.quest.ClientQuestTable;
 import com.seggellion.britannia_mod.quest.ClientQuestEntry;
@@ -227,6 +229,21 @@ public final class QuestObjectiveWatcherGameTests {
         characterizeLegacyAdvance(helper, TriggerPath.STAMPED_DESTROY);
     }
 
+    @GameTest(template = TEMPLATE, batch = "quest_v1_completion_choose", timeoutTicks = 300)
+    public static void aChooseIntoAnEndingRemovesTheQuestAndSendsAnEmptySnapshot(GameTestHelper helper) {
+        characterizeFrozenCompletion(helper, CompletionPath.CHOOSE);
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_v1_completion_location", timeoutTicks = 300)
+    public static void aCompletingLocationTriggerRemovesTheQuest(GameTestHelper helper) {
+        characterizeFrozenCompletion(helper, CompletionPath.LOCATION);
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_v1_completion_escort", timeoutTicks = 300)
+    public static void aCompletingEscortArrivalThroughFireDirectRemovesTheQuest(GameTestHelper helper) {
+        characterizeFrozenCompletion(helper, CompletionPath.ESCORT_ARRIVAL);
+    }
+
     private static void characterizeLegacyAdvance(GameTestHelper helper, TriggerPath path) {
         try {
             new LegacyAdvanceScenario(helper, path).start();
@@ -235,8 +252,20 @@ public final class QuestObjectiveWatcherGameTests {
         }
     }
 
+    private static void characterizeFrozenCompletion(GameTestHelper helper, CompletionPath path) {
+        try {
+            new FrozenCompletionScenario(helper, path).start();
+        } catch (Throwable failure) {
+            throw new GameTestAssertException(path + " setup failed: " + failure.getMessage());
+        }
+    }
+
     private enum TriggerPath {
         LOCATION, PICKUP, WATCHER_DESTROY, ESCORT_ARRIVAL, STAMPED_DESTROY
+    }
+
+    private enum CompletionPath {
+        CHOOSE, LOCATION, ESCORT_ARRIVAL
     }
 
     /**
@@ -476,12 +505,198 @@ public final class QuestObjectiveWatcherGameTests {
         }
     }
 
+    /**
+     * Drives the three production completion entries against answers shaped like the frozen v1
+     * branching-refusal, escort-death and escort-arrival goldens. None has a root completed key;
+     * the only completion signal is the matching accepted quest's status.
+     */
+    private static final class FrozenCompletionScenario {
+        private static final long QUEST_ID = 138L;
+        private static final String STATE_ID = "legacy-state-138";
+        private static final String TRIGGER_KEY = "legacy_complete_138";
+
+        private final GameTestHelper helper;
+        private final CompletionPath path;
+        private final MinecraftServer server;
+        private final ServerPlayer player;
+        private final EmbeddedChannel channel;
+        private final LegacyLoopbackRails rails;
+        private final Optional<ServerCredentials> priorCredentials;
+        private QuestTriggerResultS2CPayload triggerResult;
+        private QuestActionResultS2CPayload actionResult;
+        private ClientboundSyncQuestsPayload journalSnapshot;
+
+        FrozenCompletionScenario(GameTestHelper helper, CompletionPath path) throws IOException {
+            this.helper = helper;
+            this.path = path;
+            this.server = helper.getLevel().getServer();
+            this.rails = new LegacyLoopbackRails(completingAnswer(path),
+                    path == CompletionPath.CHOOSE ? "/choose" : "/trigger_node");
+            this.priorCredentials = ServerAuthRegistry.credentials(server);
+
+            CommonListenerCookie cookie = CommonListenerCookie.createInitial(
+                    new GameProfile(UUID.randomUUID(), "complete-" + path.name().toLowerCase()), false);
+            this.player = new ServerPlayer(
+                    server, helper.getLevel(), cookie.gameProfile(), cookie.clientInformation());
+            Connection connection = new Connection(PacketFlow.SERVERBOUND);
+            this.channel = new EmbeddedChannel(connection);
+            ChannelAttributes.getOrCreateAdHocChannels(connection).add(QuestTriggerResultS2CPayload.TYPE.id());
+            ChannelAttributes.getOrCreateAdHocChannels(connection).add(QuestActionResultS2CPayload.TYPE.id());
+            ChannelAttributes.getOrCreateAdHocChannels(connection).add(ClientboundSyncQuestsPayload.TYPE.id());
+            server.getPlayerList().placeNewPlayer(connection, player, cookie);
+            player.setGameMode(GameType.SURVIVAL);
+            player.setPos(2.5D, 2.0D, 2.5D);
+            drainChannel();
+
+            ServerAuthRegistry.installForGameTesting(server,
+                    ServerCredentials.forGameTesting(rails.origin(), UUID.randomUUID(),
+                            "legacy_completion_test"));
+            ServerQuestTable.replaceFromBootstrap(player, List.of(initialEntry()));
+        }
+
+        void start() {
+            switch (path) {
+                case CHOOSE -> QuestProxyService.handle(player, new QuestActionC2SPayload(
+                        138L, QuestActionC2SPayload.Action.CHOOSE, QUEST_ID, "refuse", -1,
+                        new UUID(0L, 0L), UUID.randomUUID().toString()));
+                case LOCATION -> {
+                    player.tickCount = 20;
+                    QuestObjectiveWatcher.onPlayerTick(player);
+                }
+                case ESCORT_ARRIVAL -> QuestObjectiveWatcher.fireDirect(
+                        player, QUEST_ID, STATE_ID, TRIGGER_KEY, "escort_arrival");
+            }
+            awaitAnswer(200);
+        }
+
+        private void awaitAnswer(int remaining) {
+            helper.runAfterDelay(1, () -> {
+                try {
+                    captureResults();
+                    boolean responseArrived = path == CompletionPath.CHOOSE
+                            ? actionResult != null && journalSnapshot != null
+                            : triggerResult != null;
+                    if (rails.calls() == 1 && responseArrived) {
+                        assertCompletedState();
+                        cleanup();
+                        helper.succeed();
+                    } else if (remaining == 0) {
+                        int retained = ServerQuestTable.snapshot(player).size();
+                        cleanup();
+                        helper.fail(path + " completing frozen v1 answer left journal rows=" + retained
+                                + " calls=" + rails.calls());
+                    } else {
+                        awaitAnswer(remaining - 1);
+                    }
+                } catch (Throwable failure) {
+                    cleanup();
+                    helper.fail(path + ": " + failure.getMessage());
+                }
+            });
+        }
+
+        private void assertCompletedState() {
+            check(ServerQuestTable.snapshot(player).isEmpty(),
+                    path + " completing frozen v1 answer left the quest in the server journal");
+            if (path == CompletionPath.CHOOSE) {
+                check(journalSnapshot.quests().isEmpty(),
+                        "CHOOSE sent a journal snapshot that still listed the completed quest");
+                check(actionResult.statusCode() == 200, "CHOOSE did not return the successful Rails answer");
+            } else {
+                JsonObject frozenAnswer = JsonParser.parseString(completingAnswer(path)).getAsJsonObject();
+                check(!frozenAnswer.has("completed"),
+                        "test precondition failed: frozen answer grew a root completed key");
+                JsonObject body = JsonParser.parseString(triggerResult.responseJson()).getAsJsonObject();
+                check("completed".equals(body.getAsJsonObject("accepted_quest").get("status").getAsString()),
+                        "test precondition failed: accepted quest is not completed");
+            }
+        }
+
+        private void captureResults() {
+            channel.runPendingTasks();
+            channel.flushOutbound();
+            channel.runPendingTasks();
+            Object message;
+            while ((message = channel.outboundMessages().poll()) != null) inspect(message);
+        }
+
+        private void inspect(Object message) {
+            if (message instanceof ClientboundBundlePacket bundle) {
+                for (Packet<?> packet : bundle.subPackets()) inspect(packet);
+            } else if (message instanceof ClientboundCustomPayloadPacket custom) {
+                if (custom.payload() instanceof QuestTriggerResultS2CPayload result) triggerResult = result;
+                if (custom.payload() instanceof QuestActionResultS2CPayload result) actionResult = result;
+                if (custom.payload() instanceof ClientboundSyncQuestsPayload snapshot) journalSnapshot = snapshot;
+            }
+        }
+
+        private void drainChannel() {
+            channel.flushOutbound();
+            while (channel.outboundMessages().poll() != null) {
+                // discard join traffic
+            }
+        }
+
+        private void cleanup() {
+            QuestObjectiveWatcher.forget(player.getUUID());
+            rails.close();
+            QuestActionTestSupport.disconnect(player);
+            if (priorCredentials.isPresent()) {
+                ServerAuthRegistry.installForGameTesting(server, priorCredentials.get());
+            } else {
+                ServerAuthRegistry.clear(server);
+            }
+        }
+
+        private static ClientQuestEntry initialEntry() {
+            return new ClientQuestEntry(STATE_ID, Long.toString(QUEST_ID), "legacy_quest_138",
+                    "Staging Validator", "Frozen v1 completion", "", "", "accepted",
+                    new QuestObjectiveTriggers(
+                            new QuestObjectiveTriggers.Location(TRIGGER_KEY,
+                                    new BlockPos(-100, -100, -100), new BlockPos(100, 100, 100)),
+                            null, null));
+        }
+
+        private static String completingAnswer(CompletionPath path) {
+            String title = switch (path) {
+                case CHOOSE -> "A Refusal Remembered";
+                case LOCATION -> "The Escort Fell";
+                case ESCORT_ARRIVAL -> "The Escort Arrived";
+            };
+            return """
+                    {
+                      "success": true,
+                      "quest_id": 138,
+                      "quest_state_id": "legacy-state-138",
+                      "node": {"id": 9138, "type": "ending", "title": "%s", "text": "Ended."},
+                      "accepted_quest": {
+                        "quest_state_id": "legacy-state-138",
+                        "quest_id": "138",
+                        "quest_key": "legacy_quest_138",
+                        "quest_giver_name": "Staging Validator",
+                        "name": "%s",
+                        "status": "completed",
+                        "objective": "Next:"
+                      }
+                    }
+                    """.formatted(title, title);
+        }
+    }
+
     private static final class LegacyLoopbackRails implements AutoCloseable {
         private final HttpServer server;
         private final ExecutorService executor = Executors.newSingleThreadExecutor();
         private final AtomicInteger calls = new AtomicInteger();
+        private final String answer;
+        private final String expectedPathSuffix;
 
         LegacyLoopbackRails() throws IOException {
+            this(advancedAnswer(), "/trigger_node");
+        }
+
+        LegacyLoopbackRails(String answer, String expectedPathSuffix) throws IOException {
+            this.answer = answer;
+            this.expectedPathSuffix = expectedPathSuffix;
             server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
             server.createContext("/", this::serve);
             server.setExecutor(executor);
@@ -498,10 +713,9 @@ public final class QuestObjectiveWatcherGameTests {
 
         private void serve(HttpExchange exchange) throws IOException {
             exchange.getRequestBody().readAllBytes();
-            boolean triggerNode = exchange.getRequestURI().getPath().endsWith("/trigger_node");
-            if (triggerNode) calls.incrementAndGet();
-            byte[] response = (triggerNode ? advancedAnswer() : "{}")
-                    .getBytes(StandardCharsets.UTF_8);
+            boolean expected = exchange.getRequestURI().getPath().endsWith(expectedPathSuffix);
+            if (expected) calls.incrementAndGet();
+            byte[] response = (expected ? answer : "{}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, response.length);
             exchange.getResponseBody().write(response);

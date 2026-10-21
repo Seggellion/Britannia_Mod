@@ -51,6 +51,35 @@ public final class QuestEntryParser {
         return entries;
     }
 
+    /**
+     * The frozen v1 completion rule shared by server and client response paths.
+     *
+     * <p>A root {@code completed: true} remains the signal used by action-event and hand-in
+     * answers. Older choose/trigger answers omit that member and instead publish the committed
+     * {@code PlayerQuestState} as {@code accepted_quest}; only an exact {@code completed} status
+     * on the state that was answered may complete it. An ending node is presentation, not proof.
+     */
+    public static boolean isCompletedQuestAnswer(JsonObject root, String answeredQuestStateId) {
+        if (root == null) return false;
+
+        JsonElement completed = root.get("completed");
+        if (completed != null && completed.isJsonPrimitive()
+                && completed.getAsJsonPrimitive().isBoolean() && completed.getAsBoolean()) {
+            return true;
+        }
+
+        if (isBlank(answeredQuestStateId)) return false;
+        JsonObject acceptedQuest = object(root, "accepted_quest");
+        if (acceptedQuest == null) return false;
+        return answeredQuestStateId.equals(firstString(acceptedQuest, "quest_state_id"))
+                && "completed".equals(firstString(acceptedQuest, "status"));
+    }
+
+    /** Reads the response's explicit answered-state identity without inferring it from the entry. */
+    public static String answeredQuestStateId(JsonObject root) {
+        return root == null ? "" : firstString(root, "quest_state_id");
+    }
+
     private static ClientQuestEntry fromJson(JsonObject quest, String fallbackQuestGiverName, String source) {
         if (quest == null) return new ClientQuestEntry("", "", "", "", "", "", "", "");
 

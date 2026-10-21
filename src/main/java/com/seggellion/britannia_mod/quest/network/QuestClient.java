@@ -108,7 +108,7 @@ public final class QuestClient {
 
         if (response.success) {
             QuestManager.getInstance().setCurrentQuestState(response);
-            syncQuestJournalFromResponse(response, acceptedQuests);
+            syncQuestJournalFromResponse(response, rawJson, acceptedQuests);
             // Rowan farming questline M10. The claim that ends a questline is a turn-in, and its
             // response comes back HERE, not through QuestTriggerResultS2CPayload -- so the
             // achievement client action authored on quest 5's claim since M7 had nothing rendering
@@ -120,10 +120,13 @@ public final class QuestClient {
         pending.callback.accept(response);
     }
 
-    private static void syncQuestJournalFromResponse(QuestModels.QuestResponse response,
+    private static void syncQuestJournalFromResponse(QuestModels.QuestResponse response, JsonObject rawJson,
                                                      List<ClientQuestEntry> acceptedQuests) {
         if (response == null || !response.success) return;
-        if (response.completed) {
+        ClientQuestEntry active = ClientQuestTable.findByQuestId(Long.toString(response.quest_id));
+        String answeredQuestStateId = active == null
+            ? QuestEntryParser.answeredQuestStateId(rawJson) : active.questStateId();
+        if (QuestEntryParser.isCompletedQuestAnswer(rawJson, answeredQuestStateId)) {
             if (response.quest_id > 0) {
                 ClientQuestTable.removeAfterRailsCompletionSuccessByQuestId(Long.toString(response.quest_id));
             }

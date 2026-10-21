@@ -456,11 +456,16 @@ public final class QuestProxyService {
                                      String requestUuid, String questGiverName, UUID questGiverUuid) {
         try {
             List<ClientQuestEntry> accepted = QuestEntryParser.parseRailsAcceptSuccess(root, questGiverName);
+            ClientQuestEntry activeQuest = ServerQuestTable.findByQuestId(player, questId);
+            String answeredQuestStateId = activeQuest == null
+                    ? QuestEntryParser.answeredQuestStateId(root) : activeQuest.questStateId();
+            boolean completed = QuestEntryParser.isCompletedQuestAnswer(root, answeredQuestStateId);
             accepted.forEach(entry -> {
-                ServerQuestTable.addFromRailsAcceptSuccess(player, entry);
-                // M9 item 5. The only place a quest becomes accepted, so the only place an
-                // accept-time side effect can run exactly once. It runs after the journal row
-                // exists, so anything it does is consistent with what the player can see.
+                if (!completed) {
+                    ServerQuestTable.addFromRailsAcceptSuccess(player, entry);
+                }
+                // Preserve the existing once-per-entry response side effect even when this
+                // completed entry must not be retained in the journal.
                 RowanQuestlineHooks.onQuestAccepted(player, entry, questGiverUuid);
             });
 
@@ -479,8 +484,7 @@ public final class QuestProxyService {
                 }
             }
 
-            if (action == QuestActionC2SPayload.Action.ABANDON
-                || booleanValue(root, "completed", false)) {
+            if (action == QuestActionC2SPayload.Action.ABANDON || completed) {
                 ServerQuestTable.removeAfterRailsCompletionSuccessByQuestId(player, questId);
             }
             ClientboundSyncQuestsPayload.send(player, ServerQuestTable.snapshot(player));

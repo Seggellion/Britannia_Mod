@@ -175,7 +175,8 @@ public final class QuestObjectiveWatcher {
         JsonObject responseRoot = GSON.toJsonTree(response).getAsJsonObject();
         QuestRewardService.apply(player, response);
 
-        if (response.completed) {
+        boolean completed = QuestEntryParser.isCompletedQuestAnswer(responseRoot, questStateId);
+        if (completed) {
             ServerQuestTable.removeAfterRailsCompletionSuccessByQuestId(player, questId);
         } else {
             ClientQuestEntry advanced = advancedJournalEntry(responseRoot);
@@ -200,7 +201,7 @@ public final class QuestObjectiveWatcher {
 
         LOGGER.info("event=quest_objective_applied player_uuid={} quest_id={} quest_state_id={} "
                 + "trigger_key={} completed={}",
-            player.getStringUUID(), questId, questStateId, triggerKey, response.completed);
+            player.getStringUUID(), questId, questStateId, triggerKey, completed);
     }
 
     private static ClientQuestEntry advancedJournalEntry(JsonObject root) {
