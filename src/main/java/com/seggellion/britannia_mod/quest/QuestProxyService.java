@@ -299,6 +299,12 @@ public final class QuestProxyService {
             }
             byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
 
+            // A signed nonce describes one wire attempt. HttpURLConnection's default buffered
+            // POST mode may transparently resend the same headers and body when reading the
+            // response fails, which turns a committed request with a lost response into a nonce
+            // replay. Streaming mode disables that hidden resend; CHOOSE then reaches dispatch's
+            // one explicit retry, where callRails signs the same request_uuid with a fresh nonce.
+            connection.setFixedLengthStreamingMode(bytes.length);
             if (!RailsRequestAuthenticator.apply(connection, server, bytes)) {
                 throw new IllegalStateException("Server authentication unavailable");
             }
