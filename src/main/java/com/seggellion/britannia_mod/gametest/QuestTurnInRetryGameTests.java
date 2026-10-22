@@ -216,7 +216,7 @@ public final class QuestTurnInRetryGameTests {
             QuestActionTelemetry.clear(player.getUUID());
             drainChannel();
 
-            QuestRewardDeliveryService.installPlayerSaver(ignored -> { });
+            QuestRewardDeliveryService.resetPlayerSaver();
             QuestRewardDeliveryService.installAcknowledger((ignoredServer, request) -> {
                 acknowledgements.add(request);
                 return CompletableFuture.completedFuture(new QuestRewardDeliveryClient.Acknowledged(
@@ -392,6 +392,10 @@ public final class QuestTurnInRetryGameTests {
             int length = Integer.parseInt(headers.getOrDefault("content-length", "0"));
             byte[] body = input.readNBytes(length);
             if (body.length != length) throw new IOException("short request body");
+            if (!"POST".equals(requestParts[0]) || !expectedQuestPath().equals(requestParts[1])) {
+                respond(socket, 200, "{\"success\":true}");
+                return;
+            }
             RecordedRequest request = new RecordedRequest(requestParts[1],
                 headers.getOrDefault(RequestSignature.NONCE_HEADER.toLowerCase(Locale.ROOT), ""),
                 headers.getOrDefault(RequestSignature.TIMESTAMP_HEADER.toLowerCase(Locale.ROOT), ""),
@@ -413,6 +417,11 @@ public final class QuestTurnInRetryGameTests {
             } else {
                 respond(socket, 500, "{\"success\":false,\"error\":\"unexpected_second_request\"}");
             }
+        }
+
+        private String expectedQuestPath() {
+            String action = answerReplay ? "choose" : "start";
+            return "/api/quests/" + QUEST_ID + "/" + action;
         }
 
         private static String readLine(BufferedInputStream input) throws IOException {
