@@ -3,6 +3,7 @@ package com.seggellion.britannia_mod.gametest;
 import com.mojang.authlib.GameProfile;
 import com.seggellion.britannia_mod.BritanniaMod;
 import com.seggellion.britannia_mod.block.entity.FarmingBlockEntity;
+import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressState;
 import com.seggellion.britannia_mod.bowlpreparation.FilledPreparationBowlItem;
 import com.seggellion.britannia_mod.client.gui.QuestScreenText;
 import com.seggellion.britannia_mod.dye.item.DyeTubStateAccess;
@@ -399,6 +400,53 @@ public final class BowlEmptyingGameTests {
         });
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 190)
+    public static void occupiedOppositeHandBlocksEmptyingUntilThePressIsReleased(
+            GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-press-latch");
+        ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        player.getFoodData().setFoodLevel(0);
+        player.setItemInHand(InteractionHand.MAIN_HAND, filledBowl);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.APPLE));
+
+        useBothHandsLikeVanilla(player);
+        check(player.isUsingItem() && player.getUsedItemHand() == InteractionHand.OFF_HAND,
+                "occupied-hand refusal did not preserve vanilla offhand food use");
+        for (int tick = 1; tick <= 105; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                player.doTick();
+                if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    useBothHandsLikeVanilla(player);
+                }
+            });
+        }
+        helper.runAtTickTime(110, () -> {
+            check(player.getOffhandItem().isEmpty(), "offhand food was not consumed normally");
+            check(player.getMainHandItem() == filledBowl && filledBowl.getCount() == 1,
+                    "continuous held-button retries emptied the bowl after food finished");
+            check(!player.isUsingItem(), "a retry started emptying during the rejected press");
+            check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                    "the rejected press returned an empty bowl");
+
+            BowlEmptyingPressState.release(player);
+            useBothHandsLikeVanilla(player);
+            check(player.isUsingItem(), "a new press after release did not start emptying");
+        });
+        for (int tick = 111; tick <= 175; tick++) {
+            helper.runAtTickTime(tick, player::doTick);
+        }
+        helper.runAtTickTime(180, () -> {
+            try {
+                check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get()),
+                        "the new press did not complete emptying");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 100)
     public static void occupyingOppositeHandMidHoldCancelsWithoutConversion(
             GameTestHelper helper) {
@@ -446,6 +494,7 @@ public final class BowlEmptyingGameTests {
                     "occupying the opposite hand did not cancel the original hold");
 
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            BowlEmptyingPressState.release(player);
             start(player);
             check(player.isUsingItem(), "guard control did not restart with an empty offhand");
             helper.setBlock(TARGET, BlockRegistry.FARMING_BLOCK.get());
@@ -579,6 +628,15 @@ public final class BowlEmptyingGameTests {
 
     private static void useItem(ServerPlayer player, InteractionHand hand) {
         player.gameMode.useItem(player, player.level(), player.getItemInHand(hand), hand);
+    }
+
+    private static void useBothHandsLikeVanilla(ServerPlayer player) {
+        if (!player.gameMode.useItem(
+                        player, player.level(), player.getMainHandItem(), InteractionHand.MAIN_HAND)
+                .consumesAction()) {
+            player.gameMode.useItem(
+                    player, player.level(), player.getOffhandItem(), InteractionHand.OFF_HAND);
+        }
     }
 
     private static void useOn(GameTestHelper helper, ServerPlayer player, BlockPos relative) {

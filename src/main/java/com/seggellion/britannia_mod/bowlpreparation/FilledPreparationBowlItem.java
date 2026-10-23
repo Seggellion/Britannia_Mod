@@ -57,10 +57,14 @@ public class FilledPreparationBowlItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack held = player.getItemInHand(hand);
-        if (player.isSpectator()
-                || player.isSecondaryUseActive()
-                || !oppositeHandIsEmpty(player, hand)
-                || !BowlEmptyingService.supports(held)) {
+        if (!BowlEmptyingService.supports(held) || player.isSpectator()) {
+            return InteractionResultHolder.pass(held);
+        }
+        if (player.isSecondaryUseActive() || !oppositeHandIsEmpty(player, hand)) {
+            BowlEmptyingPressState.reject(player);
+            return InteractionResultHolder.pass(held);
+        }
+        if (BowlEmptyingPressState.isRejected(player)) {
             return InteractionResultHolder.pass(held);
         }
         rememberUse(player, held);
@@ -87,8 +91,18 @@ public class FilledPreparationBowlItem extends Item {
     public void onUseTick(Level level, LivingEntity entity, ItemStack stack, int remainingUseDuration) {
         if (!matchesRememberedUse(entity, stack)
                 || entity.getItemInHand(entity.getUsedItemHand()) != stack
-                || !oppositeHandIsEmpty(entity, entity.getUsedItemHand())
                 || !BowlEmptyingService.supports(stack)) {
+            entity.releaseUsingItem();
+            return;
+        }
+        if (entity instanceof Player player && BowlEmptyingPressState.isRejected(player)) {
+            entity.releaseUsingItem();
+            return;
+        }
+        if (!oppositeHandIsEmpty(entity, entity.getUsedItemHand())) {
+            if (entity instanceof Player player) {
+                BowlEmptyingPressState.reject(player);
+            }
             entity.releaseUsingItem();
             return;
         }
