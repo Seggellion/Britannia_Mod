@@ -447,6 +447,54 @@ public final class BowlEmptyingGameTests {
         });
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 160)
+    public static void consumedBlockUseBlocksOffhandEmptyingUntilThePressIsReleased(
+            GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-block-press-latch");
+        ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        helper.setBlock(TARGET, Blocks.STONE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT));
+        player.setItemInHand(InteractionHand.OFF_HAND, filledBowl);
+
+        useBlockLikeVanilla(helper, player, TARGET);
+        check(player.getMainHandItem().isEmpty(), "block use did not consume the main-hand item");
+        check(helper.getLevel().getBlockState(helper.absolutePos(TARGET.above())).is(Blocks.DIRT),
+                "block use did not place the main-hand item");
+        check(!player.isUsingItem(), "the consuming block use started offhand emptying");
+        for (int tick = 1; tick <= 70; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                player.doTick();
+                if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    useBlockLikeVanilla(helper, player, TARGET);
+                }
+            });
+        }
+        helper.runAtTickTime(75, () -> {
+            check(player.getOffhandItem() == filledBowl && filledBowl.getCount() == 1,
+                    "continuous block-use retries emptied the offhand bowl");
+            check(!player.isUsingItem(), "a block-use retry started emptying during the rejected press");
+            check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                    "the rejected block-use press returned an empty bowl");
+
+            BowlEmptyingPressState.release(player);
+            useItem(player, InteractionHand.OFF_HAND);
+            check(player.isUsingItem(), "a new press after block-use release did not start emptying");
+        });
+        for (int tick = 76; tick <= 140; tick++) {
+            helper.runAtTickTime(tick, player::doTick);
+        }
+        helper.runAtTickTime(145, () -> {
+            try {
+                check(player.getOffhandItem().is(ItemRegistry.EMPTY_BOWL.get()),
+                        "the new offhand press did not complete emptying");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 100)
     public static void occupyingOppositeHandMidHoldCancelsWithoutConversion(
             GameTestHelper helper) {
@@ -636,6 +684,23 @@ public final class BowlEmptyingGameTests {
                 .consumesAction()) {
             player.gameMode.useItem(
                     player, player.level(), player.getOffhandItem(), InteractionHand.OFF_HAND);
+        }
+    }
+
+    private static void useBlockLikeVanilla(
+            GameTestHelper helper, ServerPlayer player, BlockPos relative) {
+        BlockPos pos = helper.absolutePos(relative);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        for (InteractionHand hand : InteractionHand.values()) {
+            ItemStack stack = player.getItemInHand(hand);
+            if (player.gameMode.useItemOn(player, helper.getLevel(), stack, hand, hit)
+                    .consumesAction()) {
+                return;
+            }
+            if (!stack.isEmpty()
+                    && player.gameMode.useItem(player, player.level(), stack, hand).consumesAction()) {
+                return;
+            }
         }
     }
 

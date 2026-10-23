@@ -25,6 +25,7 @@ public final class BowlEmptyingInteractionGuard {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        rememberOccupiedBowlPress(event.getEntity(), event.getHand());
         if (isEmptying(event.getEntity())) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
