@@ -8,17 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BowlEmptyingContractTest {
     @Test
-    void onlyTheThreeFilledContentsRolesAreSupported() {
-        assertTrue(FilledPreparationBowlItem.supportsContents(
-                FilledPreparationBowlItem.Contents.DIRT));
-        assertTrue(FilledPreparationBowlItem.supportsContents(
-                FilledPreparationBowlItem.Contents.FERTILE_DIRT));
-        assertTrue(FilledPreparationBowlItem.supportsContents(
-                FilledPreparationBowlItem.Contents.WATER));
-        assertFalse(FilledPreparationBowlItem.supportsContents(
-                FilledPreparationBowlItem.Contents.EMPTY));
-        assertEquals(4, FilledPreparationBowlItem.Contents.values().length,
-                "a new contents role must make an explicit emptying decision");
+    void onlyTheThreeExactAllowlistedItemIdentitiesAreSupported() {
+        Object dirt = new Object();
+        Object fertileDirt = new Object();
+        Object water = new Object();
+        assertTrue(BowlEmptyingService.isAllowlistedIdentity(dirt, dirt, fertileDirt, water));
+        assertTrue(BowlEmptyingService.isAllowlistedIdentity(
+                fertileDirt, dirt, fertileDirt, water));
+        assertTrue(BowlEmptyingService.isAllowlistedIdentity(water, dirt, fertileDirt, water));
+        assertFalse(BowlEmptyingService.isAllowlistedIdentity(
+                new Object(), dirt, fertileDirt, water));
     }
 
     @Test
@@ -31,5 +30,7 @@ class BowlEmptyingContractTest {
         Object first = new Object();
         assertTrue(FilledPreparationBowlItem.sameStackInstance(first, first));
         assertFalse(FilledPreparationBowlItem.sameStackInstance(first, new Object()));
+        assertTrue(FilledPreparationBowlItem.matchesStartingState(first, first, 3, 3));
+        assertFalse(FilledPreparationBowlItem.matchesStartingState(first, first, 3, 2));
     }
 }

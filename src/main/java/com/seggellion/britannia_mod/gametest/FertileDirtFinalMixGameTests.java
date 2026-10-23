@@ -1,6 +1,7 @@
 package com.seggellion.britannia_mod.gametest;
 
 import com.seggellion.britannia_mod.BritanniaMod;
+import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingService;
 import com.seggellion.britannia_mod.registry.ItemRegistry;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
@@ -263,11 +264,16 @@ public final class FertileDirtFinalMixGameTests {
         player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(offhand));
         ItemStack beforeMain = player.getMainHandItem().copy();
         ItemStack beforeOffhand = player.getOffhandItem().copy();
-        check(!use(player, InteractionHand.MAIN_HAND).getResult().consumesAction(),
-                label + " was incorrectly accepted");
+        boolean emptyingControlApplies = BowlEmptyingService.supports(player.getMainHandItem());
+        boolean consumedAction = use(player, InteractionHand.MAIN_HAND).getResult().consumesAction();
+        check(consumedAction == emptyingControlApplies,
+                label + " did not follow the expected invalid-recipe/emptying control path");
+        check(!emptyingControlApplies || player.isUsingItem(),
+                label + " did not start the separate emptying hold");
+        player.releaseUsingItem();
         check(ItemStack.matches(beforeMain, player.getMainHandItem())
                         && ItemStack.matches(beforeOffhand, player.getOffhandItem()),
-                label + " mutated an input");
+                label + " was treated as a recipe or mutated an input");
     }
 
     private static void assertSinglePlayerResult(ServerPlayer player, String label) {

@@ -65,9 +65,13 @@ public final class BowlEmptyingGameTests {
                 ItemRegistry.BOWL_OF_FERTILE_DIRT.get(),
                 ItemRegistry.BOWL_OF_WATER.get()
         };
+        List<ItemStack> existingEmptyBowls = new ArrayList<>();
         for (int index = 0; index < bowls.length; index++) {
             ServerPlayer player = player(helper, "empty-bowl-" + index);
             players.add(player);
+            ItemStack existingEmptyBowlsStack = new ItemStack(ItemRegistry.EMPTY_BOWL.get(), 4);
+            existingEmptyBowls.add(existingEmptyBowlsStack);
+            player.getInventory().setItem(9, existingEmptyBowlsStack);
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(bowls[index]));
             start(player);
             tickThrough(helper, player, 65);
@@ -86,10 +90,14 @@ public final class BowlEmptyingGameTests {
         });
         helper.runAtTickTime(65, () -> {
             try {
-                for (ServerPlayer player : players) {
+                for (int index = 0; index < players.size(); index++) {
+                    ServerPlayer player = players.get(index);
                     check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get()),
                             "completed hold did not return the Britannia empty bowl in hand: "
                                     + useState(player));
+                    check(player.getMainHandItem().getCount() == 1
+                                    && existingEmptyBowls.get(index).getCount() == 4,
+                            "single-bowl hold merged output instead of filling the vacated hand");
                     check(player.getInventory().countItem(Items.BOWL) == 0,
                             "completed hold returned a vanilla bowl");
                     check(player.getInventory().countItem(ItemRegistry.EMPTY_PEWTER_BOWL.get()) == 0,
@@ -162,6 +170,29 @@ public final class BowlEmptyingGameTests {
                         "replacement stack inherited the original stack's progress");
                 check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
                         "replacement stack produced an empty bowl");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void consumingFromTheActiveStackInPlaceCancelsWithoutConversion(
+            GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-consumed-stack");
+        ItemStack original = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get(), 3);
+        player.setItemInHand(InteractionHand.MAIN_HAND, original);
+        start(player);
+        tickThrough(helper, player, 65);
+        helper.runAtTickTime(20, () -> original.shrink(1));
+        helper.runAtTickTime(70, () -> {
+            try {
+                check(player.getMainHandItem() == original && original.getCount() == 2,
+                        "in-place consumption removed more than the external debit");
+                check(!player.isUsingItem(), "in-place consumption did not cancel the hold");
+                check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                        "in-place consumption produced an empty bowl");
                 helper.succeed();
             } finally {
                 disconnect(player);
@@ -288,11 +319,65 @@ public final class BowlEmptyingGameTests {
         ServerPlayer player = player(helper, "empty-bowl-unsupported");
         try {
             for (Item item : List.of(ItemRegistry.EMPTY_BOWL.get(), Items.BOWL,
-                    ItemRegistry.EMPTY_PEWTER_BOWL.get(), ItemRegistry.WOODEN_BOWL_OF_CARROTS.get())) {
+                    ItemRegistry.EMPTY_PEWTER_BOWL.get(),
+                    ItemRegistry.WOODEN_BOWL_OF_CARROTS.get())) {
                 player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(item));
                 start(player);
                 check(!player.isUsingItem(), item + " started an emptying hold");
             }
+            helper.succeed();
+        } finally {
+            disconnect(player);
+        }
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void modifierAssistedRightClickCannotStartAnEmptyingHold(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-modifier");
+        try {
+            player.setShiftKeyDown(true);
+            player.setItemInHand(InteractionHand.MAIN_HAND,
+                    new ItemStack(ItemRegistry.BOWL_OF_WATER.get()));
+            start(player);
+            check(!player.isUsingItem(), "modifier-assisted right-click started emptying");
+            check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get()),
+                    "modifier-assisted right-click changed the bowl");
+            helper.succeed();
+        } finally {
+            disconnect(player);
+        }
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void activeHoldBlocksRecipesWateringAndBlockActivation(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-active-guard");
+        try {
+            ItemStack water = new ItemStack(ItemRegistry.BOWL_OF_WATER.get());
+            ItemStack fertileDirt = new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get());
+            player.setItemInHand(InteractionHand.MAIN_HAND, water);
+            start(player);
+            check(player.isUsingItem(), "guard control did not start an emptying hold");
+
+            player.setItemInHand(InteractionHand.OFF_HAND, fertileDirt);
+            useItem(player, InteractionHand.MAIN_HAND);
+            check(player.getMainHandItem() == water && player.getOffhandItem() == fertileDirt,
+                    "active hold allowed the final mix");
+            check(player.getInventory().countItem(ItemRegistry.FERTILIZED_DIRT.get()) == 0,
+                    "active hold produced final-mix output");
+
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            helper.setBlock(TARGET, BlockRegistry.FARMING_BLOCK.get());
+            FarmingBlockEntity soil = (FarmingBlockEntity) helper.getBlockEntity(TARGET);
+            soil.setHydration(0);
+            useOn(helper, player, TARGET);
+            check(soil.getHydration() == 0 && player.getMainHandItem() == water,
+                    "active hold watered the farm");
+
+            helper.setBlock(TARGET, Blocks.CRAFTING_TABLE);
+            useOn(helper, player, TARGET);
+            check(player.containerMenu == player.inventoryMenu,
+                    "active hold activated a block menu");
+            check(player.isUsingItem(), "blocked interactions canceled the original hold");
             helper.succeed();
         } finally {
             disconnect(player);

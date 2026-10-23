@@ -19,6 +19,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /** Shared vanilla item-use lifecycle for filled preparation bowls. */
 public class FilledPreparationBowlItem extends Item {
@@ -31,6 +33,7 @@ public class FilledPreparationBowlItem extends Item {
 
     public static final int EMPTYING_TICKS = 60;
     public static final String EMPTYING_TOOLTIP = "tooltip.britannia_mod.empty_filled_bowl";
+    private static final Map<LivingEntity, UseSnapshot> ACTIVE_USES = new WeakHashMap<>();
     private final Contents contents;
 
     public FilledPreparationBowlItem(Properties properties, Contents contents) {
@@ -38,28 +41,28 @@ public class FilledPreparationBowlItem extends Item {
         this.contents = contents;
     }
 
-    final boolean isFilledPreparationBowl() {
-        return supportsContents(contents);
-    }
-
     final boolean containsWater() {
         return contents == Contents.WATER;
-    }
-
-    static boolean supportsContents(Contents contents) {
-        return contents != Contents.EMPTY;
     }
 
     static boolean sameStackInstance(Object oldStack, Object newStack) {
         return oldStack == newStack;
     }
 
+    static boolean matchesStartingState(
+            Object startedStack, Object liveStack, int startingCount, int liveCount) {
+        return sameStackInstance(startedStack, liveStack) && startingCount == liveCount;
+    }
+
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack held = player.getItemInHand(hand);
-        if (player.isSpectator() || !BowlEmptyingService.supports(held)) {
+        if (player.isSpectator()
+                || player.isSecondaryUseActive()
+                || !BowlEmptyingService.supports(held)) {
             return InteractionResultHolder.pass(held);
         }
+        rememberUse(player, held);
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(held);
     }
@@ -81,10 +84,14 @@ public class FilledPreparationBowlItem extends Item {
 
     @Override
     public void onUseTick(Level level, LivingEntity entity, ItemStack stack, int remainingUseDuration) {
+        if (!matchesRememberedUse(entity, stack)
+                || entity.getItemInHand(entity.getUsedItemHand()) != stack
+                || !BowlEmptyingService.supports(stack)) {
+            entity.releaseUsingItem();
+            return;
+        }
         if (!(level instanceof ServerLevel serverLevel)
                 || !(entity instanceof ServerPlayer player)
-                || player.getItemInHand(player.getUsedItemHand()) != stack
-                || !BowlEmptyingService.supports(stack)
                 || remainingUseDuration % 10 != 0) {
             return;
         }
@@ -106,10 +113,17 @@ public class FilledPreparationBowlItem extends Item {
 
     @Override
     public ItemStack finishUsingItem(ItemStack stack, Level level, LivingEntity entity) {
-        if (level.isClientSide || !(entity instanceof ServerPlayer player)) {
+        boolean unchangedSinceStart = forgetUse(entity, stack);
+        if (level.isClientSide || !(entity instanceof ServerPlayer player) || !unchangedSinceStart) {
             return stack;
         }
         return BowlEmptyingService.finish(player, player.getUsedItemHand(), stack);
+    }
+
+    @Override
+    public void releaseUsing(
+            ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
+        forgetUse(entity, stack);
     }
 
     @Override
@@ -118,6 +132,32 @@ public class FilledPreparationBowlItem extends Item {
         super.appendHoverText(stack, context, tooltip, flag);
         if (BowlEmptyingService.supports(stack)) {
             tooltip.add(Component.translatable(EMPTYING_TOOLTIP).withStyle(ChatFormatting.GRAY));
+        }
+    }
+
+    private static void rememberUse(LivingEntity entity, ItemStack stack) {
+        synchronized (ACTIVE_USES) {
+            ACTIVE_USES.put(entity, new UseSnapshot(stack, stack.getCount()));
+        }
+    }
+
+    private static boolean matchesRememberedUse(LivingEntity entity, ItemStack stack) {
+        synchronized (ACTIVE_USES) {
+            UseSnapshot snapshot = ACTIVE_USES.get(entity);
+            return snapshot != null && snapshot.matches(stack);
+        }
+    }
+
+    private static boolean forgetUse(LivingEntity entity, ItemStack stack) {
+        synchronized (ACTIVE_USES) {
+            UseSnapshot snapshot = ACTIVE_USES.remove(entity);
+            return snapshot != null && snapshot.matches(stack);
+        }
+    }
+
+    private record UseSnapshot(ItemStack stack, int count) {
+        boolean matches(ItemStack liveStack) {
+            return matchesStartingState(stack, liveStack, count, liveStack.getCount());
         }
     }
 }

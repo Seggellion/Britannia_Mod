@@ -14,8 +14,16 @@ public final class BowlEmptyingService {
 
     /** The complete and deliberately narrow list of preparation bowls that may be emptied. */
     public static boolean supports(ItemStack stack) {
-        return stack.getItem() instanceof FilledPreparationBowlItem bowl
-                && bowl.isFilledPreparationBowl();
+        return isAllowlistedIdentity(
+                stack.getItem(),
+                ItemRegistry.BOWL_OF_DIRT.get(),
+                ItemRegistry.BOWL_OF_FERTILE_DIRT.get(),
+                ItemRegistry.BOWL_OF_WATER.get());
+    }
+
+    static boolean isAllowlistedIdentity(
+            Object candidate, Object dirtBowl, Object fertileDirtBowl, Object waterBowl) {
+        return candidate == dirtBowl || candidate == fertileDirtBowl || candidate == waterBowl;
     }
 
     /**
@@ -33,8 +41,12 @@ public final class BowlEmptyingService {
 
         boolean water = ((FilledPreparationBowlItem) startedStack.getItem()).containsWater();
         startedStack.shrink(1);
-        BowlPreparationOutput.giveOrDrop(
-                player, new ItemStack(ItemRegistry.EMPTY_BOWL.get()), hand);
+        ItemStack emptyBowl = new ItemStack(ItemRegistry.EMPTY_BOWL.get());
+        if (startedStack.isEmpty()) {
+            player.setItemInHand(hand, emptyBowl);
+        } else {
+            BowlPreparationOutput.giveOrDrop(player, emptyBowl, hand);
+        }
         player.level().playSound(
                 null,
                 player.blockPosition(),
