@@ -25,7 +25,9 @@ public final class BowlEmptyingService {
      * inheriting elapsed use time. Creative follows the same conservation rule as Survival.
      */
     public static ItemStack finish(ServerPlayer player, InteractionHand hand, ItemStack startedStack) {
-        if (player.getItemInHand(hand) != startedStack || !supports(startedStack)) {
+        if (!player.isAlive()
+                || player.getItemInHand(hand) != startedStack
+                || !supports(startedStack)) {
             return player.getItemInHand(hand);
         }
 

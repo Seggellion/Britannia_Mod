@@ -37,12 +37,15 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 @GameTestHolder(BritanniaMod.MODID)
 @PrefixGameTestTemplate(false)
@@ -209,20 +212,23 @@ public final class BowlEmptyingGameTests {
         filled.set(DataComponents.CUSTOM_NAME, Component.literal("Do not copy"));
         player.setItemInHand(InteractionHand.MAIN_HAND, filled);
         player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.COBBLESTONE, 64));
+        List<ItemStack> tossed = new ArrayList<>();
+        Consumer<ItemTossEvent> tossListener = event -> {
+            if (event.getPlayer() == player) {
+                tossed.add(event.getEntity().getItem().copy());
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(tossListener);
         start(player);
-        tickThrough(helper, player, 65);
-        helper.runAtTickTime(65, () -> {
+        tickThrough(helper, player, 60);
+        helper.runAtTickTime(61, () -> {
             try {
                 check(player.getMainHandItem() == filled && filled.getCount() == 1,
                         "full inventory did not debit exactly one filled bowl: " + useState(player));
-                AABB area = new AABB(player.blockPosition()).inflate(4.0D);
-                List<ItemStack> drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).stream()
-                        .map(ItemEntity::getItem)
-                        .filter(stack -> stack.is(ItemRegistry.EMPTY_BOWL.get()))
-                        .toList();
-                check(drops.size() == 1 && drops.getFirst().getCount() == 1,
-                        "full inventory lost or duplicated the returned bowl");
-                check(!drops.getFirst().has(DataComponents.CUSTOM_NAME),
+                check(tossed.size() == 1 && tossed.getFirst().is(ItemRegistry.EMPTY_BOWL.get())
+                                && tossed.getFirst().getCount() == 1,
+                        "full inventory lost or duplicated the returned bowl: " + tossed);
+                check(!tossed.getFirst().has(DataComponents.CUSTOM_NAME),
                         "returned empty bowl carried data from the filled bowl");
                 check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
                         "full inventory inserted the returned bowl instead of dropping it");
@@ -230,6 +236,7 @@ public final class BowlEmptyingGameTests {
                         "full-inventory drop was not announced");
                 helper.succeed();
             } finally {
+                NeoForge.EVENT_BUS.unregister(tossListener);
                 disconnect(player);
             }
         });
@@ -249,6 +256,30 @@ public final class BowlEmptyingGameTests {
             check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
                     "disconnect returned an empty bowl");
             helper.succeed();
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void deathBeforeCompletionCannotReturnAnEmptyBowl(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-death");
+        ItemStack original = new ItemStack(ItemRegistry.BOWL_OF_WATER.get());
+        player.setItemInHand(InteractionHand.MAIN_HAND, original);
+        start(player);
+        tickThrough(helper, player, 65);
+        helper.runAtTickTime(55, () -> player.die(player.damageSources().generic()));
+        helper.runAtTickTime(70, () -> {
+            try {
+                check(original.getCount() == 1, "death consumed the filled bowl");
+                check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                        "death returned an empty bowl to inventory");
+                AABB area = new AABB(player.blockPosition()).inflate(4.0D);
+                check(helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).stream()
+                                .noneMatch(entity -> entity.getItem().is(ItemRegistry.EMPTY_BOWL.get())),
+                        "death dropped an empty bowl");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
         });
     }
 
