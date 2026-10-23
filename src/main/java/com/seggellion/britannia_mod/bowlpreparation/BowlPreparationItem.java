@@ -8,7 +8,6 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ClipContext;
@@ -16,9 +15,9 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
 /** Item adapter for the two Patch 18 dry preparation steps. */
-public final class BowlPreparationItem extends Item {
-    public BowlPreparationItem(Properties properties) {
-        super(properties);
+public final class BowlPreparationItem extends FilledPreparationBowlItem {
+    public BowlPreparationItem(Properties properties, Contents contents) {
+        super(properties, contents);
     }
 
     @Override
@@ -35,7 +34,7 @@ public final class BowlPreparationItem extends Item {
                         BowlPreparationService.diagnose(held, player.getOffhandItem()));
             }
         }
-        return InteractionResultHolder.pass(player.getItemInHand(hand));
+        return super.use(level, player, hand);
     }
 
     public static boolean tryFillFromSource(Level level, Player player, InteractionHand hand) {

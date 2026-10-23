@@ -1,0 +1,440 @@
+package com.seggellion.britannia_mod.gametest;
+
+import com.mojang.authlib.GameProfile;
+import com.seggellion.britannia_mod.BritanniaMod;
+import com.seggellion.britannia_mod.block.entity.FarmingBlockEntity;
+import com.seggellion.britannia_mod.bowlpreparation.FilledPreparationBowlItem;
+import com.seggellion.britannia_mod.client.gui.QuestScreenText;
+import com.seggellion.britannia_mod.dye.item.DyeTubStateAccess;
+import com.seggellion.britannia_mod.quest.action.QuestAction;
+import com.seggellion.britannia_mod.registry.BlockRegistry;
+import com.seggellion.britannia_mod.registry.DyeItemRegistry;
+import com.seggellion.britannia_mod.registry.ItemRegistry;
+import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+@GameTestHolder(BritanniaMod.MODID)
+@PrefixGameTestTemplate(false)
+public final class BowlEmptyingGameTests {
+    private static final String TEMPLATE = "service_npc_spawn_test_empty";
+    private static final BlockPos STAND = new BlockPos(3, 2, 3);
+    private static final BlockPos TARGET = new BlockPos(3, 1, 4);
+
+    private BowlEmptyingGameTests() {
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void allThreeFilledBowlsCompleteThroughTheSixtyTickVanillaUse(GameTestHelper helper) {
+        List<ServerPlayer> players = new ArrayList<>();
+        Item[] bowls = {
+                ItemRegistry.BOWL_OF_DIRT.get(),
+                ItemRegistry.BOWL_OF_FERTILE_DIRT.get(),
+                ItemRegistry.BOWL_OF_WATER.get()
+        };
+        for (int index = 0; index < bowls.length; index++) {
+            ServerPlayer player = player(helper, "empty-bowl-" + index);
+            players.add(player);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(bowls[index]));
+            start(player);
+            tickThrough(helper, player, 65);
+            check(player.isUsingItem(), "supported bowl did not start vanilla item use");
+            check(player.getUseItemRemainingTicks() == FilledPreparationBowlItem.EMPTYING_TICKS,
+                    "filled bowl did not start an exact 60-tick use");
+            check(player.getUseItem().getUseAnimation() == UseAnim.DRINK,
+                    "filled bowl did not use the emptying animation");
+        }
+
+        helper.runAtTickTime(40, () -> {
+            for (int index = 0; index < players.size(); index++) {
+                check(players.get(index).getMainHandItem().is(bowls[index]),
+                        "a filled bowl completed before 60 ticks");
+            }
+        });
+        helper.runAtTickTime(65, () -> {
+            try {
+                for (ServerPlayer player : players) {
+                    check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get()),
+                            "completed hold did not return the Britannia empty bowl in hand: "
+                                    + useState(player));
+                    check(player.getInventory().countItem(Items.BOWL) == 0,
+                            "completed hold returned a vanilla bowl");
+                    check(player.getInventory().countItem(ItemRegistry.EMPTY_PEWTER_BOWL.get()) == 0,
+                            "completed hold returned a pewter bowl");
+                    check(!player.isUsingItem(), "completed hold remained active");
+                }
+                helper.succeed();
+            } finally {
+                players.forEach(BowlEmptyingGameTests::disconnect);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void earlyReleaseChangesNothing(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-release");
+        ItemStack original = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        player.setItemInHand(InteractionHand.MAIN_HAND, original);
+        start(player);
+        tickThrough(helper, player, 65);
+        helper.runAtTickTime(30, player::releaseUsingItem);
+        helper.runAtTickTime(70, () -> {
+            try {
+                check(player.getMainHandItem() == original && original.getCount() == 1,
+                        "releasing early changed the filled bowl");
+                check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                        "releasing early returned an empty bowl");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void changingTheSelectedSlotCancelsWithoutConversion(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-slot");
+        ItemStack original = new ItemStack(ItemRegistry.BOWL_OF_WATER.get());
+        player.getInventory().selected = 0;
+        player.getInventory().setItem(0, original);
+        player.getInventory().setItem(1, new ItemStack(Items.STONE));
+        start(player);
+        tickThrough(helper, player, 65);
+        helper.runAtTickTime(20, () -> player.getInventory().selected = 1);
+        helper.runAtTickTime(70, () -> {
+            try {
+                check(player.getInventory().getItem(0) == original && original.getCount() == 1,
+                        "slot change changed the filled bowl");
+                check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                        "slot change returned an empty bowl");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void replacingWithTheSameItemCannotInheritProgress(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-replace");
+        ItemStack original = new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get());
+        ItemStack replacement = new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get());
+        player.setItemInHand(InteractionHand.MAIN_HAND, original);
+        start(player);
+        tickThrough(helper, player, 65);
+        helper.runAtTickTime(20, () -> player.setItemInHand(InteractionHand.MAIN_HAND, replacement));
+        helper.runAtTickTime(70, () -> {
+            try {
+                check(player.getMainHandItem() == replacement && replacement.getCount() == 1,
+                        "replacement stack inherited the original stack's progress");
+                check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                        "replacement stack produced an empty bowl");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void oneStackedBowlIsConvertedInSurvivalAndCreative(GameTestHelper helper) {
+        ServerPlayer survival = player(helper, "empty-bowl-stack-survival");
+        ServerPlayer creative = player(helper, "empty-bowl-stack-creative");
+        creative.setGameMode(GameType.CREATIVE);
+        survival.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.BOWL_OF_DIRT.get(), 3));
+        creative.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.BOWL_OF_DIRT.get(), 3));
+        start(survival);
+        start(creative);
+        tickThrough(helper, survival, 65);
+        tickThrough(helper, creative, 65);
+        helper.runAtTickTime(65, () -> {
+            try {
+                for (ServerPlayer player : List.of(survival, creative)) {
+                    check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_DIRT.get())
+                                    && player.getMainHandItem().getCount() == 2,
+                            "completed hold did not remove exactly one filled bowl: "
+                                    + useState(player));
+                    check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 1,
+                            "completed hold did not return exactly one empty bowl");
+                }
+                helper.succeed();
+            } finally {
+                disconnect(survival);
+                disconnect(creative);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void fullInventoryDropsExactlyOneFreshEmptyBowl(GameTestHelper helper) {
+        TrackedPlayer tracked = trackedPlayer(helper, "empty-bowl-full");
+        ServerPlayer player = tracked.player();
+        tracked.translationKeys();
+        for (int slot = 0; slot < player.getInventory().items.size(); slot++) {
+            player.getInventory().items.set(slot, new ItemStack(Items.COBBLESTONE, 64));
+        }
+        ItemStack filled = new ItemStack(ItemRegistry.BOWL_OF_WATER.get(), 2);
+        filled.set(DataComponents.CUSTOM_NAME, Component.literal("Do not copy"));
+        player.setItemInHand(InteractionHand.MAIN_HAND, filled);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.COBBLESTONE, 64));
+        start(player);
+        tickThrough(helper, player, 65);
+        helper.runAtTickTime(65, () -> {
+            try {
+                check(player.getMainHandItem() == filled && filled.getCount() == 1,
+                        "full inventory did not debit exactly one filled bowl: " + useState(player));
+                AABB area = new AABB(player.blockPosition()).inflate(4.0D);
+                List<ItemStack> drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).stream()
+                        .map(ItemEntity::getItem)
+                        .filter(stack -> stack.is(ItemRegistry.EMPTY_BOWL.get()))
+                        .toList();
+                check(drops.size() == 1 && drops.getFirst().getCount() == 1,
+                        "full inventory lost or duplicated the returned bowl");
+                check(!drops.getFirst().has(DataComponents.CUSTOM_NAME),
+                        "returned empty bowl carried data from the filled bowl");
+                check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                        "full inventory inserted the returned bowl instead of dropping it");
+                check(tracked.translationKeys().contains(QuestScreenText.INVENTORY_FULL_DROPPED),
+                        "full-inventory drop was not announced");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void disconnectBeforeCompletionChangesNothing(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-disconnect");
+        ItemStack original = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        player.setItemInHand(InteractionHand.MAIN_HAND, original);
+        start(player);
+        tickThrough(helper, player, 20);
+        helper.runAtTickTime(20, () -> disconnect(player));
+        helper.runAtTickTime(70, () -> {
+            check(player.getMainHandItem() == original && original.getCount() == 1,
+                    "disconnect changed the filled bowl");
+            check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                    "disconnect returned an empty bowl");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void emptyAndFoodBowlsCannotStartAnEmptyingHold(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-unsupported");
+        try {
+            for (Item item : List.of(ItemRegistry.EMPTY_BOWL.get(), Items.BOWL,
+                    ItemRegistry.EMPTY_PEWTER_BOWL.get(), ItemRegistry.WOODEN_BOWL_OF_CARROTS.get())) {
+                player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(item));
+                start(player);
+                check(!player.isUsingItem(), item + " started an emptying hold");
+            }
+            helper.succeed();
+        } finally {
+            disconnect(player);
+        }
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void recipesWateringAndBlockInteractionKeepPrecedence(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-precedence");
+        try {
+            player.setItemInHand(InteractionHand.MAIN_HAND,
+                    new ItemStack(ItemRegistry.BOWL_OF_DIRT.get()));
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ItemRegistry.DUNG.get()));
+            useItem(player, InteractionHand.MAIN_HAND);
+            check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_FERTILE_DIRT.get())
+                            && !player.isUsingItem(),
+                    "dry preparation lost precedence to emptying");
+
+            player.setItemInHand(InteractionHand.MAIN_HAND,
+                    new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get()));
+            player.setItemInHand(InteractionHand.OFF_HAND,
+                    new ItemStack(ItemRegistry.BOWL_OF_WATER.get()));
+            useItem(player, InteractionHand.MAIN_HAND);
+            check(player.getInventory().countItem(ItemRegistry.FERTILIZED_DIRT.get()) == 1
+                            && !player.isUsingItem(),
+                    "final mix lost precedence to emptying");
+
+            ItemStack tub = new ItemStack(DyeItemRegistry.DYE_TUB.get());
+            player.setItemInHand(InteractionHand.MAIN_HAND, tub);
+            player.setItemInHand(InteractionHand.OFF_HAND,
+                    new ItemStack(DyeItemRegistry.MADDER_RED.get()));
+            useItem(player, InteractionHand.MAIN_HAND);
+            check(DyeTubStateAccess.read(tub).pigmentId().isPresent() && !player.isUsingItem(),
+                    "dye-tub recipe started an item hold");
+
+            helper.setBlock(TARGET, BlockRegistry.FARMING_BLOCK.get());
+            FarmingBlockEntity soil = (FarmingBlockEntity) helper.getBlockEntity(TARGET);
+            soil.setHydration(0);
+            player.setItemInHand(InteractionHand.MAIN_HAND,
+                    new ItemStack(ItemRegistry.BOWL_OF_WATER.get()));
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            useOn(helper, player, TARGET);
+            check(soil.getHydration() == 1
+                            && player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
+                            && !player.isUsingItem(),
+                    "watering lost precedence to emptying");
+
+            helper.setBlock(TARGET, Blocks.CRAFTING_TABLE);
+            player.setItemInHand(InteractionHand.MAIN_HAND,
+                    new ItemStack(ItemRegistry.BOWL_OF_WATER.get()));
+            useOn(helper, player, TARGET);
+            check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get())
+                            && !player.isUsingItem(),
+                    "a consuming block interaction started an emptying hold");
+            helper.succeed();
+        } finally {
+            disconnect(player);
+        }
+    }
+
+    @GameTest(template = TEMPLATE, batch = "bowl_emptying_quest_actions", timeoutTicks = 100)
+    public static void completedEmptyingReportsNoQuestAction(GameTestHelper helper) {
+        ServerPlayer player = QuestActionTestSupport.survivalPlayer(
+                helper, "empty-bowl-no-action", STAND);
+        QuestActionTestSupport.RecordingRails rails = QuestActionTestSupport.install(
+                helper.getLevel().getServer(), QuestActionTestSupport.Answer.IRRELEVANT);
+        QuestActionTestSupport.subscribeToEveryAction(player);
+        player.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get()));
+        start(player);
+        tickThrough(helper, player, 65);
+        helper.runAtTickTime(65, () -> {
+            try {
+                check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get()),
+                        "quest-action control did not complete emptying: " + useState(player));
+                check(rails.count() == 0, "emptying reported a quest action");
+                for (QuestAction action : List.of(QuestAction.BOWL_PREPARE,
+                        QuestAction.BOWL_WATER_FILL, QuestAction.FERTILE_DIRT_MIX,
+                        QuestAction.WATER_CONTAINER_FILL)) {
+                    check(rails.forAction(action).isEmpty(),
+                            "emptying reported " + action.wireName());
+                }
+                helper.succeed();
+            } finally {
+                QuestActionTestSupport.disconnect(player);
+                QuestActionTestSupport.uninstall(helper.getLevel().getServer());
+            }
+        });
+    }
+
+    private static ServerPlayer player(GameTestHelper helper, String name) {
+        ServerPlayer player = ManagedResourceTestPlayers.survival(helper.getLevel(), name);
+        player.getInventory().clearContent();
+        BlockPos stand = helper.absolutePos(STAND);
+        player.setPos(stand.getX() + 0.5D, stand.getY(), stand.getZ() + 0.5D);
+        return player;
+    }
+
+    private static TrackedPlayer trackedPlayer(GameTestHelper helper, String name) {
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(
+                new GameProfile(UUID.randomUUID(), name), false);
+        ServerPlayer player = new ServerPlayer(helper.getLevel().getServer(), helper.getLevel(),
+                cookie.gameProfile(), cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        EmbeddedChannel channel = new EmbeddedChannel(connection);
+        helper.getLevel().getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        player.setGameMode(GameType.SURVIVAL);
+        player.getInventory().clearContent();
+        BlockPos stand = helper.absolutePos(STAND);
+        player.setPos(stand.getX() + 0.5D, stand.getY(), stand.getZ() + 0.5D);
+        return new TrackedPlayer(player, channel);
+    }
+
+    private static void start(ServerPlayer player) {
+        useItem(player, InteractionHand.MAIN_HAND);
+    }
+
+    private static void useItem(ServerPlayer player, InteractionHand hand) {
+        player.gameMode.useItem(player, player.level(), player.getItemInHand(hand), hand);
+    }
+
+    private static void useOn(GameTestHelper helper, ServerPlayer player, BlockPos relative) {
+        BlockPos pos = helper.absolutePos(relative);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        player.gameMode.useItemOn(
+                player, helper.getLevel(), player.getMainHandItem(), InteractionHand.MAIN_HAND, hit);
+    }
+
+    /** The harness does not advance embedded players through the living-entity tick path. */
+    private static void tickThrough(GameTestHelper helper, ServerPlayer player, int lastTick) {
+        for (int tick = 1; tick <= lastTick; tick++) {
+            helper.runAtTickTime(tick, player::doTick);
+        }
+    }
+
+    private static void disconnect(ServerPlayer player) {
+        if (player.server.getPlayerList().getPlayer(player.getUUID()) != null) {
+            player.server.getPlayerList().remove(player);
+        }
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) {
+            throw new GameTestAssertException(message);
+        }
+    }
+
+    private static String useState(ServerPlayer player) {
+        return "hand=" + player.getMainHandItem()
+                + ", using=" + player.isUsingItem()
+                + ", remaining=" + player.getUseItemRemainingTicks();
+    }
+
+    private record TrackedPlayer(ServerPlayer player, EmbeddedChannel channel) {
+        List<String> translationKeys() {
+            channel.flushOutbound();
+            List<String> keys = new ArrayList<>();
+            Object message;
+            while ((message = channel.outboundMessages().poll()) != null) {
+                collectTranslationKeys(message, keys);
+            }
+            return keys;
+        }
+
+        private static void collectTranslationKeys(Object message, List<String> keys) {
+            if (message instanceof ClientboundBundlePacket bundle) {
+                for (Packet<?> packet : bundle.subPackets()) {
+                    collectTranslationKeys(packet, keys);
+                }
+            } else if (message instanceof ClientboundSystemChatPacket chat
+                    && chat.content().getContents() instanceof TranslatableContents text) {
+                keys.add(text.getKey());
+            }
+        }
+    }
+}

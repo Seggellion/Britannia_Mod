@@ -3,14 +3,13 @@ package com.seggellion.britannia_mod.bowlpreparation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /** Item adapter for the final fertile-dirt bowl mix. */
-public final class FertileDirtMixingItem extends Item {
+public final class FertileDirtMixingItem extends FilledPreparationBowlItem {
     public FertileDirtMixingItem(Properties properties) {
-        super(properties);
+        super(properties, Contents.FERTILE_DIRT);
     }
 
     @Override
@@ -22,6 +21,6 @@ public final class FertileDirtMixingItem extends Item {
             BowlMixingMessages.send(player,
                     FertileDirtMixingService.diagnose(held, player.getOffhandItem()));
         }
-        return result;
+        return super.use(level, player, hand);
     }
 }

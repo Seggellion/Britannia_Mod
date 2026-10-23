@@ -1692,6 +1692,7 @@
   "item.britannia_mod.bowl_of_dirt": "Bowl of Dirt",
   "item.britannia_mod.bowl_of_fertile_dirt": "Bowl of Fertile Dirt",
   "item.britannia_mod.bowl_of_water": "Bowl of Water",
+  "tooltip.britannia_mod.empty_filled_bowl": "Hold right-click for 3 seconds to empty.",
   "message.britannia_mod.dirt_gather.success": "You gather a handful of dirt.",
   "message.britannia_mod.dirt_gather.cooldown": "You can gather dirt again in %s seconds.",
   "message.britannia_mod.dirt_gather.denied_mode": "Dirt gathering is only available in Survival or Adventure mode.",
