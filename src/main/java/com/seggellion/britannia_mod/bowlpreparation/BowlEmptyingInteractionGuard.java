@@ -25,8 +25,12 @@ public final class BowlEmptyingInteractionGuard {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        rememberOccupiedBowlPress(event.getEntity(), event.getHand());
-        if (isEmptying(event.getEntity())) {
+        Player player = event.getEntity();
+        boolean emptying = isEmptying(player);
+        if (!emptying && bowlIsHeld(player)) {
+            BowlEmptyingPressState.reject(player);
+        }
+        if (emptying) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
         }
@@ -43,6 +47,11 @@ public final class BowlEmptyingInteractionGuard {
                 && !player.getItemInHand(opposite(hand)).isEmpty()) {
             BowlEmptyingPressState.reject(player);
         }
+    }
+
+    private static boolean bowlIsHeld(Player player) {
+        return BowlEmptyingService.supports(player.getMainHandItem())
+                || BowlEmptyingService.supports(player.getOffhandItem());
     }
 
     private static net.minecraft.world.InteractionHand opposite(

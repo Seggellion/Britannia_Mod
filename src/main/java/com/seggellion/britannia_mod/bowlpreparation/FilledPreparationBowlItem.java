@@ -67,7 +67,7 @@ public class FilledPreparationBowlItem extends Item {
         if (BowlEmptyingPressState.isRejected(player)) {
             return InteractionResultHolder.pass(held);
         }
-        rememberUse(player, held);
+        rememberUse(player, held, hand);
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(held);
     }
@@ -151,9 +151,10 @@ public class FilledPreparationBowlItem extends Item {
         }
     }
 
-    private static void rememberUse(LivingEntity entity, ItemStack stack) {
+    private static void rememberUse(Player player, ItemStack stack, InteractionHand hand) {
         synchronized (ACTIVE_USES) {
-            ACTIVE_USES.put(entity, new UseSnapshot(stack, stack.getCount()));
+            ACTIVE_USES.put(player, new UseSnapshot(
+                    stack, stack.getCount(), hand, player.getInventory().selected));
         }
     }
 
@@ -167,20 +168,24 @@ public class FilledPreparationBowlItem extends Item {
     private static boolean matchesRememberedUse(LivingEntity entity, ItemStack stack) {
         synchronized (ACTIVE_USES) {
             UseSnapshot snapshot = ACTIVE_USES.get(entity);
-            return snapshot != null && snapshot.matches(stack);
+            return snapshot != null && snapshot.matches(entity, stack);
         }
     }
 
     private static boolean forgetUse(LivingEntity entity, ItemStack stack) {
         synchronized (ACTIVE_USES) {
             UseSnapshot snapshot = ACTIVE_USES.remove(entity);
-            return snapshot != null && snapshot.matches(stack);
+            return snapshot != null && snapshot.matches(entity, stack);
         }
     }
 
-    private record UseSnapshot(ItemStack stack, int count) {
-        boolean matches(ItemStack liveStack) {
-            return matchesStartingState(stack, liveStack, count, liveStack.getCount());
+    private record UseSnapshot(
+            ItemStack stack, int count, InteractionHand hand, int selectedSlot) {
+        boolean matches(LivingEntity entity, ItemStack liveStack) {
+            return matchesStartingState(stack, liveStack, count, liveStack.getCount())
+                    && entity.getUsedItemHand() == hand
+                    && (!(entity instanceof Player player)
+                            || player.getInventory().selected == selectedSlot);
         }
     }
 }

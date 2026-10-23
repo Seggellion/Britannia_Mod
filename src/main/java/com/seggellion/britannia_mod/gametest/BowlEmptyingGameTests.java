@@ -156,6 +156,41 @@ public final class BowlEmptyingGameTests {
         });
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 110)
+    public static void movingTheSameBowlToAnotherSelectedSlotCancelsAndCannotResume(
+            GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-moved-slot");
+        ItemStack original = new ItemStack(ItemRegistry.BOWL_OF_WATER.get());
+        player.getInventory().selected = 0;
+        player.getInventory().setItem(0, original);
+        start(player);
+        tickThrough(helper, player, 75);
+        helper.runAtTickTime(20, () -> {
+            player.getInventory().setItem(0, ItemStack.EMPTY);
+            player.getInventory().setItem(1, original);
+            player.getInventory().selected = 1;
+        });
+        helper.runAtTickTime(25, () -> {
+            check(!player.isUsingItem(),
+                    "the same bowl carried progress into another selected slot");
+            player.getInventory().setItem(1, ItemStack.EMPTY);
+            player.getInventory().setItem(0, original);
+            player.getInventory().selected = 0;
+        });
+        helper.runAtTickTime(80, () -> {
+            try {
+                check(!player.isUsingItem(), "returning to the starting slot resumed the hold");
+                check(player.getInventory().getItem(0) == original && original.getCount() == 1,
+                        "moving the active bowl changed its contents");
+                check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                        "moving the active bowl returned an empty bowl");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 100)
     public static void replacingWithTheSameItemCannotInheritProgress(GameTestHelper helper) {
         ServerPlayer player = player(helper, "empty-bowl-replace");
@@ -171,6 +206,39 @@ public final class BowlEmptyingGameTests {
                         "replacement stack inherited the original stack's progress");
                 check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
                         "replacement stack produced an empty bowl");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void droppingTheActiveBowlCancelsWithoutEmptyingItOrAReplacement(
+            GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-drop");
+        ItemStack original = new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get());
+        ItemStack replacement = new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get());
+        ItemEntity[] dropped = new ItemEntity[1];
+        player.setItemInHand(InteractionHand.MAIN_HAND, original);
+        start(player);
+        tickThrough(helper, player, 65);
+        helper.runAtTickTime(20, () -> {
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            dropped[0] = player.drop(original, false);
+            player.setItemInHand(InteractionHand.MAIN_HAND, replacement);
+        });
+        helper.runAtTickTime(70, () -> {
+            try {
+                check(!player.isUsingItem(), "dropping the active bowl did not cancel the hold");
+                check(dropped[0] != null
+                                && dropped[0].getItem().is(ItemRegistry.BOWL_OF_FERTILE_DIRT.get())
+                                && dropped[0].getItem().getCount() == 1,
+                        "the dropped filled bowl was lost or emptied");
+                check(player.getMainHandItem() == replacement && replacement.getCount() == 1,
+                        "a replacement bowl inherited progress after the drop");
+                check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                        "dropping the active bowl produced an empty bowl");
                 helper.succeed();
             } finally {
                 disconnect(player);
@@ -488,6 +556,54 @@ public final class BowlEmptyingGameTests {
             try {
                 check(player.getOffhandItem().is(ItemRegistry.EMPTY_BOWL.get()),
                         "the new offhand press did not complete emptying");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 160)
+    public static void consumedBlockInteractionWithBowlHandRequiresAFreshPress(
+            GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-block-hand-press-latch");
+        ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        helper.setBlock(TARGET, Blocks.CRAFTING_TABLE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, filledBowl);
+
+        useOn(helper, player, TARGET);
+        check(player.containerMenu != player.inventoryMenu,
+                "the block interaction with the bowl hand was not consumed");
+        check(!player.isUsingItem(), "the consumed block interaction started emptying");
+        player.closeContainer();
+        for (int tick = 1; tick <= 70; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                player.doTick();
+                if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    useItem(player, InteractionHand.MAIN_HAND);
+                }
+            });
+        }
+        helper.runAtTickTime(75, () -> {
+            check(player.getMainHandItem() == filledBowl && filledBowl.getCount() == 1,
+                    "air-use retries emptied the bowl during the consumed block press");
+            check(!player.isUsingItem(),
+                    "an air-use retry started emptying during the consumed block press");
+            check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                    "the consumed block press returned an empty bowl");
+
+            BowlEmptyingPressState.release(player);
+            start(player);
+            check(player.isUsingItem(), "a fresh press after block use did not start emptying");
+        });
+        for (int tick = 76; tick <= 140; tick++) {
+            helper.runAtTickTime(tick, player::doTick);
+        }
+        helper.runAtTickTime(145, () -> {
+            try {
+                check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get()),
+                        "the fresh press after block use did not complete emptying");
                 helper.succeed();
             } finally {
                 disconnect(player);
