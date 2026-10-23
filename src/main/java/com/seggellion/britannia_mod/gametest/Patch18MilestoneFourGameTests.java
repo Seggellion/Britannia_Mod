@@ -1,7 +1,6 @@
 package com.seggellion.britannia_mod.gametest;
 
 import com.seggellion.britannia_mod.BritanniaMod;
-import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingService;
 import com.seggellion.britannia_mod.registry.ItemRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -182,13 +181,9 @@ public final class Patch18MilestoneFourGameTests {
         preparePair(player, main, offhand);
         ItemStack beforeMain = player.getMainHandItem().copy();
         ItemStack beforeOffhand = player.getOffhandItem().copy();
-        boolean emptyingControlApplies = BowlEmptyingService.supports(player.getMainHandItem());
         boolean consumedAction = use(player, InteractionHand.MAIN_HAND).getResult().consumesAction();
-        check(consumedAction == emptyingControlApplies,
-                label + " did not follow the expected invalid-recipe/emptying control path");
-        check(!emptyingControlApplies || player.isUsingItem(),
-                label + " did not start the separate emptying hold");
-        player.releaseUsingItem();
+        check(!consumedAction, label + " invalid recipe consumed the action");
+        check(!player.isUsingItem(), label + " invalid recipe started an item hold");
         check(ItemStack.matches(beforeMain, player.getMainHandItem())
                         && ItemStack.matches(beforeOffhand, player.getOffhandItem()),
                 label + " was treated as a recipe or mutated an input");

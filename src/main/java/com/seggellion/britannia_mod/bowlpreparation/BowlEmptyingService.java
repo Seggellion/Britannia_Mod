@@ -35,6 +35,7 @@ public final class BowlEmptyingService {
     public static ItemStack finish(ServerPlayer player, InteractionHand hand, ItemStack startedStack) {
         if (!player.isAlive()
                 || player.getItemInHand(hand) != startedStack
+                || !FilledPreparationBowlItem.oppositeHandIsEmpty(player, hand)
                 || !supports(startedStack)) {
             return player.getItemInHand(hand);
         }

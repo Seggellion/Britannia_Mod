@@ -59,6 +59,7 @@ public class FilledPreparationBowlItem extends Item {
         ItemStack held = player.getItemInHand(hand);
         if (player.isSpectator()
                 || player.isSecondaryUseActive()
+                || !oppositeHandIsEmpty(player, hand)
                 || !BowlEmptyingService.supports(held)) {
             return InteractionResultHolder.pass(held);
         }
@@ -86,6 +87,7 @@ public class FilledPreparationBowlItem extends Item {
     public void onUseTick(Level level, LivingEntity entity, ItemStack stack, int remainingUseDuration) {
         if (!matchesRememberedUse(entity, stack)
                 || entity.getItemInHand(entity.getUsedItemHand()) != stack
+                || !oppositeHandIsEmpty(entity, entity.getUsedItemHand())
                 || !BowlEmptyingService.supports(stack)) {
             entity.releaseUsingItem();
             return;
@@ -139,6 +141,13 @@ public class FilledPreparationBowlItem extends Item {
         synchronized (ACTIVE_USES) {
             ACTIVE_USES.put(entity, new UseSnapshot(stack, stack.getCount()));
         }
+    }
+
+    static boolean oppositeHandIsEmpty(LivingEntity entity, InteractionHand hand) {
+        InteractionHand opposite = hand == InteractionHand.MAIN_HAND
+                ? InteractionHand.OFF_HAND
+                : InteractionHand.MAIN_HAND;
+        return entity.getItemInHand(opposite).isEmpty();
     }
 
     private static boolean matchesRememberedUse(LivingEntity entity, ItemStack stack) {

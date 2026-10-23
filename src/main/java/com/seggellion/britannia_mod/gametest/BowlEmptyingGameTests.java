@@ -242,7 +242,7 @@ public final class BowlEmptyingGameTests {
         ItemStack filled = new ItemStack(ItemRegistry.BOWL_OF_WATER.get(), 2);
         filled.set(DataComponents.CUSTOM_NAME, Component.literal("Do not copy"));
         player.setItemInHand(InteractionHand.MAIN_HAND, filled);
-        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.COBBLESTONE, 64));
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
         List<ItemStack> tossed = new ArrayList<>();
         Consumer<ItemTossEvent> tossListener = event -> {
             if (event.getPlayer() == player) {
@@ -348,6 +348,83 @@ public final class BowlEmptyingGameTests {
         }
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void occupiedOppositeHandRejectsInvalidPairsForTheFullDuration(
+            GameTestHelper helper) {
+        ServerPlayer dry = player(helper, "empty-bowl-invalid-dry");
+        ServerPlayer finalMix = player(helper, "empty-bowl-invalid-final");
+        ServerPlayer offhand = player(helper, "empty-bowl-invalid-offhand");
+        ItemStack dryBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        ItemStack wrongDryIngredient = new ItemStack(ItemRegistry.DIRT.get());
+        ItemStack fertileBowl = new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get());
+        ItemStack wrongWater = new ItemStack(Items.WATER_BUCKET);
+        ItemStack occupiedMainHand = new ItemStack(Items.STONE);
+        ItemStack offhandWaterBowl = new ItemStack(ItemRegistry.BOWL_OF_WATER.get());
+        dry.setItemInHand(InteractionHand.MAIN_HAND, dryBowl);
+        dry.setItemInHand(InteractionHand.OFF_HAND, wrongDryIngredient);
+        finalMix.setItemInHand(InteractionHand.MAIN_HAND, fertileBowl);
+        finalMix.setItemInHand(InteractionHand.OFF_HAND, wrongWater);
+        offhand.setItemInHand(InteractionHand.MAIN_HAND, occupiedMainHand);
+        offhand.setItemInHand(InteractionHand.OFF_HAND, offhandWaterBowl);
+
+        start(dry);
+        start(finalMix);
+        useItem(offhand, InteractionHand.OFF_HAND);
+        check(!dry.isUsingItem() && !finalMix.isUsingItem() && !offhand.isUsingItem(),
+                "an occupied opposite hand started an emptying hold");
+        tickThrough(helper, dry, 65);
+        tickThrough(helper, finalMix, 65);
+        tickThrough(helper, offhand, 65);
+        helper.runAtTickTime(65, () -> {
+            try {
+                check(dry.getMainHandItem() == dryBowl
+                                && dry.getOffhandItem() == wrongDryIngredient,
+                        "invalid dry pair changed after a full hold duration");
+                check(finalMix.getMainHandItem() == fertileBowl
+                                && finalMix.getOffhandItem() == wrongWater,
+                        "invalid final-mix pair changed after a full hold duration");
+                check(offhand.getMainHandItem() == occupiedMainHand
+                                && offhand.getOffhandItem() == offhandWaterBowl,
+                        "symmetric offhand attempt changed after a full hold duration");
+                check(dry.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0
+                                && finalMix.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0
+                                && offhand.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                        "an occupied-hand attempt returned an empty bowl");
+                helper.succeed();
+            } finally {
+                disconnect(dry);
+                disconnect(finalMix);
+                disconnect(offhand);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void occupyingOppositeHandMidHoldCancelsWithoutConversion(
+            GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-mid-hold-offhand");
+        ItemStack original = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        ItemStack interruption = new ItemStack(Items.STONE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, original);
+        start(player);
+        tickThrough(helper, player, 65);
+        helper.runAtTickTime(20, () -> player.setItemInHand(InteractionHand.OFF_HAND, interruption));
+        helper.runAtTickTime(70, () -> {
+            try {
+                check(!player.isUsingItem(), "occupied opposite hand did not cancel the hold");
+                check(player.getMainHandItem() == original && original.getCount() == 1,
+                        "opposite-hand interruption changed the filled bowl");
+                check(player.getOffhandItem() == interruption,
+                        "opposite-hand interruption changed the occupying item");
+                check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                        "opposite-hand interruption returned an empty bowl");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
     @GameTest(template = TEMPLATE)
     public static void activeHoldBlocksRecipesWateringAndBlockActivation(GameTestHelper helper) {
         ServerPlayer player = player(helper, "empty-bowl-active-guard");
@@ -364,8 +441,13 @@ public final class BowlEmptyingGameTests {
                     "active hold allowed the final mix");
             check(player.getInventory().countItem(ItemRegistry.FERTILIZED_DIRT.get()) == 0,
                     "active hold produced final-mix output");
+            player.doTick();
+            check(!player.isUsingItem(),
+                    "occupying the opposite hand did not cancel the original hold");
 
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            start(player);
+            check(player.isUsingItem(), "guard control did not restart with an empty offhand");
             helper.setBlock(TARGET, BlockRegistry.FARMING_BLOCK.get());
             FarmingBlockEntity soil = (FarmingBlockEntity) helper.getBlockEntity(TARGET);
             soil.setHydration(0);
