@@ -11,9 +11,9 @@ import net.minecraft.world.item.ItemStack;
 /**
  * Rowan farming questline M8 item 8: what the bowl steps say when they refuse.
  *
- * <p>Messages only. Nothing here decides whether a preparation is valid -- {@code plan} still does,
- * and both callers return exactly what they returned before. This turns the three silent
- * {@code Optional.empty()} paths into a sentence.
+ * <p>This diagnostic helper only chooses and sends the refusal message. The preparation planners
+ * still decide whether a recipe is valid. This turns the three silent {@code Optional.empty()}
+ * paths into a sentence.
  *
  * <p>Keys come from {@link QuestScreenText} rather than being written inline so the localization
  * test can walk one list. That class holds constants and nothing else -- no Minecraft types, no

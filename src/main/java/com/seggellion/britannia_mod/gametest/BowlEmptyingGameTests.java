@@ -30,6 +30,7 @@ import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -532,6 +533,9 @@ public final class BowlEmptyingGameTests {
         check(helper.getLevel().getBlockState(helper.absolutePos(TARGET.above())).is(Blocks.DIRT),
                 "block use did not place the main-hand item");
         check(!player.isUsingItem(), "the consuming block use started offhand emptying");
+        useItem(player, InteractionHand.OFF_HAND);
+        check(!player.isUsingItem(),
+                "a same-tick offhand retry started emptying after a consuming block use");
         for (int tick = 1; tick <= 70; tick++) {
             int currentTick = tick;
             helper.runAtTickTime(tick, () -> {
@@ -571,14 +575,16 @@ public final class BowlEmptyingGameTests {
             GameTestHelper helper) {
         ServerPlayer player = player(helper, "empty-bowl-block-hand-press-latch");
         ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
-        helper.setBlock(TARGET, Blocks.CRAFTING_TABLE);
+        helper.setBlock(TARGET, Blocks.LEVER);
         player.setItemInHand(InteractionHand.MAIN_HAND, filledBowl);
 
-        useOn(helper, player, TARGET);
-        check(player.containerMenu != player.inventoryMenu,
-                "the block interaction with the bowl hand was not consumed");
+        InteractionResult blockResult = useOn(helper, player, TARGET);
+        check(blockResult.consumesAction(),
+                "the lever interaction with the bowl hand was not consumed");
         check(!player.isUsingItem(), "the consumed block interaction started emptying");
-        player.closeContainer();
+        useItem(player, InteractionHand.MAIN_HAND);
+        check(!player.isUsingItem(),
+                "a same-tick retry started emptying after the consuming lever interaction");
         for (int tick = 1; tick <= 70; tick++) {
             int currentTick = tick;
             helper.runAtTickTime(tick, () -> {
@@ -614,26 +620,100 @@ public final class BowlEmptyingGameTests {
         });
     }
 
-    @GameTest(template = TEMPLATE, timeoutTicks = 100)
-    public static void passThroughBlockTargetStartsAndCompletesEmptying(GameTestHelper helper) {
-        ServerPlayer player = player(helper, "empty-bowl-pass-through-block");
-        ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
-        helper.setBlock(TARGET, Blocks.STONE);
-        player.setItemInHand(InteractionHand.MAIN_HAND, filledBowl);
+    @GameTest(template = TEMPLATE)
+    public static void consumingLeverBlocksSameTickOffhandRetryWithEmptyMainHand(
+            GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-lever-empty-main");
+        ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_WATER.get());
+        helper.setBlock(TARGET, Blocks.LEVER);
+        player.setItemInHand(InteractionHand.OFF_HAND, filledBowl);
 
-        useBlockLikeVanilla(helper, player, TARGET);
-        check(player.isUsingItem(),
-                "an inert stone target prevented the emptying hold from starting");
-        check(player.getUseItem() == filledBowl,
-                "the pass-through block interaction started an unrelated item use");
-        tickThrough(helper, player, 65);
+        try {
+            InteractionResult blockResult = useOn(
+                    helper, player, TARGET, InteractionHand.MAIN_HAND);
+            check(blockResult.consumesAction(),
+                    "the empty-main-hand lever interaction was not consumed");
+            check(player.getMainHandItem().isEmpty(),
+                    "the lever interaction unexpectedly populated the main hand");
+            useItem(player, InteractionHand.OFF_HAND);
+            check(!player.isUsingItem(),
+                    "a same-tick retry started offhand emptying after the consuming lever");
+            check(player.getOffhandItem() == filledBowl && filledBowl.getCount() == 1,
+                    "the consuming lever interaction changed the offhand bowl");
+            check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                    "the consuming lever interaction returned an empty bowl");
+            helper.succeed();
+        } finally {
+            disconnect(player);
+        }
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void passThroughBlockTargetsAllowLaterFallbackAndOneEmptyBowl(
+            GameTestHelper helper) {
+        ServerPlayer stonePlayer = player(helper, "empty-bowl-pass-through-stone");
+        ServerPlayer dirtPlayer = player(helper, "empty-bowl-pass-through-dirt");
+        ServerPlayer emptyMainPlayer = player(helper, "empty-bowl-pass-through-empty-main");
+        ItemStack stoneBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        ItemStack dirtBowl = new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get());
+        ItemStack offhandBowl = new ItemStack(ItemRegistry.BOWL_OF_WATER.get());
+        stonePlayer.setItemInHand(InteractionHand.MAIN_HAND, stoneBowl);
+        dirtPlayer.setItemInHand(InteractionHand.MAIN_HAND, dirtBowl);
+        emptyMainPlayer.setItemInHand(InteractionHand.OFF_HAND, offhandBowl);
+
+        helper.setBlock(TARGET, Blocks.STONE);
+        check(useOn(helper, stonePlayer, TARGET) == InteractionResult.PASS,
+                "stone did not return PASS for the filled bowl");
+        check(useOn(helper, emptyMainPlayer, TARGET, InteractionHand.MAIN_HAND)
+                        == InteractionResult.PASS,
+                "stone did not return PASS for the empty main hand");
+        check(useOn(helper, emptyMainPlayer, TARGET, InteractionHand.OFF_HAND)
+                        == InteractionResult.PASS,
+                "stone did not return PASS for the offhand filled bowl");
+        helper.setBlock(TARGET, Blocks.DIRT);
+        check(useOn(helper, dirtPlayer, TARGET) == InteractionResult.PASS,
+                "dirt did not return PASS for the filled bowl");
+
+        check(!stonePlayer.isUsingItem() && !dirtPlayer.isUsingItem()
+                        && !emptyMainPlayer.isUsingItem(),
+                "a PASS block interaction started an item use before fallback");
+        helper.runAtTickTime(2, () -> {
+            useItem(stonePlayer, InteractionHand.MAIN_HAND);
+            useItem(dirtPlayer, InteractionHand.MAIN_HAND);
+            useItem(emptyMainPlayer, InteractionHand.OFF_HAND);
+            check(stonePlayer.getUseItem() == stoneBowl,
+                    "the later stone fallback did not start the expected bowl use");
+            check(dirtPlayer.getUseItem() == dirtBowl,
+                    "the later dirt fallback did not start the expected bowl use");
+            check(emptyMainPlayer.getUseItem() == offhandBowl,
+                    "the later empty-main-hand fallback did not start the offhand bowl use");
+        });
+        for (int tick = 3; tick <= 67; tick++) {
+            helper.runAtTickTime(tick, () -> {
+                stonePlayer.doTick();
+                dirtPlayer.doTick();
+                emptyMainPlayer.doTick();
+            });
+        }
         helper.runAtTickTime(70, () -> {
             try {
-                check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get()),
-                        "the hold aimed at an inert stone target did not complete emptying");
+                check(stonePlayer.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
+                                && stonePlayer.getInventory().countItem(
+                                        ItemRegistry.EMPTY_BOWL.get()) == 1,
+                        "the later stone fallback did not return exactly one empty bowl");
+                check(dirtPlayer.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
+                                && dirtPlayer.getInventory().countItem(
+                                        ItemRegistry.EMPTY_BOWL.get()) == 1,
+                        "the later dirt fallback did not return exactly one empty bowl");
+                check(emptyMainPlayer.getOffhandItem().is(ItemRegistry.EMPTY_BOWL.get())
+                                && emptyMainPlayer.getInventory().countItem(
+                                        ItemRegistry.EMPTY_BOWL.get()) == 1,
+                        "the later empty-main-hand fallback did not return exactly one empty bowl");
                 helper.succeed();
             } finally {
-                disconnect(player);
+                disconnect(stonePlayer);
+                disconnect(dirtPlayer);
+                disconnect(emptyMainPlayer);
             }
         });
     }
@@ -645,6 +725,7 @@ public final class BowlEmptyingGameTests {
         ServerPlayer serverPlayer = player(helper, "empty-bowl-fast-click-server");
         ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
         serverPlayer.setItemInHand(InteractionHand.MAIN_HAND, filledBowl);
+        BowlEmptyingPressRelease.markUseClickSeen(clientPlayer);
         BowlEmptyingPressState.reject(clientPlayer);
         BowlEmptyingPressState.reject(serverPlayer);
         AtomicBoolean releasePayloadHandled = new AtomicBoolean();
@@ -890,11 +971,20 @@ public final class BowlEmptyingGameTests {
         }
     }
 
-    private static void useOn(GameTestHelper helper, ServerPlayer player, BlockPos relative) {
+    private static InteractionResult useOn(
+            GameTestHelper helper, ServerPlayer player, BlockPos relative) {
+        return useOn(helper, player, relative, InteractionHand.MAIN_HAND);
+    }
+
+    private static InteractionResult useOn(
+            GameTestHelper helper,
+            ServerPlayer player,
+            BlockPos relative,
+            InteractionHand hand) {
         BlockPos pos = helper.absolutePos(relative);
         BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
-        player.gameMode.useItemOn(
-                player, helper.getLevel(), player.getMainHandItem(), InteractionHand.MAIN_HAND, hit);
+        return player.gameMode.useItemOn(
+                player, helper.getLevel(), player.getItemInHand(hand), hand, hit);
     }
 
     /** The harness does not advance embedded players through the living-entity tick path. */

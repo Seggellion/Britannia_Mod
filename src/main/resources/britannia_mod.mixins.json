@@ -13,6 +13,7 @@
     "PlayerListAccessorMixin",
     "OreVeinifierMixin",
     "FishingRodCastSoundMixin",
+    "ServerPlayerGameModeBowlEmptyingMixin",
     "ServerGamePacketListenerAccessorMixin"
   ],
   "client": [
@@ -20,7 +21,8 @@
     "TitleScreenBackgroundMixin",
     "client.CreativeModeInventoryScreenAccessor",
     "client.ItemStackFarmingPresentationMixin",
-    "client.ClientAdventureBreakGateMixin"
+    "client.ClientAdventureBreakGateMixin",
+    "client.MultiPlayerGameModeBowlEmptyingMixin"
   ],
   "injectors": {
     "defaultRequire": 1
