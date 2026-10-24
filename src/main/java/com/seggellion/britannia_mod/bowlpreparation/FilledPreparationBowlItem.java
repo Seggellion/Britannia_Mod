@@ -64,7 +64,9 @@ public class FilledPreparationBowlItem extends Item {
             BowlEmptyingPressState.reject(player);
             return InteractionResultHolder.pass(held);
         }
-        if (BowlEmptyingPressState.isRejected(player)) {
+        boolean blockFellThrough = BowlEmptyingPressState.consumeBlockFallThrough(
+                player, hand, level.getGameTime());
+        if (!blockFellThrough && BowlEmptyingPressState.isRejected(player)) {
             return InteractionResultHolder.pass(held);
         }
         rememberUse(player, held, hand);

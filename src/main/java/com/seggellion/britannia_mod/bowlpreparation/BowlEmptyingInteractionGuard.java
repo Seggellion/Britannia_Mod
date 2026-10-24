@@ -28,7 +28,8 @@ public final class BowlEmptyingInteractionGuard {
         Player player = event.getEntity();
         boolean emptying = isEmptying(player);
         if (!emptying && bowlIsHeld(player)) {
-            BowlEmptyingPressState.reject(player);
+            BowlEmptyingPressState.beginBlockInteraction(
+                    player, event.getHand(), event.getLevel().getGameTime());
         }
         if (emptying) {
             event.setCanceled(true);

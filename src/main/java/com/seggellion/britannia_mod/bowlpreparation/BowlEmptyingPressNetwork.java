@@ -5,6 +5,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -21,7 +22,12 @@ public final class BowlEmptyingPressNetwork {
                 ReleasePayload.TYPE,
                 ReleasePayload.STREAM_CODEC,
                 (payload, context) -> context.enqueueWork(
-                        () -> BowlEmptyingPressState.release(context.player())));
+                        () -> handleRelease(payload, context.player())));
+    }
+
+    /** Server handler target kept separate so the rejected-press lifecycle is regression-testable. */
+    public static void handleRelease(ReleasePayload payload, Player player) {
+        BowlEmptyingPressState.release(player);
     }
 
     public record ReleasePayload() implements CustomPacketPayload {

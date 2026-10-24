@@ -17,16 +17,10 @@ public final class BowlEmptyingPressClient {
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
-        boolean useIsDown = minecraft.options.keyUse.isDown();
-        boolean rejectedPress = minecraft.player != null
-                && BowlEmptyingPressState.isRejected(minecraft.player);
-        if (shouldReleaseRejectedPress(useIsDown, rejectedPress)) {
-            BowlEmptyingPressState.release(minecraft.player);
-            PacketDistributor.sendToServer(BowlEmptyingPressNetwork.ReleasePayload.INSTANCE);
-        }
-    }
-
-    static boolean shouldReleaseRejectedPress(boolean useIsDown, boolean rejectedPress) {
-        return !useIsDown && rejectedPress;
+        BowlEmptyingPressRelease.process(
+                minecraft.options.keyUse.isDown(),
+                minecraft.player,
+                () -> PacketDistributor.sendToServer(
+                        BowlEmptyingPressNetwork.ReleasePayload.INSTANCE));
     }
 }

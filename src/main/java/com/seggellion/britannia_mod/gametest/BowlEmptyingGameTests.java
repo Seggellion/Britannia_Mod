@@ -3,6 +3,8 @@ package com.seggellion.britannia_mod.gametest;
 import com.mojang.authlib.GameProfile;
 import com.seggellion.britannia_mod.BritanniaMod;
 import com.seggellion.britannia_mod.block.entity.FarmingBlockEntity;
+import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressNetwork;
+import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressRelease;
 import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressState;
 import com.seggellion.britannia_mod.bowlpreparation.FilledPreparationBowlItem;
 import com.seggellion.britannia_mod.client.gui.QuestScreenText;
@@ -46,6 +48,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 @GameTestHolder(BritanniaMod.MODID)
@@ -607,6 +610,73 @@ public final class BowlEmptyingGameTests {
                 helper.succeed();
             } finally {
                 disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void passThroughBlockTargetStartsAndCompletesEmptying(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-pass-through-block");
+        ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        helper.setBlock(TARGET, Blocks.STONE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, filledBowl);
+
+        useBlockLikeVanilla(helper, player, TARGET);
+        check(player.isUsingItem(),
+                "an inert stone target prevented the emptying hold from starting");
+        check(player.getUseItem() == filledBowl,
+                "the pass-through block interaction started an unrelated item use");
+        tickThrough(helper, player, 65);
+        helper.runAtTickTime(70, () -> {
+            try {
+                check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get()),
+                        "the hold aimed at an inert stone target did not complete emptying");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void fastRejectedClickReleaseClearsBothLatchesAndNextPressEmpties(
+            GameTestHelper helper) {
+        ServerPlayer clientPlayer = player(helper, "empty-bowl-fast-click-client");
+        ServerPlayer serverPlayer = player(helper, "empty-bowl-fast-click-server");
+        ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        serverPlayer.setItemInHand(InteractionHand.MAIN_HAND, filledBowl);
+        BowlEmptyingPressState.reject(clientPlayer);
+        BowlEmptyingPressState.reject(serverPlayer);
+        AtomicBoolean releasePayloadHandled = new AtomicBoolean();
+
+        // The click began and ended between client-tick samples, so the first sample is key-up.
+        boolean released = BowlEmptyingPressRelease.process(
+                false,
+                clientPlayer,
+                () -> {
+                    releasePayloadHandled.set(true);
+                    BowlEmptyingPressNetwork.handleRelease(
+                            BowlEmptyingPressNetwork.ReleasePayload.INSTANCE, serverPlayer);
+                });
+        check(released && releasePayloadHandled.get(),
+                "the key-up sample did not run the release payload's server handler");
+        check(!BowlEmptyingPressState.isRejected(clientPlayer),
+                "the key-up sample left the client rejection latch set");
+        check(!BowlEmptyingPressState.isRejected(serverPlayer),
+                "the release payload handler left the server rejection latch set");
+
+        start(serverPlayer);
+        check(serverPlayer.isUsingItem(),
+                "the first fresh press after the fast click did not start emptying");
+        tickThrough(helper, serverPlayer, 65);
+        helper.runAtTickTime(70, () -> {
+            try {
+                check(serverPlayer.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get()),
+                        "the first fresh press after the fast click did not empty the bowl");
+                helper.succeed();
+            } finally {
+                disconnect(clientPlayer);
+                disconnect(serverPlayer);
             }
         });
     }
