@@ -12,6 +12,10 @@ public final class BowlEmptyingPressRelease {
     private BowlEmptyingPressRelease() {
     }
 
+    static boolean useClickNeedsReleaseMarker(boolean isUseItem) {
+        return isUseItem;
+    }
+
     public static void markUseClickSeen(Player player) {
         synchronized (USE_CLICKS) {
             USE_CLICKS.put(player, Boolean.TRUE);

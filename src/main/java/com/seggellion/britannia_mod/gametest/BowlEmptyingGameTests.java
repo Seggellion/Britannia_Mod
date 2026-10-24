@@ -2,6 +2,8 @@ package com.seggellion.britannia_mod.gametest;
 
 import com.mojang.authlib.GameProfile;
 import com.seggellion.britannia_mod.BritanniaMod;
+import com.seggellion.britannia_mod.block.DecorativeMultiblockBlock;
+import com.seggellion.britannia_mod.block.WaterWellBlock;
 import com.seggellion.britannia_mod.block.entity.FarmingBlockEntity;
 import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressNetwork;
 import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressRelease;
@@ -28,6 +30,10 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
@@ -39,6 +45,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -52,6 +59,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 @GameTestHolder(BritanniaMod.MODID)
@@ -60,6 +68,9 @@ public final class BowlEmptyingGameTests {
     private static final String TEMPLATE = "service_npc_spawn_test_empty";
     private static final BlockPos STAND = new BlockPos(3, 2, 3);
     private static final BlockPos TARGET = new BlockPos(3, 1, 4);
+    private static final BlockPos PACKET_STAND = new BlockPos(2, 2, 5);
+    private static final BlockPos PACKET_TARGET = new BlockPos(2, 2, 2);
+    private static final int TELEPORT_ACK_ATTEMPTS = 8;
 
     private BowlEmptyingGameTests() {
     }
@@ -720,6 +731,204 @@ public final class BowlEmptyingGameTests {
         });
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 170)
+    public static void heldDryPreparationPressCannotEmptyItsNewBowl(GameTestHelper helper) {
+        ServerPlayer player = packetPlayer(helper, "empty-bowl-held-dry", PACKET_STAND);
+        AtomicInteger sequence = new AtomicInteger(1);
+        player.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.EMPTY_BOWL.get()));
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ItemRegistry.DIRT.get()));
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+        check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_DIRT.get())
+                        && player.getOffhandItem().isEmpty(),
+                "packet-path dry preparation did not create exactly one bowl_of_dirt");
+        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 72);
+
+        helper.runAtTickTime(76, () -> {
+            check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_DIRT.get())
+                            && player.getMainHandItem().getCount() == 1,
+                    "held dry-preparation press emptied the bowl it had just created");
+            check(!player.isUsingItem(),
+                    "held dry-preparation press left an emptying hold active");
+            check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                    "held dry-preparation press returned an empty bowl");
+
+            releasePress(player, player);
+            sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+            check(player.isUsingItem(),
+                    "fresh press after dry preparation did not start emptying");
+        });
+        tickPlayer(helper, player, 77, 142);
+        helper.runAtTickTime(147, () -> {
+            try {
+                check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
+                                && player.getInventory().countItem(
+                                        ItemRegistry.EMPTY_BOWL.get()) == 1,
+                        "fresh press after dry preparation did not empty exactly one bowl");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 170)
+    public static void heldStillWaterFillPressCannotEmptyItsNewBowl(GameTestHelper helper) {
+        ServerPlayer player = packetPlayer(helper, "empty-bowl-held-source", PACKET_STAND);
+        AtomicInteger sequence = new AtomicInteger(1);
+        BlockPos source = helper.absolutePos(PACKET_TARGET);
+        helper.getLevel().setBlock(source, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
+        player.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.EMPTY_BOWL.get()));
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(source));
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+        check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get()),
+                "packet-path source-water fill did not create bowl_of_water");
+        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 72);
+
+        helper.runAtTickTime(76, () -> {
+            check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get())
+                            && player.getMainHandItem().getCount() == 1,
+                    "held source-water press emptied the bowl it had just filled");
+            check(!player.isUsingItem(), "held source-water press left an emptying hold active");
+            check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
+                    "held source-water press returned an empty bowl");
+
+            releasePress(player, player);
+            player.setXRot(-90.0F);
+            sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+            check(player.isUsingItem(),
+                    "fresh air press after source-water fill did not start emptying");
+        });
+        tickPlayer(helper, player, 77, 142);
+        helper.runAtTickTime(147, () -> {
+            try {
+                check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
+                                && player.getInventory().countItem(
+                                        ItemRegistry.EMPTY_BOWL.get()) == 1,
+                        "fresh press after source-water fill did not empty exactly one bowl");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 180)
+    public static void waterWellFillReleaseAllowsTheVeryNextEmptyingPress(GameTestHelper helper) {
+        ServerPlayer serverPlayer = packetPlayer(helper, "empty-bowl-held-well-server", PACKET_STAND);
+        ServerPlayer clientPlayer = player(helper, "empty-bowl-held-well-client");
+        AtomicInteger sequence = new AtomicInteger(1);
+        WaterWellBlock well = BlockRegistry.WATER_WELL.get();
+        Direction facing = Direction.NORTH;
+        BlockPos anchor = helper.absolutePos(PACKET_TARGET);
+        placeWell(helper.getLevel(), well, anchor, facing);
+        DecorativeMultiblockBlock.Cell root = well.cells().stream()
+                .filter(cell -> well.isRoot(well.stateFor(facing, cell)))
+                .findFirst()
+                .orElseThrow();
+        BlockPos wellPart = well.worldPosition(anchor, facing, root);
+        serverPlayer.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.EMPTY_BOWL.get()));
+        clientPlayer.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.EMPTY_BOWL.get()));
+        BowlEmptyingPressRelease.markUseClickSeen(clientPlayer);
+
+        sendUseItemOnPacket(serverPlayer, InteractionHand.MAIN_HAND, wellPart, sequence);
+        check(serverPlayer.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get()),
+                "packet-path Water Well fill did not create bowl_of_water");
+        heldWellRetries(helper, serverPlayer, wellPart, sequence, 1, 72);
+
+        helper.runAtTickTime(76, () -> {
+            check(serverPlayer.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get())
+                            && !serverPlayer.isUsingItem(),
+                    "held Water Well press changed or started emptying the filled bowl");
+            check(BowlEmptyingPressState.isRejected(serverPlayer),
+                    "Water Well fill did not establish the server press latch");
+
+            AtomicInteger releasesSent = new AtomicInteger();
+            boolean released = BowlEmptyingPressRelease.process(
+                    false,
+                    clientPlayer,
+                    () -> {
+                        releasesSent.incrementAndGet();
+                        BowlEmptyingPressNetwork.handleRelease(
+                                BowlEmptyingPressNetwork.ReleasePayload.INSTANCE, serverPlayer);
+                    });
+            boolean duplicateRelease = BowlEmptyingPressRelease.process(
+                    false, clientPlayer, releasesSent::incrementAndGet);
+            check(released && !duplicateRelease && releasesSent.get() == 1,
+                    "normal release after an empty-bowl Water Well click did not send exactly one payload");
+            check(!BowlEmptyingPressState.isRejected(serverPlayer),
+                    "normal Water Well release left the server press latch set");
+            sendUseItemPacket(serverPlayer, InteractionHand.MAIN_HAND, sequence);
+            check(serverPlayer.isUsingItem(),
+                    "very next press after Water Well release did not start emptying");
+        });
+        tickPlayer(helper, serverPlayer, 77, 142);
+        helper.runAtTickTime(147, () -> {
+            try {
+                check(serverPlayer.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
+                                && serverPlayer.getInventory().countItem(
+                                        ItemRegistry.EMPTY_BOWL.get()) == 1,
+                        "very next press after Water Well release did not empty the bowl");
+                helper.succeed();
+            } finally {
+                disconnect(clientPlayer);
+                disconnect(serverPlayer);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 250)
+    public static void heldPressEmptiesOnlyOneBowlFromAStack(GameTestHelper helper) {
+        ServerPlayer player = packetPlayer(helper, "empty-bowl-held-stack", PACKET_STAND);
+        AtomicInteger sequence = new AtomicInteger(1);
+        player.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.BOWL_OF_WATER.get(), 2));
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+        check(player.isUsingItem(), "stack control did not start its first emptying hold");
+        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 140);
+
+        helper.runAtTickTime(145, () -> {
+            check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get())
+                            && player.getMainHandItem().getCount() == 1,
+                    "one held press emptied more than one bowl from the stack");
+            check(player.getOffhandItem().isEmpty(),
+                    "first stacked-bowl output unexpectedly occupied the opposite hand");
+            check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 1,
+                    "first stacked-bowl hold did not return exactly one empty bowl");
+            check(!player.isUsingItem(),
+                    "held retries started another stacked-bowl hold in the same press");
+
+            releasePress(player, player);
+            if (!player.getOffhandItem().isEmpty()) {
+                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            }
+            sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+            check(player.isUsingItem(),
+                    "fresh press did not start the second stacked-bowl hold");
+        });
+        tickPlayer(helper, player, 146, 211);
+        helper.runAtTickTime(216, () -> {
+            try {
+                check(player.getInventory().countItem(ItemRegistry.BOWL_OF_WATER.get()) == 0,
+                        "fresh press left the second filled bowl unchanged");
+                check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 2,
+                        "two fresh holds did not conserve exactly two empty bowls");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 100)
     public static void fastRejectedClickReleaseClearsBothLatchesAndNextPressEmpties(
             GameTestHelper helper) {
@@ -1051,6 +1260,20 @@ public final class BowlEmptyingGameTests {
         return player;
     }
 
+    private static ServerPlayer packetPlayer(
+            GameTestHelper helper, String name, BlockPos relativeStand) {
+        ServerPlayer player = ManagedResourceTestPlayers.survival(helper.getLevel(), name);
+        player.getInventory().clearContent();
+        BlockPos stand = helper.absolutePos(relativeStand);
+        player.connection.teleport(
+                stand.getX() + 0.5D, stand.getY(), stand.getZ() + 0.5D, 0.0F, 0.0F);
+        for (int id = 1; id <= TELEPORT_ACK_ATTEMPTS; id++) {
+            player.connection.handleAcceptTeleportPacket(
+                    new ServerboundAcceptTeleportationPacket(id));
+        }
+        return player;
+    }
+
     private static TrackedPlayer trackedPlayer(GameTestHelper helper, String name) {
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(
                 new GameProfile(UUID.randomUUID(), name), false);
@@ -1072,6 +1295,80 @@ public final class BowlEmptyingGameTests {
 
     private static void useItem(ServerPlayer player, InteractionHand hand) {
         player.gameMode.useItem(player, player.level(), player.getItemInHand(hand), hand);
+    }
+
+    private static void sendUseItemPacket(
+            ServerPlayer player, InteractionHand hand, AtomicInteger sequence) {
+        player.connection.handleUseItem(new ServerboundUseItemPacket(
+                hand, sequence.getAndIncrement(), player.getYRot(), player.getXRot()));
+    }
+
+    private static void sendUseItemOnPacket(
+            ServerPlayer player,
+            InteractionHand hand,
+            BlockPos target,
+            AtomicInteger sequence) {
+        BlockHitResult hit = new BlockHitResult(
+                Vec3.atCenterOf(target), Direction.UP, target, false);
+        player.connection.handleUseItemOn(
+                new ServerboundUseItemOnPacket(hand, hit, sequence.getAndIncrement()));
+    }
+
+    private static void heldUseItemRetries(
+            GameTestHelper helper,
+            ServerPlayer player,
+            InteractionHand hand,
+            AtomicInteger sequence,
+            int firstTick,
+            int lastTick) {
+        for (int tick = firstTick; tick <= lastTick; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                player.doTick();
+                if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    sendUseItemPacket(player, hand, sequence);
+                }
+            });
+        }
+    }
+
+    private static void heldWellRetries(
+            GameTestHelper helper,
+            ServerPlayer player,
+            BlockPos wellPart,
+            AtomicInteger sequence,
+            int firstTick,
+            int lastTick) {
+        for (int tick = firstTick; tick <= lastTick; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                player.doTick();
+                if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, wellPart, sequence);
+                    if (!player.isUsingItem()) {
+                        sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+                    }
+                }
+            });
+        }
+    }
+
+    private static void tickPlayer(
+            GameTestHelper helper, ServerPlayer player, int firstTick, int lastTick) {
+        for (int tick = firstTick; tick <= lastTick; tick++) {
+            helper.runAtTickTime(tick, player::doTick);
+        }
+    }
+
+    private static void releasePress(ServerPlayer clientPlayer, ServerPlayer serverPlayer) {
+        boolean released = BowlEmptyingPressRelease.process(
+                false,
+                clientPlayer,
+                () -> BowlEmptyingPressNetwork.handleRelease(
+                        BowlEmptyingPressNetwork.ReleasePayload.INSTANCE, serverPlayer));
+        check(released, "normal use-key release did not send the release payload");
+        check(!BowlEmptyingPressState.isRejected(serverPlayer),
+                "release payload did not clear the server press latch");
     }
 
     private static void useBothHandsLikeVanilla(ServerPlayer player) {
@@ -1114,6 +1411,19 @@ public final class BowlEmptyingGameTests {
         BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
         return player.gameMode.useItemOn(
                 player, helper.getLevel(), player.getItemInHand(hand), hand, hit);
+    }
+
+    private static void placeWell(
+            ServerLevel level, WaterWellBlock well, BlockPos anchor, Direction facing) {
+        well.duringMutation(() -> {
+            for (DecorativeMultiblockBlock.Cell cell : well.cells()) {
+                level.setBlock(
+                        well.worldPosition(anchor, facing, cell),
+                        well.stateFor(facing, cell),
+                        Block.UPDATE_ALL);
+            }
+            return null;
+        });
     }
 
     /** The harness does not advance embedded players through the living-entity tick path. */

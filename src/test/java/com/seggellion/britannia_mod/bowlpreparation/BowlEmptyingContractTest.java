@@ -34,4 +34,10 @@ class BowlEmptyingContractTest {
         assertFalse(FilledPreparationBowlItem.matchesStartingState(first, first, 3, 2));
     }
 
+    @Test
+    void everyUseClickNeedsAReleaseMarkerRegardlessOfItemIdentity() {
+        assertTrue(BowlEmptyingPressRelease.useClickNeedsReleaseMarker(true));
+        assertFalse(BowlEmptyingPressRelease.useClickNeedsReleaseMarker(false));
+    }
+
 }

@@ -2,11 +2,12 @@ package com.seggellion.britannia_mod.bowlpreparation;
 
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.Map;
 import java.util.WeakHashMap;
 
-/** Prevents a refused emptying attempt from restarting during the same use-key press. */
+/** Prevents one physical use-key press from starting more than one bowl action. */
 public final class BowlEmptyingPressState {
     private static final Map<Player, Boolean> REJECTED_PRESSES = new WeakHashMap<>();
 
@@ -19,10 +20,11 @@ public final class BowlEmptyingPressState {
         }
     }
 
-    /** Records a block-use refusal from the actual vanilla interaction result. */
-    public static void recordBlockInteractionResult(Player player, InteractionResult result) {
+    /** Records a bowl-relevant gesture from the actual vanilla interaction result. */
+    public static void recordInteractionResult(
+            Player player, boolean heldChainBowlBefore, InteractionResult result) {
         if (!isEmptying(player)
-                && bowlIsHeld(player)
+                && (heldChainBowlBefore || chainBowlIsHeld(player))
                 && (result.consumesAction() || result == InteractionResult.FAIL)) {
             reject(player);
         }
@@ -44,8 +46,11 @@ public final class BowlEmptyingPressState {
         return player.isUsingItem() && BowlEmptyingService.supports(player.getUseItem());
     }
 
-    private static boolean bowlIsHeld(Player player) {
-        return BowlEmptyingService.supports(player.getMainHandItem())
-                || BowlEmptyingService.supports(player.getOffhandItem());
+    public static boolean chainBowlIsHeld(Player player) {
+        return isChainBowl(player.getMainHandItem()) || isChainBowl(player.getOffhandItem());
+    }
+
+    private static boolean isChainBowl(ItemStack stack) {
+        return BowlEmptyingService.supports(stack) || BowlWaterFillingService.supports(stack);
     }
 }

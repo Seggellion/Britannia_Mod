@@ -9,7 +9,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-/** Marks bowl gestures and reports their physical use-key release. */
+/** Marks every use gesture so any bowl-related server latch is cleared on physical release. */
 @EventBusSubscriber(modid = BritanniaMod.MODID, bus = EventBusSubscriber.Bus.GAME, value = Dist.CLIENT)
 public final class BowlEmptyingPressClient {
     private BowlEmptyingPressClient() {
@@ -18,10 +18,8 @@ public final class BowlEmptyingPressClient {
     @SubscribeEvent
     public static void onInteractionKey(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (event.isUseItem()
-                && minecraft.player != null
-                && (BowlEmptyingService.supports(minecraft.player.getMainHandItem())
-                        || BowlEmptyingService.supports(minecraft.player.getOffhandItem()))) {
+        if (BowlEmptyingPressRelease.useClickNeedsReleaseMarker(event.isUseItem())
+                && minecraft.player != null) {
             BowlEmptyingPressRelease.markUseClickSeen(minecraft.player);
         }
     }

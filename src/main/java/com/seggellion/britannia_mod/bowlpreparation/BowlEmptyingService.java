@@ -49,6 +49,7 @@ public final class BowlEmptyingService {
         } else {
             BowlPreparationOutput.giveOrDrop(player, emptyBowl, hand);
         }
+        BowlEmptyingPressState.reject(player);
         player.level().playSound(
                 null,
                 player.blockPosition(),

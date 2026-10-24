@@ -130,7 +130,16 @@ public class FilledPreparationBowlItem extends Item {
     @Override
     public ItemStack finishUsingItem(ItemStack stack, Level level, LivingEntity entity) {
         boolean unchangedSinceStart = forgetUse(entity, stack);
-        if (level.isClientSide || !(entity instanceof ServerPlayer player) || !unchangedSinceStart) {
+        if (!unchangedSinceStart) {
+            return stack;
+        }
+        if (level.isClientSide) {
+            if (entity instanceof Player player) {
+                BowlEmptyingPressState.reject(player);
+            }
+            return stack;
+        }
+        if (!(entity instanceof ServerPlayer player)) {
             return stack;
         }
         return BowlEmptyingService.finish(player, player.getUsedItemHand(), stack);
