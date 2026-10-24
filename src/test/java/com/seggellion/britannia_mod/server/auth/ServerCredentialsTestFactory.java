@@ -12,6 +12,14 @@ public final class ServerCredentialsTestFactory {
         return create(origin, serverKey, false, Set.of());
     }
 
+    /** A distinct shard identity and secret, for tests that run two shards side by side. */
+    public static ServerCredentials create(URI origin, UUID serverKey, String shardName, String shardSecret) {
+        return new ServerCredentials(
+            shardName, shardSecret, origin, ServerCredentials.Source.SERVER_FILE, false, false,
+            serverKey == null ? null : serverKey.toString(), false, Set.of()
+        );
+    }
+
     public static ServerCredentials create(URI origin, UUID serverKey, boolean questV2Enabled,
                                            Set<UUID> questV2Players) {
         return new ServerCredentials(

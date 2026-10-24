@@ -358,6 +358,9 @@ public void onServerStopping(ServerStoppingEvent event) {
     com.seggellion.britannia_mod.resource.preview.ResourceDepositPreviewPoller.stop(server);
     com.seggellion.britannia_mod.resource.materialization.ResourceDepositMaterializationPoller.stop(server);
     com.seggellion.britannia_mod.resource.removal.ResourceDepositRemovalPoller.stop(server);
+    // Server heartbeat: stopped before WorldBootstrapHandler shuts the shared HTTP executor down and
+    // before credentials are cleared. No shutdown report is sent; Rails marks the server stale.
+    com.seggellion.britannia_mod.server.health.ServerHeartbeatService.stop(server);
     WorldBootstrapHandler.onServerStopping(server);
     ServerAuthRegistry.clear(server);
     for (ServerLevel level : server.getAllLevels()) {
@@ -410,6 +413,9 @@ public void onServerStarted(ServerStartedEvent event) {
     // it does so with no message to the player and, until now, no line in the log.
     com.seggellion.britannia_mod.grabbyhands.diagnostics.GrabbyEnvironmentReport
             .logAtStartup(event.getServer());
+    // Server heartbeat (website health, contract v1.1): dedicated servers with configured shard
+    // credentials and a server key report every 60 s; anything else logs why it stays inert.
+    com.seggellion.britannia_mod.server.health.ServerHeartbeatService.start(event.getServer());
 }
 
 public void onServerTick(ServerTickEvent.Post event) {
@@ -419,6 +425,7 @@ public void onServerTick(ServerTickEvent.Post event) {
     com.seggellion.britannia_mod.resource.materialization.ResourceDepositMaterializationPoller.tick(event.getServer());
     com.seggellion.britannia_mod.resource.removal.ResourceDepositRemovalPoller.tick(event.getServer());
     com.seggellion.britannia_mod.population.TownPersonPopulationManager.tick(event.getServer());
+    com.seggellion.britannia_mod.server.health.ServerHeartbeatService.tick(event.getServer());
 }
 
 public void onServerStarting(ServerStartingEvent event) {

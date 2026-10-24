@@ -316,6 +316,8 @@ public final class RailsApiUrlResolver {
         CITY_FOOD_AND_WOOD_SUPPLY("cities/:city/food_and_wood_supply"),
         CITY_FOOD_SUPPLY("cities/:city/food_supply"),
         CITY_TRADE_DATA("cities/:city/trade_data"),
+        /** Heartbeat contract v1.1: {@code POST /api/server_heartbeat}, signed; see server.health. */
+        SERVER_HEARTBEAT("server_heartbeat"),
         NPC_CREATE("npcs"),
         NPC_UPSERT("npcs/upsert"),
         NPC_SYNC("npcs/sync"),

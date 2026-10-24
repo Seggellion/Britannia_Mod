@@ -1,0 +1,72 @@
+package com.seggellion.britannia_mod.server.health;
+
+import com.google.gson.JsonObject;
+
+import javax.annotation.Nullable;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * The heartbeat body, contract v1.1 ({@code docs/server-heartbeat/README.md}; authoritative copy in
+ * the website's {@code docs/shard_server_health.md}).
+ *
+ * <p>Split in two on purpose. {@link RuntimeIdentity} is computed once at start (mod version, build,
+ * Minecraft and NeoForge versions). {@link Sample} is captured on the game thread at the tick that
+ * fires a report (players, capacity, uptime). {@link #encode} turns both into the exact immutable
+ * bytes that are signed and sent, so nothing mutable ever crosses to the HTTP thread.
+ *
+ * <p>Every field is optional. A value that would break Rails' bounds is omitted rather than sent:
+ * an out-of-contract value would make every report fail with 422, while an omitted one shows
+ * "Not reported" and keeps health working.
+ */
+public final class ServerHeartbeatPayload {
+    static final int MAX_COUNT = 1_000_000;
+    static final long MAX_UPTIME_SECONDS = 315_360_000L;
+    static final int VERSION_MAX_BYTES = 64;
+    static final int BUILD_MAX_BYTES = 128;
+    static final int RUNTIME_VERSION_MAX_BYTES = 32;
+
+    private ServerHeartbeatPayload() {
+    }
+
+    public record RuntimeIdentity(@Nullable String version, @Nullable String build,
+                                  @Nullable String minecraftVersion, @Nullable String neoforgeVersion) {
+        public RuntimeIdentity {
+            version = bounded(version, VERSION_MAX_BYTES);
+            build = bounded(build, BUILD_MAX_BYTES);
+            minecraftVersion = bounded(minecraftVersion, RUNTIME_VERSION_MAX_BYTES);
+            neoforgeVersion = bounded(neoforgeVersion, RUNTIME_VERSION_MAX_BYTES);
+        }
+    }
+
+    /** Values read on the game thread; a negative number means "not available". */
+    public record Sample(int playerCount, int maxPlayers, long uptimeSeconds) {
+    }
+
+    public static byte[] encode(RuntimeIdentity identity, Sample sample) {
+        JsonObject body = new JsonObject();
+        if (inRange(sample.playerCount(), MAX_COUNT)) body.addProperty("player_count", sample.playerCount());
+        if (inRange(sample.maxPlayers(), MAX_COUNT)) body.addProperty("max_players", sample.maxPlayers());
+        if (identity.version() != null) body.addProperty("version", identity.version());
+        if (identity.build() != null) body.addProperty("build", identity.build());
+        if (identity.minecraftVersion() != null) body.addProperty("minecraft_version", identity.minecraftVersion());
+        if (identity.neoforgeVersion() != null) body.addProperty("neoforge_version", identity.neoforgeVersion());
+        if (sample.uptimeSeconds() >= 0) {
+            body.addProperty("uptime_seconds", Math.min(sample.uptimeSeconds(), MAX_UPTIME_SECONDS));
+        }
+        return body.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static boolean inRange(long value, long maximum) {
+        return value >= 0 && value <= maximum;
+    }
+
+    /** Trimmed, NUL-free, 1..max UTF-8 bytes, or null -- the same rule Rails applies. */
+    @Nullable
+    static String bounded(@Nullable String value, int maximumBytes) {
+        if (value == null) return null;
+        String trimmed = value.strip();
+        if (trimmed.isEmpty() || trimmed.indexOf('\0') >= 0) return null;
+        int bytes = trimmed.getBytes(StandardCharsets.UTF_8).length;
+        return bytes <= maximumBytes ? trimmed : null;
+    }
+}
