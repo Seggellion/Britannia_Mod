@@ -279,7 +279,7 @@ public final class DepositLifecycleGameTests {
      * <p>The invariant milestone 0 found the old scheduler already respected and milestone 4 had to
      * keep while changing everything around it: an unloaded chunk stays unloaded, and its debt waits.
      */
-    @GameTest(template = TEMPLATE)
+    @GameTest(template = TEMPLATE, batch = "unloaded_chunk_restoration")
     public static void anUnloadedChunkIsNeverLoadedToRestoreIntoIt(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RestorationScheduler scheduler = RestorationScheduler.of(level);

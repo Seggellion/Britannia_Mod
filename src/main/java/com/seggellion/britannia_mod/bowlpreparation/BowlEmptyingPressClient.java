@@ -11,8 +11,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /** Clears a rejected press on the physical use-key release. */
 @EventBusSubscriber(modid = BritanniaMod.MODID, bus = EventBusSubscriber.Bus.GAME, value = Dist.CLIENT)
 public final class BowlEmptyingPressClient {
-    private static boolean useWasDown;
-
     private BowlEmptyingPressClient() {
     }
 
@@ -20,10 +18,15 @@ public final class BowlEmptyingPressClient {
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
         boolean useIsDown = minecraft.options.keyUse.isDown();
-        if (useWasDown && !useIsDown && minecraft.player != null
-                && BowlEmptyingPressState.release(minecraft.player)) {
+        boolean rejectedPress = minecraft.player != null
+                && BowlEmptyingPressState.isRejected(minecraft.player);
+        if (shouldReleaseRejectedPress(useIsDown, rejectedPress)) {
+            BowlEmptyingPressState.release(minecraft.player);
             PacketDistributor.sendToServer(BowlEmptyingPressNetwork.ReleasePayload.INSTANCE);
         }
-        useWasDown = useIsDown;
+    }
+
+    static boolean shouldReleaseRejectedPress(boolean useIsDown, boolean rejectedPress) {
+        return !useIsDown && rejectedPress;
     }
 }

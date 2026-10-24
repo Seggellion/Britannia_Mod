@@ -33,4 +33,21 @@ class BowlEmptyingContractTest {
         assertTrue(FilledPreparationBowlItem.matchesStartingState(first, first, 3, 3));
         assertFalse(FilledPreparationBowlItem.matchesStartingState(first, first, 3, 2));
     }
+
+    @Test
+    void rejectedFastClickReleasedBetweenTicksDoesNotBlockTheNextFreshPress() {
+        boolean rejectedPress = true;
+
+        boolean releaseRejectedPress = BowlEmptyingPressClient.shouldReleaseRejectedPress(
+                false, rejectedPress);
+        if (releaseRejectedPress) {
+            rejectedPress = false;
+        }
+        boolean nextFreshPressMayStart = !rejectedPress;
+
+        assertTrue(releaseRejectedPress,
+                "a rejected click must be released when the key is already up");
+        assertTrue(nextFreshPressMayStart,
+                "the immediately following fresh press must not inherit the rejection");
+    }
 }
