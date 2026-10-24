@@ -11,7 +11,9 @@ website repository's `docs/server_heartbeat/RECORD.md`. This file records the Ne
 | `gradlew.bat runGameTestServer --no-configuration-cache` | "All 1422 required tests passed". The log shows the production gate inert (`not_a_dedicated_server`) and the seam-started service `accepted` by the loopback endpoint. |
 | Cross-language signing vector | The Rails verifier and the mod's `RequestSignature` produce the same signature for the published body: `e115996b…724d`. |
 
-The full release gate on the final source is recorded in the final section below.
+The full release gate (`clean build artifactIdentity runGameTestServer`, clean tree, no `-PallowDirty`) is run on the
+exact commit that is published. Its results, the JAR checksum and the published SHA are recorded outside this
+commit, in the website repository's `docs/server_heartbeat/RECORD.md`, so the record cannot change the source it describes.
 
 ## Local end-to-end run: real Rails endpoint and a real dedicated server
 
