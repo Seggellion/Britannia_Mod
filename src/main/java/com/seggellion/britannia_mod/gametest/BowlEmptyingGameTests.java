@@ -14,6 +14,7 @@ import com.seggellion.britannia_mod.registry.BlockRegistry;
 import com.seggellion.britannia_mod.registry.DyeItemRegistry;
 import com.seggellion.britannia_mod.registry.ItemRegistry;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
@@ -31,6 +32,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -786,6 +788,133 @@ public final class BowlEmptyingGameTests {
                 disconnect(player);
             }
         });
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void trellisWateringKeepsPrecedenceWithoutStartingAHold(GameTestHelper helper) {
+        ServerPlayer player = player(helper, "empty-bowl-trellis");
+        try {
+            helper.setBlock(TARGET, BlockRegistry.FARMING_BLOCK.get());
+            helper.setBlock(TARGET.above(), BlockRegistry.TRELLIS_BLOCK.get());
+            FarmingBlockEntity soil = (FarmingBlockEntity) helper.getBlockEntity(TARGET);
+            soil.setHydration(0);
+            player.setItemInHand(InteractionHand.MAIN_HAND,
+                    new ItemStack(ItemRegistry.BOWL_OF_WATER.get()));
+
+            InteractionResult result = useOn(helper, player, TARGET.above());
+
+            check(result.consumesAction(), "trellis watering did not consume the interaction");
+            check(soil.getHydration() == 1, "trellis watering did not hydrate its farm");
+            check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
+                            && player.getMainHandItem().getCount() == 1,
+                    "trellis watering did not return exactly one empty bowl");
+            check(player.getInventory().countItem(ItemRegistry.BOWL_OF_WATER.get()) == 0,
+                    "trellis watering retained a bowl of water");
+            check(!player.isUsingItem(), "trellis watering started an emptying hold");
+            helper.succeed();
+        } finally {
+            disconnect(player);
+        }
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 70)
+    public static void activeHoldBlocksFoodConsumptionAndEffects(GameTestHelper helper) {
+        ServerPlayer blocked = player(helper, "empty-bowl-food-block");
+        ServerPlayer control = player(helper, "empty-bowl-food-control");
+        ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        ItemStack blockedFood = new ItemStack(Items.GOLDEN_APPLE);
+        blocked.getFoodData().setFoodLevel(10);
+        control.getFoodData().setFoodLevel(10);
+        blocked.removeAllEffects();
+        control.removeAllEffects();
+        blocked.setItemInHand(InteractionHand.MAIN_HAND, filledBowl);
+        start(blocked);
+        check(blocked.isUsingItem(), "food guard control did not start an emptying hold");
+
+        blocked.setItemInHand(InteractionHand.OFF_HAND, blockedFood);
+        InteractionResult blockedResult = blocked.gameMode.useItem(
+                blocked, blocked.level(), blockedFood, InteractionHand.OFF_HAND);
+        check(blockedResult.consumesAction(), "active hold did not own the food attempt");
+        check(blocked.isUsingItem() && blocked.getUsedItemHand() == InteractionHand.MAIN_HAND,
+                "food attempt replaced the active emptying hold");
+
+        control.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOLDEN_APPLE));
+        useItem(control, InteractionHand.MAIN_HAND);
+        check(control.isUsingItem(), "food control could not start eating");
+        for (int tick = 1; tick <= 40; tick++) {
+            helper.runAtTickTime(tick, blocked::doTick);
+            helper.runAtTickTime(tick, control::doTick);
+        }
+        helper.runAtTickTime(45, () -> {
+            try {
+                check(blocked.getOffhandItem() == blockedFood && blockedFood.getCount() == 1,
+                        "active hold consumed the attempted food");
+                check(!blocked.hasEffect(MobEffects.REGENERATION)
+                                && !blocked.hasEffect(MobEffects.ABSORPTION),
+                        "active hold allowed the attempted food effects");
+                check(blocked.getFoodData().getFoodLevel() == 10,
+                        "active hold applied the attempted food nutrition");
+                check(blocked.getMainHandItem() == filledBowl && filledBowl.getCount() == 1,
+                        "blocked food attempt changed the filled bowl");
+                check(control.getMainHandItem().isEmpty(),
+                        "food control did not consume the golden apple");
+                check(control.hasEffect(MobEffects.REGENERATION)
+                                && control.hasEffect(MobEffects.ABSORPTION),
+                        "food control did not apply the golden-apple effects");
+                check(control.getFoodData().getFoodLevel() > 10,
+                        "food control did not apply nutrition");
+                helper.succeed();
+            } finally {
+                disconnect(blocked);
+                disconnect(control);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void activeHoldBlocksFillingAnotherEmptyBowl(GameTestHelper helper) {
+        ServerPlayer blocked = player(helper, "empty-bowl-fill-block");
+        ServerPlayer control = player(helper, "empty-bowl-fill-control");
+        BlockPos source = helper.absolutePos(TARGET);
+        helper.setBlock(TARGET, Blocks.WATER);
+        var sourceBefore = helper.getLevel().getBlockState(source);
+        ItemStack filledBowl = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
+        ItemStack emptyBowl = new ItemStack(ItemRegistry.EMPTY_BOWL.get());
+        blocked.setItemInHand(InteractionHand.MAIN_HAND, filledBowl);
+        start(blocked);
+        check(blocked.isUsingItem(), "fill guard control did not start an emptying hold");
+
+        blocked.setItemInHand(InteractionHand.OFF_HAND, emptyBowl);
+        blocked.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(source));
+        InteractionResult blockedResult = blocked.gameMode.useItem(
+                blocked, blocked.level(), emptyBowl, InteractionHand.OFF_HAND);
+        check(blockedResult.consumesAction(), "active hold did not own the bowl-fill attempt");
+        check(blocked.isUsingItem() && blocked.getUsedItemHand() == InteractionHand.MAIN_HAND,
+                "bowl-fill attempt replaced the active emptying hold");
+        check(blocked.getOffhandItem() == emptyBowl && emptyBowl.getCount() == 1,
+                "active hold filled or consumed the other empty bowl");
+        check(blocked.getMainHandItem() == filledBowl && filledBowl.getCount() == 1,
+                "blocked bowl-fill attempt changed the filled bowl");
+        check(helper.getLevel().getBlockState(source).equals(sourceBefore)
+                        && helper.getLevel().getFluidState(source).isSource(),
+                "blocked bowl-fill attempt consumed or changed the water source");
+
+        control.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.EMPTY_BOWL.get()));
+        control.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(source));
+        useItem(control, InteractionHand.MAIN_HAND);
+        check(control.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get())
+                        && control.getMainHandItem().getCount() == 1,
+                "bowl-fill control did not produce a bowl of water");
+        check(helper.getLevel().getBlockState(source).equals(sourceBefore)
+                        && helper.getLevel().getFluidState(source).isSource(),
+                "bowl-fill control consumed or changed the source water");
+        try {
+            helper.succeed();
+        } finally {
+            disconnect(blocked);
+            disconnect(control);
+        }
     }
 
     @GameTest(template = TEMPLATE)
