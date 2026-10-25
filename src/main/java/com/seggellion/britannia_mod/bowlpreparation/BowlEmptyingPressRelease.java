@@ -16,6 +16,13 @@ public final class BowlEmptyingPressRelease {
         return isUseItem;
     }
 
+    /** Applies the production decision for whether a use click needs a release marker. */
+    public static void onUseClick(Player player) {
+        if (player != null) {
+            markUseClickSeen(player);
+        }
+    }
+
     public static void markUseClickSeen(Player player) {
         synchronized (USE_CLICKS) {
             USE_CLICKS.put(player, Boolean.TRUE);

@@ -64,7 +64,8 @@ public class FilledPreparationBowlItem extends Item {
             BowlEmptyingPressState.reject(player);
             return InteractionResultHolder.pass(held);
         }
-        if (BowlEmptyingPressState.isRejected(player)) {
+        if (BowlEmptyingPressState.isRejected(player)
+                || !BowlEmptyingPressState.tryStartHold(player)) {
             return InteractionResultHolder.pass(held);
         }
         rememberUse(player, held, hand);

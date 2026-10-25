@@ -9,14 +9,27 @@ import java.util.WeakHashMap;
 
 /** Prevents one physical use-key press from starting more than one bowl action. */
 public final class BowlEmptyingPressState {
+    private static final Object STATE_LOCK = new Object();
     private static final Map<Player, Boolean> REJECTED_PRESSES = new WeakHashMap<>();
+    private static final Map<Player, Boolean> HOLDS_STARTED = new WeakHashMap<>();
 
     private BowlEmptyingPressState() {
     }
 
     public static void reject(Player player) {
-        synchronized (REJECTED_PRESSES) {
+        synchronized (STATE_LOCK) {
             REJECTED_PRESSES.put(player, Boolean.TRUE);
+        }
+    }
+
+    /** Claims the one emptying hold allowed for this physical use-key press. */
+    public static boolean tryStartHold(Player player) {
+        synchronized (STATE_LOCK) {
+            if (HOLDS_STARTED.containsKey(player)) {
+                return false;
+            }
+            HOLDS_STARTED.put(player, Boolean.TRUE);
+            return true;
         }
     }
 
@@ -31,14 +44,16 @@ public final class BowlEmptyingPressState {
     }
 
     public static boolean isRejected(Player player) {
-        synchronized (REJECTED_PRESSES) {
+        synchronized (STATE_LOCK) {
             return REJECTED_PRESSES.containsKey(player);
         }
     }
 
     public static boolean release(Player player) {
-        synchronized (REJECTED_PRESSES) {
-            return REJECTED_PRESSES.remove(player) != null;
+        synchronized (STATE_LOCK) {
+            boolean rejected = REJECTED_PRESSES.remove(player) != null;
+            boolean holdStarted = HOLDS_STARTED.remove(player) != null;
+            return rejected || holdStarted;
         }
     }
 

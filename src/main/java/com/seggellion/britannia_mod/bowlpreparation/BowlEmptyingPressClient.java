@@ -18,9 +18,8 @@ public final class BowlEmptyingPressClient {
     @SubscribeEvent
     public static void onInteractionKey(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (BowlEmptyingPressRelease.useClickNeedsReleaseMarker(event.isUseItem())
-                && minecraft.player != null) {
-            BowlEmptyingPressRelease.markUseClickSeen(minecraft.player);
+        if (BowlEmptyingPressRelease.useClickNeedsReleaseMarker(event.isUseItem())) {
+            BowlEmptyingPressRelease.onUseClick(minecraft.player);
         }
     }
 
