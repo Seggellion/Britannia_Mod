@@ -49,6 +49,13 @@ public final class BowlEmptyingPressState {
         }
     }
 
+    /** Whether this physical press has already started its one emptying hold. */
+    public static boolean holdStartedThisPress(Player player) {
+        synchronized (STATE_LOCK) {
+            return HOLDS_STARTED.containsKey(player);
+        }
+    }
+
     public static boolean release(Player player) {
         synchronized (STATE_LOCK) {
             boolean rejected = REJECTED_PRESSES.remove(player) != null;

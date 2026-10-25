@@ -8,7 +8,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
-/** Keeps later item and block interactions from interrupting an active emptying gesture. */
+/** Reserves every interaction in a press once that press starts an emptying gesture. */
 @EventBusSubscriber(modid = BritanniaMod.MODID, bus = EventBusSubscriber.Bus.GAME)
 public final class BowlEmptyingInteractionGuard {
     private BowlEmptyingInteractionGuard() {
@@ -17,7 +17,7 @@ public final class BowlEmptyingInteractionGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
         rememberOccupiedBowlPress(event.getEntity(), event.getHand());
-        if (isEmptying(event.getEntity())) {
+        if (reserved(event.getEntity())) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
         }
@@ -26,10 +26,35 @@ public final class BowlEmptyingInteractionGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         Player player = event.getEntity();
-        if (isEmptying(player)) {
+        if (reserved(player)) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
         }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
+        if (reserved(event.getEntity())) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.CONSUME);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onEntityInteractSpecific(
+            PlayerInteractEvent.EntityInteractSpecific event) {
+        if (reserved(event.getEntity())) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.CONSUME);
+        }
+    }
+
+    private static boolean reserved(Player player) {
+        return reserved(isEmptying(player), BowlEmptyingPressState.holdStartedThisPress(player));
+    }
+
+    static boolean reserved(boolean emptying, boolean holdStartedThisPress) {
+        return emptying || holdStartedThisPress;
     }
 
     private static boolean isEmptying(Player player) {

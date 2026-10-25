@@ -5,16 +5,25 @@ import com.seggellion.britannia_mod.BritanniaMod;
 import com.seggellion.britannia_mod.block.DecorativeMultiblockBlock;
 import com.seggellion.britannia_mod.block.WaterWellBlock;
 import com.seggellion.britannia_mod.block.entity.FarmingBlockEntity;
+import com.seggellion.britannia_mod.block.entity.FlowerBlockEntity;
 import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressNetwork;
 import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressRelease;
 import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressState;
 import com.seggellion.britannia_mod.bowlpreparation.FilledPreparationBowlItem;
 import com.seggellion.britannia_mod.client.gui.QuestScreenText;
 import com.seggellion.britannia_mod.dye.item.DyeTubStateAccess;
+import com.seggellion.britannia_mod.farming.FarmingClimate;
+import com.seggellion.britannia_mod.farming.FlowerPersistentState;
+import com.seggellion.britannia_mod.farming.FlowerPlantingContext;
+import com.seggellion.britannia_mod.farming.FlowerPlantingOrigin;
+import com.seggellion.britannia_mod.farming.FlowerRegionProvenance;
+import com.seggellion.britannia_mod.farming.FlowerRegistry;
+import com.seggellion.britannia_mod.farming.FlowerSoilSnapshot;
 import com.seggellion.britannia_mod.quest.action.QuestAction;
 import com.seggellion.britannia_mod.registry.BlockRegistry;
 import com.seggellion.britannia_mod.registry.DyeItemRegistry;
 import com.seggellion.britannia_mod.registry.ItemRegistry;
+import com.seggellion.britannia_mod.util.WaterSourceInteraction;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
@@ -31,6 +40,7 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
@@ -40,24 +50,33 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.item.trading.ItemCost;
+import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -1007,6 +1026,356 @@ public final class BowlEmptyingGameTests {
         });
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 170)
+    public static void completedHoldCannotWaterFarmTrellisOrFlowerUntilRelease(
+            GameTestHelper helper) {
+        helper.setBlock(new BlockPos(1, 1, 3), Blocks.STONE);
+        helper.setBlock(new BlockPos(2, 1, 3), Blocks.STONE);
+        helper.setBlock(new BlockPos(3, 1, 3), Blocks.STONE);
+        BlockPos farmTarget = new BlockPos(1, 2, 2);
+        BlockPos trellisTarget = new BlockPos(2, 3, 2);
+        BlockPos trellisSoilTarget = trellisTarget.below();
+        BlockPos flowerTarget = new BlockPos(3, 2, 2);
+        helper.setBlock(farmTarget, BlockRegistry.FARMING_BLOCK.get());
+        helper.setBlock(trellisSoilTarget, BlockRegistry.FARMING_BLOCK.get());
+        helper.setBlock(trellisTarget, BlockRegistry.TRELLIS_BLOCK.get());
+        helper.setBlock(flowerTarget, BlockRegistry.FLOWER_BLOCK.get());
+        FarmingBlockEntity farm = (FarmingBlockEntity) helper.getBlockEntity(farmTarget);
+        FarmingBlockEntity trellisFarm =
+                (FarmingBlockEntity) helper.getBlockEntity(trellisSoilTarget);
+        FlowerBlockEntity flower = (FlowerBlockEntity) helper.getBlockEntity(flowerTarget);
+        farm.setHydration(0);
+        trellisFarm.setHydration(0);
+
+        ServerPlayer farmPlayer = packetPlayer(
+                helper, "empty-bowl-post-hold-farm", new BlockPos(1, 2, 3));
+        ServerPlayer trellisPlayer = packetPlayer(
+                helper, "empty-bowl-post-hold-trellis", new BlockPos(2, 2, 3));
+        ServerPlayer flowerPlayer = packetPlayer(
+                helper, "empty-bowl-post-hold-flower", new BlockPos(3, 2, 3));
+        FlowerRegistry flowerRegistry = FlowerRegistry.initial();
+        var definition = flowerRegistry.byId(FlowerRegistry.POPPY).orElseThrow();
+        var color = flowerRegistry.color(definition.fallbackColorId()).orElseThrow().color();
+        check(flower.initialize(FlowerPersistentState.newlyPlanted(
+                        definition,
+                        color,
+                        new FlowerPlantingContext(
+                                FlowerSoilSnapshot.privateSoil(0, 0, 0, 0, 0),
+                                new FlowerRegionProvenance("Test", FarmingClimate.TEMPERATE),
+                                FarmingClimate.TEMPERATE,
+                                helper.absolutePos(flowerTarget).getY(),
+                                FlowerPlantingOrigin.PLAYER,
+                                true),
+                        Optional.of(flowerPlayer.getUUID()),
+                        flowerRegistry)),
+                "flower reservation control could not initialize its target");
+        List<ServerPlayer> players = List.of(farmPlayer, trellisPlayer, flowerPlayer);
+        players.forEach(player -> player.setNoGravity(true));
+        List<BlockPos> targets = List.of(farmTarget, trellisTarget, flowerTarget);
+        List<AtomicInteger> sequences = List.of(
+                new AtomicInteger(1), new AtomicInteger(1), new AtomicInteger(1));
+        for (int index = 0; index < players.size(); index++) {
+            ServerPlayer player = players.get(index);
+            player.setItemInHand(InteractionHand.MAIN_HAND,
+                    new ItemStack(ItemRegistry.BOWL_OF_WATER.get(), 2));
+            BowlEmptyingPressRelease.markUseClickSeen(player);
+            sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequences.get(index));
+            check(player.isUsingItem(), "watering reservation control did not start emptying");
+        }
+        for (int tick = 1; tick <= 136; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                for (int index = 0; index < players.size(); index++) {
+                    ServerPlayer player = players.get(index);
+                    player.doTick();
+                    if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                        sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
+                                helper.absolutePos(targets.get(index)), sequences.get(index));
+                        useOnAbsolute(player, InteractionHand.MAIN_HAND,
+                                helper.absolutePos(targets.get(index)));
+                    }
+                }
+            });
+        }
+        helper.runAtTickTime(140, () -> {
+            try {
+                check(farm.getHydration() == 0
+                                && trellisFarm.getHydration() == 0
+                                && flower.hydration() == 0,
+                        "completed hold watered a farm, trellis, or flower before release");
+                for (ServerPlayer player : players) {
+                    check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get())
+                                    && player.getMainHandItem().getCount() == 1
+                                    && player.getInventory().countItem(
+                                            ItemRegistry.EMPTY_BOWL.get()) == 1,
+                            "held watering retries consumed a second bowl or changed conservation");
+                }
+                for (int index = 0; index < players.size(); index++) {
+                    ServerPlayer player = players.get(index);
+                    releasePress(player, player);
+                    sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
+                            helper.absolutePos(targets.get(index)), sequences.get(index));
+                    useOnAbsolute(player, InteractionHand.MAIN_HAND,
+                            helper.absolutePos(targets.get(index)));
+                }
+                check(farm.getHydration() == 1
+                                && trellisFarm.getHydration() == 1
+                                && flower.hydration() == 1,
+                        "fresh presses after release did not water every target once");
+                for (ServerPlayer player : players) {
+                    check(player.getInventory().countItem(ItemRegistry.BOWL_OF_WATER.get()) == 0
+                                    && player.getInventory().countItem(
+                                            ItemRegistry.EMPTY_BOWL.get()) == 2,
+                            "fresh watering press did not return the second empty bowl");
+                }
+                helper.succeed();
+            } finally {
+                players.forEach(BowlEmptyingGameTests::disconnect);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 170)
+    public static void completedHoldCannotRefillFromStillWaterUntilRelease(GameTestHelper helper) {
+        BlockPos stand = new BlockPos(2, 2, 3);
+        helper.setBlock(stand.below(), Blocks.STONE);
+        ServerPlayer player = packetPlayer(
+                helper, "empty-bowl-post-hold-source", stand);
+        player.setNoGravity(true);
+        AtomicInteger sequence = new AtomicInteger(1);
+        BlockPos source = helper.absolutePos(PACKET_TARGET);
+        helper.getLevel().setBlock(source, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
+        var sourceBefore = helper.getLevel().getBlockState(source);
+        player.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.BOWL_OF_DIRT.get()));
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(source));
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+        check(player.isUsingItem(), "still-water reservation control did not start emptying");
+        for (int tick = 1; tick <= 136; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                player.doTick();
+                if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(source));
+                    sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+                    if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
+                        useItem(player, InteractionHand.MAIN_HAND);
+                    }
+                    if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
+                        fillFromSourceThroughItemEvent(player, source);
+                    }
+                }
+            });
+        }
+        helper.runAtTickTime(140, () -> {
+            try {
+                check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
+                                && player.getMainHandItem().getCount() == 1,
+                        "completed hold refilled its empty bowl from still water before release");
+                check(helper.getLevel().getBlockState(source).equals(sourceBefore)
+                                && helper.getLevel().getFluidState(source).isSource(),
+                        "held post-completion retries changed the still-water source");
+                releasePress(player, player);
+                player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(source));
+                sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+                if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
+                    useItem(player, InteractionHand.MAIN_HAND);
+                }
+                if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
+                    fillFromSourceThroughItemEvent(player, source);
+                }
+                check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get()),
+                        "fresh press after release did not fill from still water");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 170)
+    public static void completedHoldCannotRefillFromWaterWellUntilRelease(GameTestHelper helper) {
+        helper.setBlock(PACKET_STAND.below(), Blocks.STONE);
+        ServerPlayer player = packetPlayer(helper, "empty-bowl-post-hold-well", PACKET_STAND);
+        player.setNoGravity(true);
+        AtomicInteger sequence = new AtomicInteger(1);
+        WaterWellBlock well = BlockRegistry.WATER_WELL.get();
+        Direction facing = Direction.NORTH;
+        BlockPos anchor = helper.absolutePos(PACKET_TARGET);
+        placeWell(helper.getLevel(), well, anchor, facing);
+        DecorativeMultiblockBlock.Cell root = well.cells().stream()
+                .filter(cell -> well.isRoot(well.stateFor(facing, cell)))
+                .findFirst()
+                .orElseThrow();
+        BlockPos wellPart = well.worldPosition(anchor, facing, root);
+        player.setPos(wellPart.getX() + 0.5D, wellPart.getY(), wellPart.getZ() + 2.5D);
+        player.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.BOWL_OF_DIRT.get()));
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+        check(player.isUsingItem(), "Water Well reservation control did not start emptying");
+        for (int tick = 1; tick <= 136; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                player.doTick();
+                if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, wellPart, sequence);
+                    if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
+                        useOnAbsolute(player, InteractionHand.MAIN_HAND, wellPart);
+                    }
+                }
+            });
+        }
+
+        helper.runAtTickTime(140, () -> {
+            try {
+                check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
+                                && player.getMainHandItem().getCount() == 1,
+                        "completed hold refilled its empty bowl at the Water Well before release");
+                releasePress(player, player);
+                sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, wellPart, sequence);
+                if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
+                    useOnAbsolute(player, InteractionHand.MAIN_HAND, wellPart);
+                }
+                check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get()),
+                        "fresh press after release did not fill at the Water Well");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 120)
+    public static void cancelledHoldCannotOpenDoorUntilRelease(GameTestHelper helper) {
+        BlockPos stand = new BlockPos(2, 2, 3);
+        helper.setBlock(stand.below(), Blocks.STONE);
+        ServerPlayer player = packetPlayer(helper, "empty-bowl-post-cancel-door", stand);
+        player.setNoGravity(true);
+        AtomicInteger sequence = new AtomicInteger(1);
+        BlockPos door = PACKET_TARGET;
+        helper.setBlock(door.below(), Blocks.STONE);
+        var lower = Blocks.OAK_DOOR.defaultBlockState()
+                .setValue(DoorBlock.FACING, Direction.NORTH)
+                .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER)
+                .setValue(DoorBlock.OPEN, false)
+                .setValue(DoorBlock.POWERED, false);
+        helper.setBlock(door, lower);
+        helper.setBlock(door.above(), lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+        player.getInventory().selected = 0;
+        player.getInventory().setItem(0, new ItemStack(ItemRegistry.BOWL_OF_DIRT.get()));
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+        check(player.isUsingItem(), "door reservation control did not start emptying");
+        for (int tick = 1; tick <= 10; tick++) {
+            helper.runAtTickTime(tick, player::doTick);
+        }
+        helper.runAtTickTime(11, () -> player.connection.handleSetCarriedItem(
+                new ServerboundSetCarriedItemPacket(1)));
+        for (int tick = 12; tick <= 84; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                player.doTick();
+                if (currentTick % 4 == 0) {
+                    sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
+                            helper.absolutePos(door), sequence);
+                    if (!helper.getBlockState(door).getValue(DoorBlock.OPEN)) {
+                        useOnAbsolute(player, InteractionHand.MAIN_HAND,
+                                helper.absolutePos(door));
+                    }
+                }
+            });
+        }
+        helper.runAtTickTime(88, () -> {
+            try {
+                check(!player.isUsingItem(), "slot change did not cancel the emptying hold");
+                check(!helper.getBlockState(door).getValue(DoorBlock.OPEN),
+                        "cancelled hold opened the door before release");
+                check(player.getInventory().getItem(0).is(ItemRegistry.BOWL_OF_DIRT.get()),
+                        "cancelled door control changed the filled bowl");
+                releasePress(player, player);
+                sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
+                        helper.absolutePos(door), sequence);
+                if (!helper.getBlockState(door).getValue(DoorBlock.OPEN)) {
+                    useOnAbsolute(player, InteractionHand.MAIN_HAND,
+                            helper.absolutePos(door));
+                }
+                check(helper.getBlockState(door).getValue(DoorBlock.OPEN),
+                        "fresh press after release did not open the door");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 170)
+    public static void completedHoldCannotTradeWithVillagerUntilRelease(GameTestHelper helper) {
+        BlockPos stand = new BlockPos(2, 2, 3);
+        helper.setBlock(stand.below(), Blocks.STONE);
+        ServerPlayer player = packetPlayer(helper, "empty-bowl-post-hold-villager", stand);
+        player.setNoGravity(true);
+        Villager villager = EntityType.VILLAGER.create(helper.getLevel());
+        check(villager != null, "villager reservation control could not create its target");
+        BlockPos target = helper.absolutePos(PACKET_TARGET);
+        villager.setPos(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
+        villager.setNoAi(true);
+        villager.getOffers().add(new MerchantOffer(
+                new ItemCost(Items.EMERALD), new ItemStack(Items.BREAD), 10, 2, 0.05F));
+        check(helper.getLevel().addFreshEntity(villager),
+                "villager reservation control could not add its target");
+        player.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(ItemRegistry.BOWL_OF_DIRT.get()));
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, new AtomicInteger(1));
+        check(player.isUsingItem(), "villager reservation control did not start emptying");
+        for (int tick = 1; tick <= 136; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                player.doTick();
+                if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
+                            villager, false, InteractionHand.MAIN_HAND,
+                            new Vec3(0.0D, 1.0D, 0.0D)));
+                    player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
+                            villager, false, InteractionHand.MAIN_HAND));
+                    if (!(player.containerMenu instanceof MerchantMenu)) {
+                        player.interactOn(villager, InteractionHand.MAIN_HAND);
+                    }
+                }
+            });
+        }
+        helper.runAtTickTime(140, () -> {
+            try {
+                check(!(player.containerMenu instanceof MerchantMenu)
+                                && villager.getTradingPlayer() == null,
+                        "completed hold opened a villager trade before release");
+                PlayerInteractEvent.EntityInteractSpecific specific =
+                        new PlayerInteractEvent.EntityInteractSpecific(
+                                player, InteractionHand.MAIN_HAND, villager,
+                                new Vec3(0.0D, 1.0D, 0.0D));
+                NeoForge.EVENT_BUS.post(specific);
+                check(specific.isCanceled()
+                                && specific.getCancellationResult().consumesAction(),
+                        "completed hold did not reserve the specific entity-interaction path");
+                releasePress(player, player);
+                player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
+                        villager, false, InteractionHand.MAIN_HAND));
+                if (!(player.containerMenu instanceof MerchantMenu)) {
+                    player.interactOn(villager, InteractionHand.MAIN_HAND);
+                }
+                check(player.containerMenu instanceof MerchantMenu
+                                && villager.getTradingPlayer() == player,
+                        "fresh press after release did not open the villager trade");
+                helper.succeed();
+            } finally {
+                villager.discard();
+                disconnect(player);
+            }
+        });
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 250)
     public static void heldPressEmptiesOnlyOneBowlFromAStack(GameTestHelper helper) {
         ServerPlayer player = packetPlayer(helper, "empty-bowl-held-stack", PACKET_STAND);
@@ -1435,6 +1804,26 @@ public final class BowlEmptyingGameTests {
                 Vec3.atCenterOf(target), Direction.UP, target, false);
         player.connection.handleUseItemOn(
                 new ServerboundUseItemOnPacket(hand, hit, sequence.getAndIncrement()));
+    }
+
+    private static InteractionResult useOnAbsolute(
+            ServerPlayer player, InteractionHand hand, BlockPos target) {
+        BlockHitResult hit = new BlockHitResult(
+                Vec3.atCenterOf(target), Direction.UP, target, false);
+        return player.gameMode.useItemOn(
+                player, player.level(), player.getItemInHand(hand), hand, hit);
+    }
+
+    private static void fillFromSourceThroughItemEvent(
+            ServerPlayer player, BlockPos source) {
+        PlayerInteractEvent.RightClickItem event = new PlayerInteractEvent.RightClickItem(
+                player, InteractionHand.MAIN_HAND);
+        NeoForge.EVENT_BUS.post(event);
+        if (!event.isCanceled()) {
+            WaterSourceInteraction.fillFromSource(
+                    player.level(), source, player, InteractionHand.MAIN_HAND,
+                    player.getMainHandItem());
+        }
     }
 
     private static void heldUseItemRetries(

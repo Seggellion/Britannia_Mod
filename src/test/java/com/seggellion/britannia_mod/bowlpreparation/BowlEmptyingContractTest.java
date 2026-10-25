@@ -40,4 +40,12 @@ class BowlEmptyingContractTest {
         assertFalse(BowlEmptyingPressRelease.useClickNeedsReleaseMarker(false));
     }
 
+    @Test
+    void aPressIsReservedFromHoldStartUntilRelease() {
+        assertFalse(BowlEmptyingInteractionGuard.reserved(false, false));
+        assertTrue(BowlEmptyingInteractionGuard.reserved(true, false));
+        assertTrue(BowlEmptyingInteractionGuard.reserved(false, true));
+        assertTrue(BowlEmptyingInteractionGuard.reserved(true, true));
+    }
+
 }
