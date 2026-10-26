@@ -1,28 +1,34 @@
 # Patch 19 acceptance matrix
 
-This is the current requirement ledger, not a release/deployment authorization. Approved playbook v1.0 and later user instruction govern acceptance. Native development captures are separate from packaged-jar checks.
+The two-block oven chamber is implemented and visually verified. Full M0-M8 qualification remains open at the native rows below. This is not deployment authorization.
 
-| ID | Implementation and evidence | Remaining gate |
+Implementation: patch-19, deb9ed7534a3522868679894b60124f623f71244. Later changes are documentation only. Clean normal build:4542 tests,0 failures/errors,23 skips,553 suites. Local all jar36905864 bytes, SHA256 6a9cca1fd8455a915c2d9d23e308826371c545e023270e8014f3548e564f7341; version0.1.8c unchanged, required dependencies bundled, no gametest/editor entries. Native scenes used development classes/resources; the packaged jar was inspected, not run separately.
+
+| ID | Verified evidence | Remaining qualification |
 | --- | --- | --- |
-| R01 | Explicit Patch 19 worktree, starting `0efa39ea`, documentation/reference commit `abfa6f48`; unrelated checkout preserved | Final local implementation/evidence commits and clean diff |
-| R02 | Four registered variants/deeds, two material chimneys; all16 facing/variant native server intents pass | Final native all-facing gallery |
-| R03 | Observed supplied references, committed reference hashes; fireplace3x2x4, oven3x3x4; user-requested geometry v2 upper clear width2 | Final visual review |
-| R04 | One-cell shaft, exact material identity and bounded journal membership; runtime matching caps inspected | Final gallery index |
-| R05 | Highest obstruction+2, ten clear above, fullsky verification, 64 generated/512 column bound; planner cases and two actual shipped-villa bays pass | Final exterior gallery index |
-| R06 | Full/thin floor, adaptive flat state/variation/BottomTexture and four straight bottom slope adapters; exact roundtrip/veto/changed-cell tests pass | Native low/high slope transition review |
-| R07 | Registered native owner-axe interaction, exact matching deed/queued tinder, stranger/both-hand/full-inventory canceled-drop rollback cases pass | Native restoration images and client wire gesture |
-| R08 | Axe main/offhand eligible wood air-use; conservation/durability and unaffected stripping native server tests pass | Native manual gesture supplement |
-| R09 | Empty/loaded/lit/exhausted native fireplace captures; v2 widened oven captures009-016 in repairs gallery | Final image review; exhaustion setup is accelerated, not wall-clock proof |
-| R10 | Native successful/failed/stranger/sneak ignition tests, exact tool accounting; failed recognized action cannot fall through to vanilla fire | Native manual gesture supplement |
-| R11 | 6000 active ticks/unit,64 total units including partial; pure boundaries, feed, pause/reignite; actual Anvil/two-JVM4321-to4284 restart pass | Standalone dedicated restart confirmation |
-| R12 | Exact terminal SMOKING state; native cap smoke, actual outbound positive transition/zero steady updates; unload/invalid route shutdown tested | Real late-joining exterior observer and neighboring unlit terminal |
-| R13 | Original64 distinct64px frames,64x4096 strip, one frame/tick | Native recording of at least two3.2s cycles and loop inspection |
-| R14 | Two-block clear chamber and normal unowned content/access cells, support; cake/pot placement/removal and lit-state native GameTest pass; native cake image025 observed | Remaining pot/material image review |
-| R15 | Editable source JSON/generator,162 deterministic runtime outputs, scoped resource closure0errors/0warnings | Final normal packaged artifact and complete gallery |
-| R16 | No cooking/inventory/menu/recipe; documented transform and content volume in CONTENT_CONTRACT v2 | None |
+| R01 | Correct Patch19 worktree, starting0efa39ea; docs/referenceabfa6f48; implementationdeb9ed75; unrelated checkout preserved | None; final documentation commit records results |
+| R02 | Four variants/deeds and matching chimneys; all16 server placements and32 actual-facing native images | None for body/material/facing rows |
+| R03 | Observed supplied reference hashes/specification; fireplace3x2x4, oven3x3x4 with v2 two-block clear chamber | None |
+| R04 | One-cell shaft/collision/material identity and matching native caps | None for recorded views |
+| R05 | Highest obstruction+2, ten clear above, full sky proof,64 generated/512 column limits; tall-hall/overhang/world-top tests and two actual villa bays | Native chunk/mesh-boundary presentation remains open; actual lifecycle boundary tests passed |
+| R06 | Exact full/thin floor, flat variation/BottomTexture and four bottom-straight slope roundtrips; native inside/low overlap/caps | Fully exposed upslope seam remains occluded; prepared east/above pose unrecorded |
+| R07 | Native server owner axe, exact deed/queued tinder; stranger/both hands/damage/canceled payout; native restored surfaces | Real client-use wire result unverified |
+| R08 | Main axe/off eligible wood air action; native server item/durability and unaffected stripping checks | Manual client input supplement unverified |
+| R09 | Four variants' native empty/loaded/lit/exhausted views accepted | Exhaustion setup accelerated, not five wall-clock minutes |
+| R10 | Successful/failed/stranger/sneak native server ignition and tool accounting; no vanilla fire fallthrough | Manual client-use supplement unverified |
+| R11 |6000 active ticks/unit,64 total including partial; exact feed/pause/reignite; two-JVM and actual DedicatedServer restart | Hard-crash exactly-once economics not claimed |
+| R12 | Exact terminal state/native cap smoke;25 independent terminals; positive transitions/zero steady owned updates; invalidation/unload tests | Real late-joining exterior guest/neighbor smoke unverified |
+| R13 |64 distinct64px frames,64x4096 strip,1tick/frame; periodic source/boundary validation;8s native recording and sampled frame review | Continuous playback/frame pacing/temporal shimmer not claimed |
+| R14 | Real unowned content/access/support;2-block clear chamber; native cake/pot in both lit materials | Clear-content shots retain ordinary dropped items; not pristine empty beauty shots |
+| R15 | Editable JSON/generator;162 deterministic outputs; scoped resources0errors/0warnings; clean normal package; native materials/body views | Roof visual gate follows R06; packaged-jar execution unqualified |
+| R16 | No cooking/inventory/menu/recipes; CONTENT_CONTRACT v2 supplies normal block/BE query and content transforms | None |
 
-The latest affected functional run is `build-appliance-wide-qualified.log`:59 focused JUnit tests and all18 required Minecraft GameTests pass, including the content-column watch correction, geometry v2 clearance and actual wing/root chunk-eviction orders. Historical full normal build passed4540 tests with23 skips; it predates final refinements and is not the final artifact.
+Functional:59 focused JUnit and18 required Minecraft GameTests passed in build-appliance-wide-qualified.log. Both actual eviction/load orders demonstrate removed/new controllers, no implicit opposite FULL load and conserved partial fuel. DedicatedServer restart additionally preserved all4 UUIDs, COMMITTED saved journals and paused5992/2894/1211/1477 ticks; build/appliance-dedicated-restart-summary.json contains raw root NBT checks.
 
-Performance fixture `run/appliance-packets-final/world/appliance-performance-9a5bce74-3332-4289-a1a1-2db6ddffb67f.json` achieved100 loaded/25lit for300 actual steady ticks. Placement p95=4.9063ms; explicit revalidation p95=.0725ms, max142 blockstate reads; whole-level active p95=23.1425ms; maximum observed scheduled revalidation interval100ticks. One native server recording Connection saw positive ignition/extinguish owned block updates and zero owned block/BE updates during steady observation. These are this illustrative scene's measurements, not capacity or real-client bandwidth guarantees. Setup generation and packet categories outside the declared counters are excluded.
+Native:37 targeted repairs, clean63-view gallery and32 actual-facing images under run/appliance-visual-acceptance/screenshots. NATIVE_REVIEW and ROOF_REVIEW index all95 current views, hashes, actual roof identities and limits. Cedar/thatch low-side overlap comes from the earlier repairs, while clean-gallery slopes are tile/slate. The8s MP4 is in appliance-repairs-20261026T204729Z-40fe80f1. Concept/software previews do not qualify rendering.
 
-Supported scope: conventional Overworld sky; loaded required cells; finite recognized editable roof/floor adapters; no automatic chunk loads. Invalidation/overload pauses remaining fuel; no offline catch-up. Destructive edits/corrupt journals retain diagnostics and refuse speculative refunds. Ambiguous hard-crash economics are not claimed exactly-once.
+Performance:100 loaded/25lit for300 actual steady ticks. Placement p95=4.9063ms; explicit revalidation p95=.0725ms,max142 reads; whole-level active p95=23.1425ms; maximum observed validation interval100ticks. Native server recording Connection observed positive ignition/extinguish updates and zero owned block/BE steady updates. This illustrative scene is not a capacity or real-client bandwidth guarantee; setup generation and undeclared packet categories are excluded.
+
+Native blocker:two concurrent clients crashed in glfw.dll; subsequent serial capture returned 'FrameArrived timed out: timed out waiting on channel' including fresh-window recovery. Earlier mouse automation changed aim before use. A temporary isolated F7 Use binding produced no confirmed placement before capture failed; input delivery versus item/network behavior remains unresolved. EVIDENCE lists exact logs. All qualification clients/servers were closed after saving. No push, deployment, live-world/backend edit or release version change occurred.
+
+Supported scope:conventional Overworld sky, loaded required cells, finite recognized editable floors/roofs, no automatic chunk loads. Unload/dirty/invalid/overload pauses partial fuel without offline catch-up. Destructive/corrupt/unknown records retain diagnostics and refuse speculative refunds. Remove ordinary content before owner axe teardown. Future pizza/bread blocks supply their own appearance/logic and can use the normal loaded-content query; cooking remains deferred.

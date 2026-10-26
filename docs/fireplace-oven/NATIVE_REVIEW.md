@@ -8,7 +8,10 @@ This index records direct inspection of native Minecraft framebuffer PNGs and sa
 - Wide-oven repair gallery R1: run/appliance-visual-acceptance/screenshots/appliance-repairs-20261026T204729Z-40fe80f1/. Its manifest records 37/37 captures. Each PNG has camera/state/provenance JSON and an exact raw fixture-metadata copy. Capture completion alone is not visual acceptance.
 - R1 runtime: Minecraft 1.21.1 development client, mod 0.1.8c, build timestamp 2026-10-26T20:40:06.190187Z, branch patch-19, HEAD abfa6f48bcc420f350c7394cf8293404dbd2a81e, git.dirty=true. No clean final packaged-jar identity is established here.
 - R1 source asset manifest SHA-256: 9814729c4cef62512fbc78ab0cc31cce8c7a331b3f94825ccb2b1255b647b045; native resolved resources matched. D1 narrow oven images are superseded by R1. Fireplace and flat-kit geometry were unchanged by the oven width revision.
-- Observed settings: 1920x1080 framebuffer, Fancy graphics, all particles, FOV 70, gamma 0.5, ambient occlusion enabled, render/simulation distance 12, vanilla and mod_resources packs, no configured user resource packs. R1 content captures report no rain and rain level 0.0. These are north-facing installations; camera movement does not qualify other placement facings.
+- Final gallery F1: run/appliance-visual-acceptance/screenshots/appliance-20261026T210458Z-af8f202c/, completed 63/63. Its manifest.json SHA-256 is 286aa15f0759c1529c88df61fd82dabfedb582cc6fcb311a45f12256c60f3666. This reviewer directly inspected the 45 body/state/content/restoration/dark PNGs indexed below; the 18 roof PNGs belong to the separate roof review.
+- Actual-placement gallery F2: run/appliance-visual-acceptance/screenshots/appliance-facings-20261026T211020Z-b346daa7/, completed 32/32. Its manifest.json SHA-256 is e2583c737ad08653ff5542040ba73331f0c4e0d0d960ff33e2f9486833363330. All 32 PNGs were directly inspected.
+- F1/F2 runtime build properties: Minecraft 1.21.1 development client, mod 0.1.8c, build timestamp 2026-10-26T20:59:32.382147100Z, branch patch-19, HEAD deb9ed7534a3522868679894b60124f623f71244, git.dirty=false. Both record the same source asset manifest SHA-256 as R1, 159 native resolved resources checked and zero mismatches. These establish the recorded source/resource provenance, not execution of a packaged release jar. Every PNG has its own SHA-256 in its manifest and per-frame JSON.
+- Observed settings: 1920x1080 framebuffer, Fancy graphics, all particles, FOV 70, gamma 0.5, ambient occlusion enabled, render/simulation distance 12, vanilla and mod_resources packs, no configured user resource packs. R1 content captures report no rain and rain level 0.0. D1/R1/F1 are north-facing installations; F2 separately verifies actual reinstallation in all four directions.
 
 ## Original fireplace and flat-kit views
 
@@ -37,6 +40,33 @@ Rows below refer to R1 filenames. Straight-slope images 017-024 are left to the 
 
 Fine bright edges/dots on shallow hood and vault courses are visible at some oblique angles. They are not missing-texture magenta or an observed sky hole, but still images cannot determine whether those edges shimmer during motion.
 
+## Final clean-source gallery review
+
+F1 filenames resolve through its manifest.json. These views supersede earlier body/state framing where they cover the same subject. Capture completion alone does not accept the unreviewed roof frames.
+
+| F1 PNGs directly inspected | Verdict and limits |
+| --- | --- |
+| 001-004 cobblestone fireplace; 012-015 sandstone fireplace; 023-026 cobblestone oven; 034-037 sandstone oven, empty front/side/back/oblique | Accepted visible geometry and resolved default-pack materials for all four bodies. Recess, hearth, mantel and hood distinguish the fireplaces from the wide oven vault, bench and lower grille. Back walls remain closed without observed sky breakthrough. Revised side cameras 002/013/024/035 include the full base-to-hood body profile; upper shaft/cap remains outside the frame, so these do not qualify a complete chimney silhouette. |
+| 005-008, 016-019, 027-030, 038-041, empty/loaded/lit/exhausted close sequences | Accepted all 16 fuel-state views: empty/exhausted omit wood and flame, loaded shows wood only, lit adds clean cutout flame in the intended firebox. Upper oven chambers have no fixed content in these state views. Exhaustion is fixture-accelerated; this is no five-minute wall-clock burn-duration claim. |
+| 051/052 cobblestone and 054/055 sandstone, content-cake/pot-close | Accepted actual cake/pot supported on the bench with room below the widened arch while the lower fire remains visibly lit. Metadata records minecraft:cake[bites=0] / minecraft:flower_pot, COMMITTED, dirty=false and ignition true. |
+| 053/056, content-clear-close | Accepted placed-block removal and continued ignition: metadata records actual cavity air. Dropped pot item entities remain visibly floating in the chamber, so these are not visually empty chamber scenes. |
+| 057/058, owner-axe-restored-inside/outside | Accepted visible continuous original wooden floor/underside and slate roof at slot 0 after teardown, with no remaining shaft or visible hole. This is visual restoration evidence, not an exhaustive saved block-entity-data comparison. |
+| 059-062, dark-lit-close | Accepted readable lit fire and material for all four variants under native midnight lighting. Client day times are 18144, 18256, 18369 and 18482; rain is false. Oven scenes retain the dropped pot items. |
+| 063, cobblestone_fireplace-reinstalled-lit-ready-for-video.png | Accepted visible daylight lit close setup after reinstallation, client day time 1144. A still image is not a new animation recording. |
+
+F1 roof files 009-011, 020-022, 031-033, 042-050 are not independently accepted by this review. The remaining upslope seam and native chunk-edge view are not marked passed here.
+
+## Actual placement-facing review
+
+F2 contains lit front/oblique pairs for actual north, east, south and west installations, in that order within each eight-file group.
+
+| F2 PNGs directly inspected | Verdict and limits |
+| --- | --- |
+| 001-008 cobblestone fireplace; 009-016 sandstone fireplace | Accepted all 16 visible lit body views. Hearth, grounded wood, recess, mantel, hood and connected lower shaft rotate consistently; no missing texture or opaque flame rectangle was observed. |
+| 017-024 cobblestone oven; 025-032 sandstone oven | Accepted all 16 visible lit body views. Wide vault, bench, closed upper back wall and separate lower grille/firebox remain intact across every direction. These close angles do not qualify the full upper chimney/cap or roof intersection. |
+
+All 32 frame sidecars were checked: expected direction equals selected_facing and actual facing, status COMMITTED, dirty=false, ignited=true and client rain=false, with zero mismatches. Oven cavity metadata is actual air. Cobblestone oven 017-022 nevertheless show an existing dropped pot item inside/near the chamber; 023 shows it on the floor. Sandstone oven 031/032 include a dropped deed on the floor. These are scene-cleanliness limits, not evidence of a placed cavity block or a geometry failure. Fine shallow-course edges remain subject to the temporal-shimmer limitation below.
+
 ## Native recording and loop limits
 
 R1 contains fireplace-native-loop-8s.mp4 plus fireplace-native-loop-contact-sheet.png and fireplace-native-loop-detail-sheet.png. The MP4 SHA-256 was independently checked: f4af7935d971a30c29e2cd7d4a074ae933cdda9f19860bc6c3fe12fdedf72e8c. Operator-supplied recording metadata identifies approximately eight seconds, 1920x1080, 30 fps and 239 frames.
@@ -49,4 +79,6 @@ The duration is sufficient for more than two nominal cycles. This reviewer inspe
 
 ## Interaction scope
 
-Fixture actions use real server interaction paths and world blocks; camera/weather/time use ordinary native commands. This gallery does not itself establish a client deed-use packet, native inventory interaction, performance capacity, multiplayer behavior or a clean final release jar. Those checks require their own evidence.
+Fixture actions use real server interaction paths and world blocks; camera/weather/time use ordinary native commands. F2 records actual placement directions, but the capture helper sends fixture commands rather than client deed-use packets. None of these galleries establishes real client-use wire behavior, native inventory interaction, late-join smoke, performance capacity, multiplayer behavior or execution of a clean final release jar. Those checks require their own evidence.
+
+The parent operator reported repeated native computer-use FrameArrived timeouts after window recovery and two earlier concurrent graphical clients crashing in glfw.dll. The last client was closed after server save. These failures do not invalidate already saved framebuffer files, but they leave the remaining interactive qualification unfinished. No continuous playback, remaining upslope-seam acceptance, native chunk-edge view, real client-use wire or late-join smoke pass is claimed.
