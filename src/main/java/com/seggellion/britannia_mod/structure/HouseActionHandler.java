@@ -61,6 +61,11 @@ public class HouseActionHandler {
 
     for (StructureRecord record : structures) {
         if (!record.getOwnerUuid().equals(playerId)) continue;
+        if (com.seggellion.britannia_mod.appliance.ApplianceStructures.get(level).quarantined()
+                || com.seggellion.britannia_mod.appliance.ApplianceStructures.get(level).hasHouse(record.getHouseUuid())) {
+            player.sendSystemMessage(Component.literal("Re-deed the fireplaces and ovens in this house first."));
+            return;
+        }
      LOGGER.info("Record loaded");
         AABB box = record.getStructureBox();
 

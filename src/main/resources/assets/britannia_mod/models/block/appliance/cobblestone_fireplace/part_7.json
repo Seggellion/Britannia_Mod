@@ -1,0 +1,106 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "render_type": "minecraft:solid",
+  "textures": {
+    "stone": "britannia_mod:block/structure/cobblestone_wall_bottom",
+    "inner": "britannia_mod:block/appliance/cobblestone_soot",
+    "mantel": "britannia_mod:block/appliance/log_bark",
+    "iron": "britannia_mod:block/appliance/iron",
+    "particle": "britannia_mod:block/structure/cobblestone_wall_bottom"
+  },
+  "elements": [
+    {
+      "from": [
+        0.0,
+        10.0,
+        0.0
+      ],
+      "to": [
+        16.0,
+        10.03125,
+        16.0
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        0.0,
+        13.0,
+        0.0
+      ],
+      "to": [
+        16.0,
+        16.0,
+        0.03125
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            3.0
+          ],
+          "texture": "#mantel"
+        }
+      }
+    },
+    {
+      "from": [
+        0.0,
+        10.0,
+        0.0
+      ],
+      "to": [
+        16.0,
+        13.0,
+        0.03125
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            3.0,
+            16.0,
+            6.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        0.0,
+        15.96875,
+        0.0
+      ],
+      "to": [
+        16.0,
+        16.0,
+        4.0
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            4.0
+          ],
+          "texture": "#mantel"
+        }
+      }
+    }
+  ]
+}

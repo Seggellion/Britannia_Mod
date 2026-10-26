@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "britannia_mod:item/appliance/cobblestone_oven_deed"
+  }
+}

@@ -19,3 +19,19 @@ Asset preview caught floating fireplace logs if all wood were rendered in y=1. F
 Tinder tag includes minecraft:logs_that_burn and the registered weighted_wood_item. Weighted wood accepts recognized ordinary/fruit/bamboo wood types, rejects unknown/crimson/warped types; one item creates one tinder regardless of stored weight (no new economy conversion). Vanilla Nether stems are excluded by logs_that_burn. Air-only main-axe/off-wood gesture leaves world logs/stripping alone.
 
 Collar/cap envelopes authorize neighboring columns; collars include y±1 cells because real overlapping skirts can cross a mesh-cell boundary. Full-cube shaft remains one block wide. Root remains sole combustion ticker; a 100-tick terminal safety callback verifies attribution and clears stale smoke if controller/journal is unavailable, with no segment ticker/column scan.
+
+## Pause and recovery semantics
+
+Unloaded/dirty/invalid flues stop actual ignition and preserve queued tinder plus partial current ticks. Flint and steel resumes the partial unit after a successful loaded-route revalidation; no offline catch-up or free replacement unit. Unloaded restoration cells refuse teardown without being classified as damaged. Unexpected replacements classify damage and never issue a deed; journal and rejected/corrupt payload data remain retained. Unknown schemas quarantine new placement/operation and house re-deeding; orphan root visuals and terminal callbacks fail closed without deleting blocks.
+
+Placement initializes the root identity immediately after its own staged write, before later cells. The pure executor sequences each write, three verification boundaries, one aggregate veto and neighbor callbacks; only the live adapter commits/consumes. Rollback inspects attempted cells and can restore an exact pending root whose BE/UUID creation failed, while preserving another controller UUID or unrelated state.
+
+Schema1 decoding is strict about NBT field types and the full geometry/variant/material contract. Malformed top-level containers retain the whole document; malformed rows remain rejected raw entries. A saved record cannot turn cobblestone into a sandstone deed or reserve a cavity cell. Missing/malformed controller identity or fuel stops effects and operation without speculative refunds.
+
+Teardown verifies every attempted restoration and every reinstated cell before returning to COMMITTED. Economic payout is a whole batch: use inventory only when the entire batch fits, otherwise stage controlled owner-position drops; canceled spawning discards the partial batch and triggers conservative installation rollback. Journal removal follows successful delivery. Creative receives no extra deed/tinder payout. Housing policy supplies no implicit operator ownership exception, so only current owner or explicit creative fixture behavior operates appliances.
+
+## Oven width correction, 26 October
+
+The user explicitly resumed after an unintended Escape notification and requested a wider cake chamber. Geometry contract v2 doubles the upper clear mouth/chamber width from one to two blocks with half-block outer jambs and a wider arch. The 3x3x4 oven envelope, real center content/access cells, shelf, shaft and membership indices remain fixed; schema1 originals therefore load without relocating or losing content. Wider native captures supersede the narrow-oven images.
+
+Native cake placement also exposed an invalidation error: the watched sky column began at root height and included the genuine oven content cell. Column invalidation now begins at the shaft start (root plus body height); real structural cells remain watched separately. Lit-content tests cover cake, flower pot and normal full/flat blocks. This correction preserves independent content placement and combustion.

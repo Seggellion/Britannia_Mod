@@ -1,0 +1,847 @@
+package com.seggellion.britannia_mod.gametest;
+
+import com.seggellion.britannia_mod.appliance.ApplianceBlockEntity;
+import com.seggellion.britannia_mod.appliance.ApplianceChimneyBlock;
+import com.seggellion.britannia_mod.appliance.ApplianceFuel;
+import com.seggellion.britannia_mod.appliance.ApplianceGeometry;
+import com.seggellion.britannia_mod.appliance.ApplianceKind;
+import com.seggellion.britannia_mod.appliance.AppliancePartBlock;
+import com.seggellion.britannia_mod.appliance.ApplianceRegistry;
+import com.seggellion.britannia_mod.appliance.ApplianceRoofAdapter;
+import com.seggellion.britannia_mod.appliance.ApplianceService;
+import com.seggellion.britannia_mod.appliance.ApplianceStructures;
+import com.seggellion.britannia_mod.appliance.ApplianceVariant;
+import com.seggellion.britannia_mod.appliance.ApplianceVisual;
+import com.seggellion.britannia_mod.block.VariantTopOnlySlabBlock;
+import com.seggellion.britannia_mod.block.entity.AdaptiveRoofBlockEntity;
+import com.seggellion.britannia_mod.registry.BlockRegistry;
+import com.seggellion.britannia_mod.structure.StructureRecord;
+import com.seggellion.britannia_mod.structure.StructureRegionManager;
+import com.seggellion.britannia_mod.structure.SurvivalZoneHandler;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * Registered-world appliance checks using native ServerPlayerGameMode item/block controls.
+ * Placement invokes the validated server intent entry point bound by the registered payload;
+ * these tests do not claim a client wire roundtrip or visual qualification.
+ */
+@GameTestHolder("britannia_appliances")
+@PrefixGameTestTemplate(false)
+public final class ApplianceGameTests {
+    private static final String TEMPLATE = "appliance_empty";
+    private static final Direction[] FACINGS = {
+            Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
+
+    private ApplianceGameTests() {}
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true)
+    public static void everyVariantFacingUsesValidatedIntentAndNativeOwnerAxe(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper)) {
+            for (ApplianceVariant variant : ApplianceVariant.values()) {
+                for (Direction facing : FACINGS) {
+                    f.owner.getInventory().clearContent();
+                    ApplianceStructures.Installation e = f.install(variant, facing);
+                    check(e.variant == variant && e.facing == facing, "kind/material/facing changed");
+                    check(f.owner.getMainHandItem().isEmpty(), "successful owner deed was not consumed");
+                    check(ApplianceService.matchesAll(f.level, e), "not every registered part matches");
+                    check(f.level.getBlockState(e.terminal).is(
+                                    ApplianceRegistry.CHIMNEYS.get(variant.material()).get()),
+                            "terminal uses a different material from the deed");
+                    if (variant.kind() == ApplianceKind.OVEN) {
+                        check(f.data().at(ApplianceGeometry.cavity(e.root, facing)) == null,
+                                "oven content cell is hidden multiblock membership");
+                        check(f.data().at(ApplianceGeometry.access(e.root, facing)) == null,
+                                "oven access cell is reserved as an invisible part");
+                    }
+                    f.click(f.owner, e.root, new ItemStack(Items.IRON_AXE));
+                    check(f.data().byId(e.id) == null, "native owner axe left the installation indexed");
+                    check(count(f.owner, ApplianceRegistry.DEEDS.get(variant).get()) == 1,
+                            "owner axe did not return exactly one matching deed");
+                    assertRestored(f, e);
+                    // A second native action at the old root cannot pay a second deed.
+                    f.click(f.owner, e.root, f.owner.getMainHandItem());
+                    check(count(f.owner, ApplianceRegistry.DEEDS.get(variant).get()) == 1,
+                            "repeat axe action duplicated the deed");
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true)
+    public static void adaptiveRoofVariationAndBottomTextureAndThinFloorRestoreExactly(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper)) {
+            BlockPos shaft = f.shaft(Direction.NORTH);
+            BlockPos floor = new BlockPos(shaft.getX(), f.root.getY() + 4, shaft.getZ());
+            BlockPos roof = new BlockPos(shaft.getX(), f.root.getY() + 6, shaft.getZ());
+            BlockState thinFloor = BlockRegistry.WOODEN_PLANK_FLOOR_SLAB.get().defaultBlockState();
+            f.level.setBlock(floor, thinFloor, Block.UPDATE_ALL);
+            f.level.setBlock(roof, BlockRegistry.SLATE_ROOF_FLAT.get().defaultBlockState()
+                    .setValue(VariantTopOnlySlabBlock.VARIATION, 5), Block.UPDATE_ALL);
+            check(f.level.getBlockEntity(roof) instanceof AdaptiveRoofBlockEntity,
+                    "registered flat roof did not create its known payload owner");
+            ((AdaptiveRoofBlockEntity) f.level.getBlockEntity(roof)).setBottomTexture(
+                    ResourceLocation.withDefaultNamespace("block/oak_planks"));
+            BlockState originalRoof = f.level.getBlockState(roof);
+            CompoundTag originalPayload = ApplianceRoofAdapter.capture(f.level.getBlockEntity(roof));
+
+            ApplianceStructures.Installation e = f.install(ApplianceVariant.SANDSTONE_OVEN, Direction.NORTH);
+            check(e.terminal.getY() == roof.getY() + 2, "cap is not highest obstruction plus two");
+            check(e.terminal.getY() + .5 > f.house.getFullBox().maxY,
+                    "fixture did not exercise the authorized exterior above the original house region");
+            check(f.level.getBlockState(roof).getBlock() instanceof ApplianceChimneyBlock,
+                    "roof stayed solid underneath a visual-only chimney");
+            f.click(f.owner, f.root, new ItemStack(Items.IRON_AXE));
+            check(f.data().byId(e.id) == null, "successful restored teardown retained identity");
+            check(f.level.getBlockState(floor).equals(thinFloor), "thin floor state did not restore");
+            check(f.level.getBlockState(roof).equals(originalRoof), "roof state/variation/support changed");
+            check(ApplianceRoofAdapter.capture(f.level.getBlockEntity(roof)).equals(originalPayload),
+                    "recognized BottomTexture payload did not restore exactly");
+            check(count(f.owner, ApplianceRegistry.DEEDS.get(ApplianceVariant.SANDSTONE_OVEN).get()) == 1,
+                    "restoration did not return one sandstone oven deed");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true)
+    public static void aggregateOuterVetoRestoresBlocksPayloadDeedAndIndex(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper)) {
+            BlockPos roof = f.shaft(Direction.NORTH).above(2);
+            f.level.setBlock(roof, BlockRegistry.CEDAR_ROOF_FLAT.get().defaultBlockState(), Block.UPDATE_ALL);
+            ((AdaptiveRoofBlockEntity) f.level.getBlockEntity(roof)).setBottomTexture(
+                    ResourceLocation.withDefaultNamespace("block/stone"));
+            BlockState original = f.level.getBlockState(roof);
+            CompoundTag payload = ApplianceRoofAdapter.capture(f.level.getBlockEntity(roof));
+            int indexedBefore = f.data().all().size();
+            var veto = new PlacementVeto(f.level, f.root);
+            NeoForge.EVENT_BUS.register(veto);
+            try {
+                f.prepareDeed(ApplianceVariant.COBBLESTONE_FIREPLACE, Direction.NORTH);
+                check(!ApplianceService.requestPlacement(f.owner, f.root.below()),
+                        "outer aggregate veto reported a successful installation");
+            } finally {
+                NeoForge.EVENT_BUS.unregister(veto);
+            }
+            check(veto.calls == 1, "placement did not emit exactly one aggregate outer event");
+            check(f.owner.getMainHandItem().is(ApplianceRegistry.DEEDS.get(
+                            ApplianceVariant.COBBLESTONE_FIREPLACE).get())
+                            && f.owner.getMainHandItem().getCount() == 1,
+                    "outer veto lost or duplicated held deed");
+            check(f.data().all().size() == indexedBefore && f.data().at(f.root) == null,
+                    "outer veto left ghost membership or a committed index");
+            check(f.level.getBlockState(f.root).isAir() && f.level.getBlockEntity(f.root) == null,
+                    "outer veto left a root/controller");
+            check(f.level.getBlockState(roof).equals(original)
+                            && ApplianceRoofAdapter.capture(f.level.getBlockEntity(roof)).equals(payload),
+                    "outer veto did not restore roof state/payload");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true, batch="appliance-fuel-controls")
+    public static void nativeFuelIgnitionAndAxeConserveQueuedTinderOnce(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper)) {
+            var e = f.install(ApplianceVariant.COBBLESTONE_FIREPLACE, Direction.NORTH);
+            var root = controller(f, e);
+            ItemStack flint = new ItemStack(Items.FLINT_AND_STEEL);
+            f.click(f.owner, f.root, flint);
+            check(flint.getDamageValue() == 0 && !root.fuel.ignited() && !root.fuel.hasWood(),
+                    "unfueled ignition damaged its tool or created fuel/fire");
+            assertNoVanillaFire(f);
+            f.owner.setShiftKeyDown(true);
+            try {
+                f.click(f.owner, f.root, flint);
+                check(flint.getDamageValue() == 0 && !root.fuel.ignited() && !root.fuel.hasWood(),
+                        "sneaking unfueled ignition fell through to vanilla flint and steel");
+                assertNoVanillaFire(f);
+            } finally {
+                f.owner.setShiftKeyDown(false);
+            }
+            ServerPlayer stranger = f.stranger();
+            try {
+                ItemStack foreignFlint = new ItemStack(Items.FLINT_AND_STEEL);
+                f.click(stranger, f.root, foreignFlint);
+                check(foreignFlint.getDamageValue() == 0 && !root.fuel.ignited() && !root.fuel.hasWood(),
+                        "refused stranger ignition fell through to vanilla item action");
+                assertNoVanillaFire(f);
+            } finally {
+                f.disconnect(stranger);
+            }
+            ItemStack tinder = new ItemStack(ApplianceRegistry.TINDER.get(), 3);
+            f.click(f.owner, f.root, tinder);
+            check(tinder.getCount() == 2 && root.fuel.queuedTinder() == 1,
+                    "native loading did not consume precisely one tinder");
+            check(f.level.getBlockState(f.root).getValue(AppliancePartBlock.VISUAL) == ApplianceVisual.LOADED,
+                    "loaded wood state did not synchronize before ignition");
+            ItemStack offhandTinder = new ItemStack(ApplianceRegistry.TINDER.get(), 2);
+            f.owner.setItemInHand(InteractionHand.OFF_HAND, offhandTinder);
+            BlockHitResult offhandHit = new BlockHitResult(
+                    Vec3.atLowerCornerOf(f.root).add(.5, .125, 0), Direction.NORTH, f.root, false);
+            for (int callback = 0; callback < 2; callback++) {
+                f.owner.gameMode.useItemOn(f.owner, f.level, offhandTinder,
+                        InteractionHand.OFF_HAND, offhandHit);
+            }
+            check(offhandTinder.getCount() == 2 && tinder.getCount() == 2 && root.fuel.queuedTinder() == 1,
+                    "repeated offhand callbacks added fuel or consumed either held stack");
+            f.click(f.owner, f.root, tinder);
+            f.click(f.owner, f.root, tinder);
+            check(tinder.isEmpty() && root.fuel.queuedTinder() == 3, "three loads changed fuel accounting");
+            f.click(f.owner, f.root, flint);
+            check(flint.getDamageValue() == 1 && root.fuel.ignited()
+                            && root.fuel.currentFuelTicks() == ApplianceFuel.TICKS_PER_TINDER
+                            && root.fuel.queuedTinder() == 2,
+                    "ignition did not transfer one queue unit with one durability use");
+            check(f.level.getBlockState(e.terminal).getValue(ApplianceChimneyBlock.SMOKING),
+                    "identified exterior terminal did not enter smoking state");
+            f.click(f.owner, f.root, flint);
+            check(flint.getDamageValue() == 1, "repeat ignition damaged the tool or refreshed fire");
+            f.click(f.owner, f.root, new ItemStack(Items.IRON_AXE));
+            check(count(f.owner, ApplianceRegistry.TINDER.get()) == 4,
+                    "axe must retain two untouched offhand units and return exactly two queued units");
+            check(count(f.owner, ApplianceRegistry.DEEDS.get(ApplianceVariant.COBBLESTONE_FIREPLACE).get()) == 1,
+                    "axe did not return the matching single deed");
+            check(f.level.getBlockState(e.terminal).isAir(), "terminal survived re-deeding");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true, batch="appliance-lit-content")
+    public static void realOvenCavityKeepsDistinctPlayerPlacedBlocksAndRefusesOccupiedTeardown(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper)) {
+            var e = f.install(ApplianceVariant.SANDSTONE_OVEN, Direction.NORTH);
+            BlockPos cavity = ApplianceGeometry.cavity(e.root, e.facing);
+            BlockPos access = ApplianceGeometry.access(e.root, e.facing);
+            check(f.data().at(cavity) == null && f.level.getBlockState(cavity).isAir(),
+                    "cavity is not a genuine initially empty world position");
+            check(f.data().at(access) == null && f.level.getBlockState(access).isAir(),
+                    "front access is obstructed by an invisible multiblock cell");
+            f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));
+            f.click(f.owner,e.root,new ItemStack(Items.FLINT_AND_STEEL));
+            check(controller(f,e).fuel.ignited(),"Lit content fixture did not ignite");
+            for (Block content : List.of(Blocks.CAKE, Blocks.FLOWER_POT, Blocks.RED_WOOL, Blocks.BLUE_CARPET)) {
+                // Stand one step higher to look onto the supported upper chamber floor.
+                f.stand(f.owner, e.facing, 1);
+                ItemStack held = new ItemStack(content);
+                clickFace(f, f.owner, cavity.below(), Direction.UP, held);
+                check(f.level.getBlockState(cavity).is(content) && held.isEmpty(),
+                        "normal content block did not place with its own registered state: " + content);
+                check(controller(f,e).fuel.ignited()&&!e.dirty
+                                &&f.level.getBlockState(e.terminal).getValue(ApplianceChimneyBlock.SMOKING),
+                        "Ordinary oven content was incorrectly treated as a flue obstruction");
+                f.click(f.owner, e.root, new ItemStack(Items.IRON_AXE));
+                check(f.data().byId(e.id) != null && f.level.getBlockState(cavity).is(content),
+                        "occupied teardown erased/packaged content or removed installation");
+                check(count(f.owner, ApplianceRegistry.DEEDS.get(e.variant).get()) == 0,
+                        "occupied teardown paid out a deed");
+                check(f.owner.gameMode.destroyBlock(cavity), "normal owner content removal failed");
+                check(f.level.getBlockState(cavity).isAir(), "content removal left an invisible substitute");
+                check(controller(f,e).fuel.ignited()&&!e.dirty,"Normal content removal invalidated the independent flue");
+            }
+            f.stand(f.owner, e.facing, 0);
+            f.click(f.owner, e.root, new ItemStack(Items.IRON_AXE));
+            check(f.data().byId(e.id) == null, "empty real cavity still prevented clean teardown");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true)
+    public static void strangersCannotPlaceRefuelOrRedeedOwnedInstallation(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper)) {
+            ServerPlayer stranger = f.stranger();
+            try {
+                stranger.setItemInHand(InteractionHand.MAIN_HAND,
+                        new ItemStack(ApplianceRegistry.DEEDS.get(ApplianceVariant.COBBLESTONE_OVEN).get()));
+                f.stand(stranger, Direction.NORTH, 0);
+                f.aimAtSupport(stranger);
+                check(!ApplianceService.requestPlacement(stranger, f.root.below()),
+                        "non-owner placed inside the registered house");
+                check(stranger.getMainHandItem().getCount() == 1 && f.data().at(f.root) == null,
+                        "failed foreign placement changed deed/index");
+                var e = f.install(ApplianceVariant.COBBLESTONE_OVEN, Direction.NORTH);
+                var fuelBefore = controller(f, e).fuel.snapshot();
+                ItemStack tinder = new ItemStack(ApplianceRegistry.TINDER.get(), 2);
+                f.click(stranger, e.root, tinder);
+                check(tinder.getCount() == 2 && controller(f, e).fuel.snapshot().equals(fuelBefore),
+                        "stranger refueling changed items or runtime fuel");
+                f.click(f.owner, e.root, new ItemStack(ApplianceRegistry.TINDER.get()));
+                var loadedFuel = controller(f, e).fuel.snapshot();
+                ItemStack foreignFlint = new ItemStack(Items.FLINT_AND_STEEL);
+                f.click(stranger, e.root, foreignFlint);
+                check(foreignFlint.getDamageValue() == 0 && controller(f, e).fuel.snapshot().equals(loadedFuel),
+                        "stranger ignited a fueled installation or damaged the refused ignition tool");
+                assertNoVanillaFire(f);
+                ItemStack axe = new ItemStack(Items.IRON_AXE);
+                f.click(stranger, e.root, axe);
+                check(f.data().byId(e.id) != null && axe.getDamageValue() == 0,
+                        "stranger axe changed the installation or tool");
+                check(count(stranger, ApplianceRegistry.DEEDS.get(e.variant).get()) == 0,
+                        "unauthorized axe received an economic payout");
+            } finally {
+                f.disconnect(stranger);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true)
+    public static void higherRoofCrossesIndoorAirAndForeignVerticalClaimDeniesPlacement(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper, 17)) {
+            BlockPos shaft = f.shaft(Direction.NORTH);
+            BlockPos lower = shaft;
+            BlockPos upper = shaft.above(12);
+            f.level.setBlock(lower, Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_ALL);
+            f.level.setBlock(upper, Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_ALL);
+            StructureRecord foreign = new StructureRecord(UUID.randomUUID(),
+                    new AABB(upper.above()), new AABB(upper.above()), UUID.randomUUID(),
+                    "test", "TEST", null, 0, f.level.dimension());
+            StructureRegionManager.registerStructure(foreign);
+            try {
+                f.prepareDeed(ApplianceVariant.COBBLESTONE_FIREPLACE, Direction.NORTH);
+                check(!ApplianceService.requestPlacement(f.owner, f.root.below()),
+                        "exterior permit crossed a foreign vertical claim");
+                check(f.owner.getMainHandItem().getCount() == 1 && f.data().at(f.root) == null,
+                        "foreign route refusal lost a deed or indexed parts");
+            } finally {
+                StructureRegionManager.unregisterStructure(foreign);
+            }
+            var e = f.install(ApplianceVariant.COBBLESTONE_FIREPLACE, Direction.NORTH);
+            check(e.terminal.getY() == upper.getY() + 2,
+                    "a ten-cell indoor air run incorrectly terminated below the upper roof");
+            check(f.level.getBlockState(lower).getBlock() instanceof ApplianceChimneyBlock
+                            && f.level.getBlockState(upper).getBlock() instanceof ApplianceChimneyBlock,
+                    "one of the two genuine floor/roof obstructions was not traversed");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true, batch="appliance-invalidation")
+    public static void nativeSkyObstructionStopsConnectedOutletWithoutBurningFuel(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper)) {
+            var e = f.install(ApplianceVariant.COBBLESTONE_FIREPLACE, Direction.NORTH);
+            f.click(f.owner, e.root, new ItemStack(ApplianceRegistry.TINDER.get()));
+            f.click(f.owner, e.root, new ItemStack(Items.FLINT_AND_STEEL));
+            var root = controller(f, e);
+            int remaining = root.fuel.currentFuelTicks();
+            check(root.fuel.ignited()
+                            && f.level.getBlockState(e.terminal).getValue(ApplianceChimneyBlock.SMOKING),
+                    "fixture did not begin with a burning identified outlet");
+            ServerPlayer builder = f.stranger();
+            try {
+                builder.setGameMode(GameType.CREATIVE);
+                builder.setPos(e.terminal.getX() + 2.5, e.terminal.getY(), e.terminal.getZ() + .5);
+                clickFace(f, builder, e.terminal, Direction.UP, new ItemStack(Items.GLASS));
+                check(f.level.getBlockState(e.terminal.above()).is(Blocks.GLASS),
+                        "native obstruction action did not actually place glass above outlet");
+                check(!root.fuel.ignited() && root.fuel.currentFuelTicks() == remaining,
+                        "signaled invalidation failed to extinguish or consumed a paused fuel tick");
+                check(!f.level.getBlockState(e.terminal).getValue(ApplianceChimneyBlock.SMOKING),
+                        "connected terminal retained smoke after sky obstruction");
+            } finally {
+                f.disconnect(builder);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true)
+    public static void nativeAirTinderActionConservesHandsAndDoesNotReplaceAxeStripping(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper)) {
+            ItemStack axe = new ItemStack(Items.IRON_AXE);
+            f.owner.setItemInHand(InteractionHand.MAIN_HAND, axe);
+            f.owner.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_LOG, 3));
+            f.owner.setXRot(-90);
+            f.owner.setOldPosAndRot();
+            String beforeRay = rayDescription(f.owner);
+            boolean eligibleBefore = com.seggellion.britannia_mod.appliance.ApplianceEvents.eligibleWood(f.owner.getOffhandItem());
+            InteractionResult offBefore = f.owner.gameMode.useItem(
+                    f.owner, f.level, f.owner.getOffhandItem(), InteractionHand.OFF_HAND);
+            check(count(f.owner, ApplianceRegistry.TINDER.get()) == 0,
+                    "offhand air callback crafted before the main-hand action");
+            InteractionResult main = f.owner.gameMode.useItem(
+                    f.owner, f.level, axe, InteractionHand.MAIN_HAND);
+            InteractionResult offAfter = f.owner.gameMode.useItem(
+                    f.owner, f.level, f.owner.getOffhandItem(), InteractionHand.OFF_HAND);
+            check(f.owner.getOffhandItem().getCount() == 2
+                            && count(f.owner, ApplianceRegistry.TINDER.get()) == 1
+                            && axe.getDamageValue() == 1,
+                    "wood+axe main/offhand sequence did not create exactly one tinder/durability use"
+                            + "; eligibleBefore=" + eligibleBefore
+                            + "; tag=" + f.owner.getOffhandItem().is(com.seggellion.britannia_mod.appliance.ApplianceEvents.TINDER_WOOD)
+                            + "; wood=" + f.owner.getOffhandItem().getCount()
+                            + "; axeDamage=" + axe.getDamageValue()
+                            + "; currentAxeDamage=" + f.owner.getMainHandItem().getDamageValue()
+                            + "; tinder=" + count(f.owner, ApplianceRegistry.TINDER.get())
+                            + "; beforeRay=" + beforeRay + "; currentRay=" + rayDescription(f.owner)
+                            + "; mode=" + f.owner.gameMode.getGameModeForPlayer()
+                            + "; creative=" + f.owner.isCreative()
+                            + "; instabuild=" + f.owner.getAbilities().instabuild
+                            + "; results=" + offBefore + "/" + main + "/" + offAfter);
+
+            BlockPos log = f.root.offset(2, 0, -1);
+            f.level.setBlock(log, Blocks.OAK_LOG.defaultBlockState(), Block.UPDATE_ALL);
+            f.owner.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(log));
+            f.owner.setOldPosAndRot();
+            clickFace(f, f.owner, log, Direction.NORTH, axe);
+            check(f.level.getBlockState(log).is(Blocks.STRIPPED_OAK_LOG),
+                    "tinder input handler intercepted ordinary native axe stripping");
+            check(f.owner.getOffhandItem().getCount() == 2
+                            && count(f.owner, ApplianceRegistry.TINDER.get()) == 1,
+                    "block stripping also consumed wood or created tinder");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true, batch="appliance-journal")
+    public static void journalAndFuelRoundtripPreserveDataAndLaterEditPreventsAnyRefund(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper)) {
+            BlockPos roof = f.shaft(Direction.NORTH).above(2);
+            f.level.setBlock(roof, BlockRegistry.SLATE_ROOF_FLAT.get().defaultBlockState()
+                    .setValue(VariantTopOnlySlabBlock.VARIATION, 4), Block.UPDATE_ALL);
+            ((AdaptiveRoofBlockEntity) f.level.getBlockEntity(roof)).setBottomTexture(
+                    ResourceLocation.withDefaultNamespace("block/oak_planks"));
+            var e = f.install(ApplianceVariant.SANDSTONE_FIREPLACE, Direction.NORTH);
+            f.click(f.owner, f.root, new ItemStack(ApplianceRegistry.TINDER.get(), 2));
+            f.click(f.owner, f.root, f.owner.getMainHandItem());
+            f.click(f.owner, f.root, new ItemStack(Items.FLINT_AND_STEEL));
+            var root = controller(f, e);
+            for (int tick = 0; tick < 37; tick++) root.serverTick();
+            var fuel = root.fuel.snapshot();
+            check(fuel.queuedTinder() == 1 && fuel.currentFuelTicks() == 5_963 && fuel.ignited(),
+                    "fixture did not establish conserved queued plus partial burning fuel");
+
+            var registries = f.level.registryAccess();
+            CompoundTag savedJournal = f.data().save(new CompoundTag(), registries);
+            ApplianceStructures journalCopy = ApplianceStructures.load(savedJournal, registries);
+            var entryCopy = journalCopy.byId(e.id);
+            check(!journalCopy.quarantined() && entryCopy != null
+                            && entryCopy.variant == e.variant && entryCopy.facing == e.facing
+                            && entryCopy.root.equals(e.root) && entryCopy.terminal.equals(e.terminal)
+                            && entryCopy.status == ApplianceStructures.Status.COMMITTED
+                            && entryCopy.cells.equals(e.cells),
+                    "journal NBT roundtrip changed identity, structure cells, originals or recognized roof data");
+            var rootCopy = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(
+                    e.root, root.getBlockState(), root.saveWithFullMetadata(registries), registries);
+            check(rootCopy instanceof ApplianceBlockEntity
+                            && ((ApplianceBlockEntity) rootCopy).fuel.snapshot().equals(fuel)
+                            && e.id.equals(((ApplianceBlockEntity) rootCopy).installationId),
+                    "controller NBT roundtrip reset partial fuel, queue or identity");
+            // These are decoded detached copies, never replacement live-world indexes/controllers.
+            check(f.data().byId(e.id) == e && f.level.getBlockEntity(e.root) == root,
+                    "serialization test replaced live state with a detached test copy");
+
+            f.level.setBlock(roof, Blocks.BLUE_WOOL.defaultBlockState(), Block.UPDATE_ALL);
+            check(e.status == ApplianceStructures.Status.DAMAGED && !root.fuel.ignited(),
+                    "later unrelated edit was not recorded as damage and extinguished");
+            check(root.fuel.currentFuelTicks() == fuel.currentFuelTicks()
+                            && root.fuel.queuedTinder() == fuel.queuedTinder(),
+                    "damage consumed/replenished fuel or silently refunded its queue");
+            f.click(f.owner, e.root, new ItemStack(Items.IRON_AXE));
+            check(f.data().byId(e.id) == e && e.status == ApplianceStructures.Status.DAMAGED
+                            && f.level.getBlockState(roof).is(Blocks.BLUE_WOOL),
+                    "unreconciled axe teardown overwrote later edit or declared clean success");
+            check(count(f.owner, ApplianceRegistry.DEEDS.get(e.variant).get()) == 0
+                            && count(f.owner, ApplianceRegistry.TINDER.get()) == 0,
+                    "damage/recovery case awarded a speculative deed or fuel refund");
+            var damagedCopy = ApplianceStructures.load(f.data().save(new CompoundTag(), registries), registries);
+            check(damagedCopy.byId(e.id) != null
+                            && damagedCopy.byId(e.id).status == ApplianceStructures.Status.DAMAGED
+                            && damagedCopy.byId(e.id).cells.get(roof).roofData()
+                                    .equals(e.cells.get(roof).roofData()),
+                    "recovery journal lost status or displaced original roof payload");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE,timeoutTicks=100,skyAccess=true,batch="appliance-budget")
+    public static void busyValidationBudgetPreservesFuelAndToolThenAcceptsNextTick(GameTestHelper helper){
+        Fixture f=new Fixture(helper);
+        try{
+            var e=f.install(ApplianceVariant.COBBLESTONE_FIREPLACE,Direction.NORTH);
+            f.click(f.owner,f.root,new ItemStack(ApplianceRegistry.TINDER.get()));
+            int accepted=0;while(accepted<20&&ApplianceService.validateWithBudget(f.level,e))accepted++;
+            check(accepted>0&&accepted<20,"Global validation budget did not apply within bounded calls");
+            var before=controller(f,e).fuel.snapshot();var flint=new ItemStack(Items.FLINT_AND_STEEL);
+            f.click(f.owner,f.root,flint);
+            check(flint.getDamageValue()==0&&controller(f,e).fuel.snapshot().equals(before),"Busy-budget refusal consumed fuel or ignition durability");
+            helper.runAfterDelay(1,()->{
+                try{
+                    f.click(f.owner,f.root,flint);
+                    check(flint.getDamageValue()==1&&controller(f,e).fuel.ignited()
+                            &&controller(f,e).fuel.currentFuelTicks()>=5999,"Fresh tick did not permit a normal conserved ignition");
+                    helper.succeed();
+                }finally{f.close();}
+            });
+        }catch(RuntimeException ex){f.close();throw ex;}
+    }
+
+    private static void assertNoVanillaFire(Fixture f) {
+        for (BlockPos p : BlockPos.betweenClosed(f.root.offset(-2, -1, -2), f.root.offset(2, 5, 3))) {
+            check(!f.level.getBlockState(p).is(Blocks.FIRE) && !f.level.getBlockState(p).is(Blocks.SOUL_FIRE),
+                    "appliance control leaked vanilla world fire at " + p);
+        }
+    }
+
+    @GameTest(template=TEMPLATE, timeoutTicks=100, skyAccess=true, batch="appliance-corruption")
+    public static void missingControllerIdentityAndMalformedFuelExtinguishWithoutEconomicSuccess(GameTestHelper helper){
+        for(int fault=0;fault<4;fault++)try(Fixture f=new Fixture(helper)){
+            var e=f.install(ApplianceVariant.COBBLESTONE_FIREPLACE,Direction.NORTH);
+            f.click(f.owner,f.root,new ItemStack(ApplianceRegistry.TINDER.get(),2));
+            f.click(f.owner,f.root,f.owner.getMainHandItem());
+            f.click(f.owner,f.root,new ItemStack(Items.FLINT_AND_STEEL));
+            var root=controller(f,e);var raw=root.saveWithoutMetadata(f.level.registryAccess());
+            if(fault==0)raw.remove("Installation");
+            else if(fault==1)raw.putString("Queued","corrupt queue retained");
+            else if(fault==2)raw.putString("Installation","malformed identity retained");
+            else raw.putString("FuelRecovery","malformed older recovery retained");
+            root.loadWithComponents(raw,f.level.registryAccess());root.serverTick();
+            check(!root.fuel.ignited()&&e.status==ApplianceStructures.Status.DAMAGED,"Corrupt root stayed operable/lit");
+            for(var row:e.cells.entrySet()){
+                var state=f.level.getBlockState(row.getKey());
+                if(state.hasProperty(AppliancePartBlock.VISUAL))check(state.getValue(AppliancePartBlock.VISUAL)!=ApplianceVisual.LIT,"Corrupt root left lit body part");
+                if(state.hasProperty(ApplianceChimneyBlock.SMOKING))check(!state.getValue(ApplianceChimneyBlock.SMOKING),"Corrupt root left smoking terminal");
+            }
+            if(fault>0){
+                var retained=root.saveWithoutMetadata(f.level.registryAccess()).getCompound("FuelRecovery");
+                check(retained.equals(raw),"Malformed runtime payload was not preserved exactly");
+            }
+            ItemStack refused=new ItemStack(ApplianceRegistry.TINDER.get(),2);f.click(f.owner,f.root,refused);
+            f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));
+            check(refused.getCount()==2&&f.data().byId(e.id)==e&&count(f.owner,ApplianceRegistry.DEEDS.get(e.variant).get())==0,"Corrupt recovery accepted fuel or paid a deed");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE, timeoutTicks=100, skyAccess=true)
+    public static void canceledFullInventoryPayoutRollsBackThenReturnsOwnedDropsOnce(GameTestHelper helper){
+        try(Fixture f=new Fixture(helper)){
+            var e=f.install(ApplianceVariant.SANDSTONE_FIREPLACE,Direction.NORTH);
+            var root=controller(f,e);root.fuel=ApplianceFuel.restore(2,5900,false);root.synchronize();ApplianceService.refresh(f.level,e,false);
+            for(int slot=0;slot<36;slot++)f.owner.getInventory().setItem(slot,new ItemStack(Items.STONE,64));
+            var refusal=new PayoutRefusal(f.level,f.root);
+            NeoForge.EVENT_BUS.register(refusal);
+            try{f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));}
+            finally{NeoForge.EVENT_BUS.unregister(refusal);}
+            check(refusal.calls==1,"Payout refusal did not reach native item-entity spawn boundary");
+            check(f.data().byId(e.id)==e&&e.status==ApplianceStructures.Status.COMMITTED&&ApplianceService.matchesAll(f.level,e),"Refused payout lost installation/index or claimed incomplete rollback as success");
+            check(controller(f,e).fuel.currentFuelTicks()==5900&&controller(f,e).fuel.queuedTinder()==2,"Refused payout lost partial/queued fuel");
+            check(payoutDrops(f).isEmpty(),"Refused second drop left a partial deed payout");
+            f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));
+            check(f.data().byId(e.id)==null,"Retry after canceled payout failed clean teardown");
+            int deeds=0,tinder=0;
+            for(var drop:payoutDrops(f)){
+                if(drop.getItem().is(ApplianceRegistry.DEEDS.get(e.variant).get()))deeds+=drop.getItem().getCount();
+                if(drop.getItem().is(ApplianceRegistry.TINDER.get()))tinder+=drop.getItem().getCount();
+            }
+            check(deeds==1&&tinder==2,"Full inventory did not receive exactly one deed and queued tinder as controlled drops");
+            f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));
+            check(payoutDrops(f).size()==2,"Repeated full-inventory teardown duplicated drops");
+            payoutDrops(f).forEach(net.minecraft.world.entity.item.ItemEntity::discard);
+        }
+        helper.succeed();
+    }
+
+    private static List<net.minecraft.world.entity.item.ItemEntity> payoutDrops(Fixture f){
+        return f.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(f.root).inflate(6),
+                item->item.isAlive()&&(item.getItem().getItem() instanceof com.seggellion.britannia_mod.appliance.ApplianceDeedItem||item.getItem().is(ApplianceRegistry.TINDER.get())));
+    }
+
+    @GameTest(template=TEMPLATE, timeoutTicks=200, skyAccess=true)
+    public static void everyBodyRouteAndCollarColumnRejectsForeignClaimsWithoutDeedLoss(GameTestHelper helper){
+        try(Fixture f=new Fixture(helper)){
+            BlockPos roof=f.shaft(Direction.NORTH).above(2);
+            f.level.setBlock(roof,BlockRegistry.SLATE_ROOF_FLAT.get().defaultBlockState(),Block.UPDATE_ALL);
+            var baseline=f.install(ApplianceVariant.COBBLESTONE_FIREPLACE,Direction.NORTH);
+            java.util.Set<BlockPos> targets=new java.util.LinkedHashSet<>(baseline.cells.keySet());
+            baseline.cells.forEach((p,c)->{
+                if(c.placed().hasProperty(ApplianceChimneyBlock.SECTION)&&c.placed().getValue(ApplianceChimneyBlock.SECTION)!=ApplianceChimneyBlock.Section.SHAFT)
+                    for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){
+                        targets.add(p.offset(x,0,z));
+                        if(c.placed().getValue(ApplianceChimneyBlock.SECTION)!=ApplianceChimneyBlock.Section.CAP){targets.add(p.offset(x,-1,z));targets.add(p.offset(x,1,z));}
+                    }
+            });
+            f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));
+            check(f.data().at(f.root)==null,"Baseline teardown failed");
+            int denied=0;
+            for(BlockPos target:targets){
+                AABB box=new AABB(target);var foreign=new StructureRecord(UUID.randomUUID(),box,box,UUID.randomUUID(),"small","FOREIGN_APPLIANCE_TEST",null,0,f.level.dimension());
+                StructureRegionManager.registerStructure(foreign);
+                try{
+                    f.prepareDeed(ApplianceVariant.COBBLESTONE_FIREPLACE,Direction.NORTH);
+                    check(!ApplianceService.requestPlacement(f.owner,f.root.below()),"Foreign column authorized at "+target);
+                    check(f.owner.getMainHandItem().getCount()==1&&f.data().at(f.root)==null&&f.level.getBlockState(f.root).isAir(),"Foreign-column refusal changed deed/root/index at "+target);
+                    denied++;
+                }finally{StructureRegionManager.unregisterStructure(foreign);}
+            }
+            System.out.println("APPLIANCE_AUTHORIZATION denied="+denied+" body/route/collar/cap positions with foreign projected claims");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE, timeoutTicks=100, skyAccess=true)
+    public static void outerCallbackMissingControllerRollsBackAndUnrelatedReplacementIsRetained(GameTestHelper helper){
+        for(boolean replace:new boolean[]{false,true})try(Fixture f=new Fixture(helper)){
+            var callback=new PlacementMutation(f.level,f.root,replace);
+            NeoForge.EVENT_BUS.register(callback);
+            try{
+                f.prepareDeed(ApplianceVariant.SANDSTONE_OVEN,Direction.NORTH);
+                check(!ApplianceService.requestPlacement(f.owner,f.root.below()),"Mutated outer callback committed placement");
+            }finally{NeoForge.EVENT_BUS.unregister(callback);}
+            check(callback.calls==1&&f.owner.getMainHandItem().getCount()==1,"Callback duplication or deed loss");
+            if(replace){
+                var retained=f.data().at(f.root);check(retained!=null&&retained.status==ApplianceStructures.Status.DAMAGED,"Unrelated callback edit lost recovery record");
+                check(f.level.getBlockState(f.root.above()).is(Blocks.BLUE_WOOL),"Rollback overwrote unrelated callback edit");
+                check(f.level.getBlockState(f.root).isAir(),"Owned root was not rolled back around unrelated edit");
+            }else check(f.data().at(f.root)==null&&f.level.getBlockState(f.root).isAir()&&f.level.getBlockEntity(f.root)==null,"Missing controller prevented pending root rollback");
+        }
+        helper.succeed();
+    }
+
+    private static final class PlacementMutation{
+        private final ServerLevel level;private final BlockPos root;private final boolean replace;private int calls;
+        PlacementMutation(ServerLevel level,BlockPos root,boolean replace){this.level=level;this.root=root;this.replace=replace;}
+        @SubscribeEvent(priority=EventPriority.HIGHEST)
+        public void mutate(BlockEvent.EntityMultiPlaceEvent event){
+            if(event.getLevel()!=level||event.getReplacedBlockSnapshots().stream().noneMatch(s->s.getPos().equals(root)))return;
+            calls++;
+            if(replace)level.setBlock(root.above(),Blocks.BLUE_WOOL.defaultBlockState(),Block.UPDATE_ALL);
+            else level.removeBlockEntity(root);
+        }
+    }
+    private static final class PayoutRefusal{
+        private final ServerLevel level;private final BlockPos root;private int calls;
+        PayoutRefusal(ServerLevel level,BlockPos root){this.level=level;this.root=root;}
+        @SubscribeEvent(priority=EventPriority.HIGHEST)
+        public void cancel(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event){
+            if(event.getLevel()==level&&event.getEntity() instanceof net.minecraft.world.entity.item.ItemEntity item
+                    &&item.getItem().is(ApplianceRegistry.TINDER.get())&&item.position().distanceToSqr(Vec3.atCenterOf(root))<64){calls++;event.setCanceled(true);}
+        }
+    }
+
+    private static void assertRestored(Fixture f, ApplianceStructures.Installation e) {
+        for (var row : e.cells.entrySet()) {
+            check(f.level.getBlockState(row.getKey()).equals(row.getValue().original()),
+                    "teardown original state differs at " + row.getKey());
+            check(ApplianceRoofAdapter.capture(f.level.getBlockEntity(row.getKey()))
+                            .equals(row.getValue().roofData()),
+                    "teardown original roof data differs at " + row.getKey());
+            check(f.data().at(row.getKey()) == null, "teardown retained part membership");
+        }
+    }
+
+    private static ApplianceBlockEntity controller(Fixture f, ApplianceStructures.Installation e) {
+        check(f.level.getBlockEntity(e.root) instanceof ApplianceBlockEntity, "root has no controller");
+        return (ApplianceBlockEntity) f.level.getBlockEntity(e.root);
+    }
+
+    private static int count(ServerPlayer player, Item item) {
+        return player.getInventory().countItem(item);
+    }
+
+    private static void clickFace(
+            Fixture f, ServerPlayer player, BlockPos pos, Direction face, ItemStack stack) {
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        Vec3 hit = Vec3.atCenterOf(pos).relative(face, .5);
+        if (f.level.getBlockState(pos).getBlock() instanceof AppliancePartBlock && pos.equals(f.root)) {
+            // The root fireplace hearth is only 1/4 block high; aim at actual stone, not empty air.
+            hit = new Vec3(hit.x, pos.getY() + .125, hit.z);
+        } else if (f.level.getBlockState(pos).getBlock() instanceof ApplianceChimneyBlock
+                && face == Direction.UP) {
+            // The cap has a real central outlet: its lip, rather than its hole, is the support hit.
+            hit = Vec3.atLowerCornerOf(pos).add(.125, 1, .5);
+        }
+        player.gameMode.useItemOn(player, f.level, player.getMainHandItem(), InteractionHand.MAIN_HAND,
+                new BlockHitResult(hit, face, pos, false));
+    }
+
+    private static String rayDescription(ServerPlayer player) {
+        var hit = player.pick(player.blockInteractionRange(), 1, false);
+        return hit.getType() + ":" + hit.getLocation()
+                + (hit instanceof BlockHitResult block
+                        ? ":" + block.getBlockPos() + "/" + block.getDirection() : "");
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new GameTestAssertException(message);
+    }
+
+    private static final class PlacementVeto {
+        private final ServerLevel level;
+        private final BlockPos root;
+        private int calls;
+
+        PlacementVeto(ServerLevel level, BlockPos root) {
+            this.level = level;
+            this.root = root;
+        }
+
+        @SubscribeEvent(priority = EventPriority.HIGHEST)
+        public void cancel(BlockEvent.EntityMultiPlaceEvent event) {
+            if (event.getLevel() == level
+                    && event.getReplacedBlockSnapshots().stream().anyMatch(s -> s.getPos().equals(root))) {
+                calls++;
+                event.setCanceled(true);
+            }
+        }
+    }
+
+    /** A disposable owner-house fixture inside this test's seven-by-seven horizontal template. */
+    private static final class Fixture implements AutoCloseable {
+        private final GameTestHelper helper;
+        private final ServerLevel level;
+        private final BlockPos root;
+        private final ServerPlayer owner;
+        private final StructureRecord house;
+        private final List<ServerPlayer> guests = new ArrayList<>();
+
+        Fixture(GameTestHelper helper) {
+            this(helper, 7);
+        }
+
+        Fixture(GameTestHelper helper, int houseHeight) {
+            this.helper = helper;
+            level = helper.getLevel();
+            root = helper.absolutePos(new BlockPos(3, 2, 3));
+            owner = ManagedResourceTestPlayers.survival(level, "appliance-owner");
+            check(!owner.isCreative(), "fixture owner incorrectly reports creative despite its game mode");
+            AABB box = new AABB(root.getX() - 3, root.getY() - 1, root.getZ() - 3,
+                    root.getX() + 4, root.getY() + houseHeight, root.getZ() + 4);
+            house = new StructureRecord(owner.getUUID(), box, box, UUID.randomUUID(),
+                    "small", "APPLIANCE_TEST", null, 0, level.dimension());
+            StructureRegionManager.registerStructure(house);
+            for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+                level.setBlock(root.offset(x, -1, z), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+            }
+            owner.setGameMode(GameType.ADVENTURE);
+            stand(owner, Direction.NORTH, 0);
+            SurvivalZoneHandler.applyTo(owner);
+        }
+
+        ApplianceStructures data() {
+            return ApplianceStructures.get(level);
+        }
+
+        BlockPos shaft(Direction facing) {
+            return ApplianceGeometry.world(root, facing, new BlockPos(0, 4, 1));
+        }
+
+        void stand(ServerPlayer player, Direction facing, int rise) {
+            Vec3 front = Vec3.atCenterOf(root).relative(facing, 2.5);
+            player.setPos(front.x, root.getY() + rise, front.z);
+        }
+
+        void aimAtSupport(ServerPlayer player) {
+            player.lookAt(EntityAnchorArgument.Anchor.EYES,
+                    Vec3.atCenterOf(root.below()).relative(Direction.UP, .5));
+            // Use a settled position and view for the validated server intent.
+            player.setOldPosAndRot();
+        }
+
+        void prepareDeed(ApplianceVariant variant, Direction facing) {
+            stand(owner, facing, 0);
+            aimAtSupport(owner);
+            owner.setItemInHand(InteractionHand.MAIN_HAND,
+                    new ItemStack(ApplianceRegistry.DEEDS.get(variant).get()));
+        }
+
+        ApplianceStructures.Installation install(ApplianceVariant variant, Direction facing) {
+            prepareDeed(variant, facing);
+            InteractionResult nativeDeed = owner.gameMode.useItemOn(owner, level,
+                    owner.getMainHandItem(), InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(root.below()).relative(Direction.UP, .5),
+                            Direction.UP, root.below(), false));
+            check(nativeDeed.consumesAction() && data().at(root) == null,
+                    "native server deed action mutated before the explicit outer-veto-safe request");
+            if (!ApplianceService.requestPlacement(owner, root.below())) {
+                throw new GameTestAssertException("validated registered intent entry point refused "
+                        + variant + "/" + facing + "; eye=" + owner.getEyePosition()
+                        + "; ray=" + rayDescription(owner)
+                        + "; view=" + owner.getDirection()
+                        + "; yaw/pitch=" + owner.getYRot() + "/" + owner.getXRot()
+                        + "; range=" + owner.blockInteractionRange()
+                        + "; reach=" + owner.canInteractWithBlock(root.below(), 0)
+                        + "; creative=" + owner.isCreative()
+                        + "; held=" + owner.getMainHandItem());
+            }
+            var entry = data().at(root);
+            check(entry != null && entry.status == ApplianceStructures.Status.COMMITTED,
+                    "successful intent did not commit its structure identity");
+            return entry;
+        }
+
+        void click(ServerPlayer player, BlockPos pos, ItemStack stack) {
+            var installation = data().at(pos);
+            Direction face = installation == null ? Direction.NORTH : installation.facing;
+            clickFace(this, player, pos, face, stack);
+        }
+
+        ServerPlayer stranger() {
+            ServerPlayer guest = ManagedResourceTestPlayers.survival(level, "appliance-guest");
+            check(!guest.isCreative(), "fixture guest incorrectly reports creative despite its game mode");
+            guest.setGameMode(GameType.ADVENTURE);
+            stand(guest, Direction.NORTH, 0);
+            SurvivalZoneHandler.applyTo(guest);
+            guests.add(guest);
+            return guest;
+        }
+
+        void disconnect(ServerPlayer player) {
+            new SurvivalZoneHandler().onLogout(new PlayerEvent.PlayerLoggedOutEvent(player));
+            level.getServer().getPlayerList().remove(player);
+            guests.remove(player);
+        }
+
+        @Override
+        public void close() {
+            // Test cleanup removes only its own indexed root before restoring, so production damage
+            // callbacks cannot leave a fixture tombstone or touch another concurrently running test.
+            for (var e : new ArrayList<>(data().all())) {
+                if (!e.root.equals(root)) continue;
+                data().remove(e);
+                for (var row : e.cells.entrySet()) {
+                    ApplianceRoofAdapter.restore(level, row.getKey(),
+                            row.getValue().original(), row.getValue().roofData());
+                }
+            }
+            for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) {
+                for (int y = -1; y <= 20; y++) {
+                    level.setBlock(root.offset(x, y, z), Blocks.AIR.defaultBlockState(),
+                            Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS);
+                }
+            }
+            StructureRegionManager.unregisterStructure(house);
+            for (ServerPlayer guest : new ArrayList<>(guests)) disconnect(guest);
+            disconnect(owner);
+        }
+    }
+}

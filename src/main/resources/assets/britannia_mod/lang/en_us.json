@@ -1871,5 +1871,16 @@
   "message.britannia_mod.quest.stat.fame": "+%s Fame",
   "message.britannia_mod.quest.stat.karma_and_fame": "+%1$s Karma, +%2$s Fame",
   "advancements.britannia_mod.quest.first_harvest.title": "First Harvest",
-  "advancements.britannia_mod.quest.first_harvest.description": "Finish Rowan's apprenticeship: work a public plot from bare grass and pull your own crop out of it."
+  "advancements.britannia_mod.quest.first_harvest.description": "Finish Rowan's apprenticeship: work a public plot from bare grass and pull your own crop out of it.",
+  "item.britannia_mod.cobblestone_fireplace_deed": "Cobblestone Fireplace Deed",
+  "block.britannia_mod.cobblestone_fireplace": "Cobblestone Fireplace",
+  "item.britannia_mod.cobblestone_oven_deed": "Cobblestone Oven Deed",
+  "block.britannia_mod.cobblestone_oven": "Cobblestone Oven",
+  "block.britannia_mod.cobblestone_chimney": "Cobblestone Chimney",
+  "item.britannia_mod.sandstone_fireplace_deed": "Sandstone Fireplace Deed",
+  "block.britannia_mod.sandstone_fireplace": "Sandstone Fireplace",
+  "item.britannia_mod.sandstone_oven_deed": "Sandstone Oven Deed",
+  "block.britannia_mod.sandstone_oven": "Sandstone Oven",
+  "block.britannia_mod.sandstone_chimney": "Sandstone Chimney",
+  "item.britannia_mod.appliance_tinder": "Tinder"
 }

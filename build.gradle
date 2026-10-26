@@ -67,7 +67,21 @@ runs {
             systemProperty "neoforge.enableGameTest", "true"
         }
         systemProperty "neoforge.enabledGameTestNamespaces", providers.gradleProperty('gameTestNamespaces').getOrElse(mod_id)
-        arguments "--username", "Dev"
+        arguments "--username", providers.gradleProperty('applianceClientUsername').getOrElse("Dev")
+        if (providers.gradleProperty('applianceQuickPlayWorld').isPresent()) {
+            def applianceWorld = providers.gradleProperty('applianceQuickPlayWorld').get()
+            if (!applianceWorld.startsWith('Appliance') || applianceWorld.contains('/') || applianceWorld.contains('\\')) {
+                throw new GradleException('Appliance quick play requires an isolated Appliance world name')
+            }
+            arguments '--quickPlaySingleplayer', applianceWorld
+        }
+        if (providers.gradleProperty('applianceQuickPlayLocalServer').isPresent()) {
+            if (providers.gradleProperty('applianceQuickPlayWorld').isPresent()
+                    || providers.gradleProperty('applianceQuickPlayLocalServer').get() != '127.0.0.1:25577') {
+                throw new GradleException('Appliance multiplayer quick play is limited to the disposable loopback server')
+            }
+            arguments '--quickPlayMultiplayer', '127.0.0.1:25577'
+        }
         dependencies {
             runtime 'org.nanohttpd:nanohttpd:2.2.0'
         }
@@ -77,6 +91,7 @@ runs {
         workingDirectory = file(providers.gradleProperty('edgeFenceServerRunDirectory').getOrElse("run/server"))
         arguments "--nogui"
         systemProperty "neoforge.enabledGameTestNamespaces", mod_id
+        systemProperty "britannia.applianceDedicatedQualification", providers.gradleProperty('applianceDedicatedQualification').getOrElse('false')
         dependencies {
             runtime 'org.nanohttpd:nanohttpd:2.2.0'
         }
@@ -86,6 +101,7 @@ runs {
         workingDirectory = file(providers.gradleProperty('gameTestRunDirectory').getOrElse("run/gametest"))
         systemProperty "neoforge.enabledGameTestNamespaces", providers.gradleProperty('gameTestNamespaces').getOrElse("${mod_id},britannia_edge_fence,britannia_alligator,britannia_alligator_idle,britannia_alligator_performance,britannia_wall_pair")
         systemProperty "britannia.edgeFenceLifecyclePhase", providers.gradleProperty('edgeFenceLifecyclePhase').getOrElse('')
+        systemProperty "britannia.applianceLifecyclePhase", providers.gradleProperty('applianceLifecyclePhase').getOrElse('')
         dependencies {
             runtime 'org.nanohttpd:nanohttpd:2.2.0'
         }
@@ -162,12 +178,27 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
     def encodedStructure = layout.projectDirectory.file('src/gametest/service_npc_spawn_test_empty.nbt.b64')
     def generatedStructure = layout.buildDirectory.file(
             'generated/gametest/data/britannia_mod/structure/service_npc_spawn_test_empty.nbt')
+    def applianceStructure = layout.buildDirectory.file(
+            'generated/gametest/data/britannia_appliances/structure/appliance_empty.nbt')
+    def applianceChecks = ['britannia_appliance_lifecycle', 'britannia_appliance_performance'].collect {
+        layout.buildDirectory.file("generated/gametest/data/${it}/structure/appliance_empty.nbt")
+    }
     inputs.file encodedStructure
     outputs.file generatedStructure
+    outputs.file applianceStructure
+    applianceChecks.each { outputs.file it }
     doLast {
         def outputFile = generatedStructure.get().asFile
         outputFile.parentFile.mkdirs()
         outputFile.bytes = Base64.decoder.decode(encodedStructure.asFile.text.trim())
+        def applianceFile = applianceStructure.get().asFile
+        applianceFile.parentFile.mkdirs()
+        applianceFile.bytes = outputFile.bytes
+        applianceChecks.each {
+            def fixture = it.get().asFile
+            fixture.parentFile.mkdirs()
+            fixture.bytes = outputFile.bytes
+        }
     }
 }
 
@@ -293,6 +324,9 @@ tasks.named('jar', Jar) {
 }
 
 tasks.withType(Jar).configureEach {
+    exclude 'data/britannia_appliances/**'
+    exclude 'data/britannia_appliance_lifecycle/**'
+    exclude 'data/britannia_appliance_performance/**'
     exclude 'data/britannia_wall_pair/**'
     exclude 'com/seggellion/britannia_mod/gametest/**'
     exclude 'data/britannia_mod/structure/service_npc_spawn_test_empty.nbt'

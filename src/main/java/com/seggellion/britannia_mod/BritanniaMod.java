@@ -142,6 +142,8 @@ CraftableRegistry.init();
         // Register mod components
      //   FeatureRegistry.register(modEventBus);
         BlockRegistry.register(modEventBus);
+        com.seggellion.britannia_mod.appliance.ApplianceRegistry.register(modEventBus);
+        NeoForge.EVENT_BUS.register(new com.seggellion.britannia_mod.appliance.ApplianceEvents());
         BlockEntityRegistry.register(modEventBus);
         GrabbyRegistry.register(modEventBus);
         BannerBlockRegistry.register(modEventBus);

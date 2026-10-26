@@ -39,6 +39,8 @@ public class CreativeTabRegistry {
             .icon(() -> Item.BY_BLOCK.get(BlockRegistry.QUARTER_DIRT_BLOCK.get()).getDefaultInstance())
             .displayItems((parameters, output) -> {
                 // Construction blocks
+                for (var deed : com.seggellion.britannia_mod.appliance.ApplianceRegistry.DEEDS.values()) safeAccept(output, deed.get());
+                safeAccept(output, com.seggellion.britannia_mod.appliance.ApplianceRegistry.TINDER.get());
                 safeAccept(output, ItemRegistry.CAVE_FLOOR_ITEM.get());
                 safeAccept(output, ItemRegistry.QUARTER_DIRT_BLOCK_ITEM.get());
                 safeAccept(output, ItemRegistry.HALF_DIRT_BLOCK_ITEM.get());

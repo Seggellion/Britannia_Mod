@@ -1,0 +1,45 @@
+{
+  "generated_files": 162,
+  "distinct_fire_frames": 64,
+  "fire_rgba_size": [
+    64,
+    4096
+  ],
+  "geometry_contract_checks": {
+    "geometry_contract": 2,
+    "journal_schema_compatibility": 1,
+    "oven_upper_clear_aabb_blocks": {
+      "from": [
+        -0.5,
+        2,
+        0
+      ],
+      "to": [
+        1.5,
+        3,
+        2
+      ]
+    },
+    "oven_front_arch_clear_width_blocks": 2,
+    "oven_front_arch_open_top_blocks": 3.6875,
+    "unchanged_body_membership_counts": {
+      "fireplace": 24,
+      "oven": 34
+    },
+    "immutable_content_cell": [
+      0,
+      2,
+      1
+    ],
+    "immutable_access_cell": [
+      0,
+      2,
+      0
+    ]
+  },
+  "loop_mean_difference": 3.87744140625,
+  "maximum_adjacent_mean_difference": 5.80621337890625,
+  "minimum_adjacent_mean_difference": 3.45867919921875,
+  "cavity_access_collision": "Both excluded cells verified empty in source and generated collision.",
+  "native_rendering": "Not performed by asset generator; requires Minecraft acceptance."
+}

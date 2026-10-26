@@ -1,0 +1,174 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "fire": "britannia_mod:block/appliance/fire",
+    "depth": "britannia_mod:block/appliance/fire_depth",
+    "particle": "britannia_mod:block/appliance/fire"
+  },
+  "elements": [
+    {
+      "from": [
+        2.0,
+        0,
+        3.92
+      ],
+      "to": [
+        14.0,
+        7,
+        4.08
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "texture": "#fire",
+          "uv": [
+            0,
+            0.0,
+            16,
+            6.222222222222222
+          ]
+        },
+        "south": {
+          "texture": "#fire",
+          "uv": [
+            0,
+            0.0,
+            16,
+            6.222222222222222
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        2.5,
+        0,
+        7.92
+      ],
+      "to": [
+        13.5,
+        8,
+        8.08
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "texture": "#depth",
+          "uv": [
+            0,
+            0.0,
+            16,
+            6.7368421052631575
+          ]
+        },
+        "south": {
+          "texture": "#depth",
+          "uv": [
+            0,
+            0.0,
+            16,
+            6.7368421052631575
+          ]
+        }
+      },
+      "rotation": {
+        "origin": [
+          8,
+          2,
+          8
+        ],
+        "axis": "y",
+        "angle": 22.5,
+        "rescale": false
+      }
+    },
+    {
+      "from": [
+        3.0,
+        0,
+        10.92
+      ],
+      "to": [
+        13.0,
+        6,
+        11.08
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "texture": "#fire",
+          "uv": [
+            0,
+            0.0,
+            16,
+            5.647058823529412
+          ]
+        },
+        "south": {
+          "texture": "#fire",
+          "uv": [
+            0,
+            0.0,
+            16,
+            5.647058823529412
+          ]
+        }
+      },
+      "rotation": {
+        "origin": [
+          8,
+          2,
+          8
+        ],
+        "axis": "y",
+        "angle": -22.5,
+        "rescale": false
+      }
+    },
+    {
+      "from": [
+        3.0,
+        0,
+        8.67
+      ],
+      "to": [
+        13.0,
+        7,
+        8.83
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "texture": "#depth",
+          "uv": [
+            0,
+            0.0,
+            16,
+            6.222222222222222
+          ]
+        },
+        "south": {
+          "texture": "#depth",
+          "uv": [
+            0,
+            0.0,
+            16,
+            6.222222222222222
+          ]
+        }
+      },
+      "rotation": {
+        "origin": [
+          8,
+          2,
+          8
+        ],
+        "axis": "y",
+        "angle": 45,
+        "rescale": false
+      }
+    }
+  ]
+}

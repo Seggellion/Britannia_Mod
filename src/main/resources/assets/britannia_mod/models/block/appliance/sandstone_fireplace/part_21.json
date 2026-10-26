@@ -1,0 +1,290 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "render_type": "minecraft:solid",
+  "textures": {
+    "stone": "britannia_mod:block/structure/sandstone/custom_sandstone_brick_0",
+    "inner": "britannia_mod:block/appliance/sandstone_soot",
+    "mantel": "britannia_mod:block/appliance/log_bark",
+    "iron": "britannia_mod:block/appliance/iron",
+    "particle": "britannia_mod:block/structure/sandstone/custom_sandstone_brick_0"
+  },
+  "elements": [
+    {
+      "from": [
+        11.333333,
+        0.0,
+        15.96875
+      ],
+      "to": [
+        16.0,
+        2.0,
+        16.0
+      ],
+      "faces": {
+        "south": {
+          "uv": [
+            11.333333,
+            14.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        12.5,
+        2.0,
+        15.96875
+      ],
+      "to": [
+        16.0,
+        4.0,
+        16.0
+      ],
+      "faces": {
+        "south": {
+          "uv": [
+            12.5,
+            12.0,
+            16.0,
+            14.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        13.666667,
+        4.0,
+        15.96875
+      ],
+      "to": [
+        16.0,
+        6.0,
+        16.0
+      ],
+      "faces": {
+        "south": {
+          "uv": [
+            13.666667,
+            10.0,
+            16.0,
+            12.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        14.833333,
+        6.0,
+        15.96875
+      ],
+      "to": [
+        16.0,
+        8.0,
+        16.0
+      ],
+      "faces": {
+        "south": {
+          "uv": [
+            14.833333,
+            8.0,
+            16.0,
+            10.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        11.333333,
+        1.96875,
+        0.0
+      ],
+      "to": [
+        12.5,
+        2.0,
+        16.0
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            11.333333,
+            0.0,
+            12.5,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        12.5,
+        3.96875,
+        0.0
+      ],
+      "to": [
+        13.666667,
+        4.0,
+        16.0
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            12.5,
+            0.0,
+            13.666667,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        13.666667,
+        5.96875,
+        0.0
+      ],
+      "to": [
+        14.833333,
+        6.0,
+        16.0
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            13.666667,
+            0.0,
+            14.833333,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        14.833333,
+        7.96875,
+        0.0
+      ],
+      "to": [
+        16.0,
+        8.0,
+        16.0
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            14.833333,
+            0.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        11.333333,
+        0.0,
+        0.0
+      ],
+      "to": [
+        11.364583,
+        2.0,
+        16.0
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            0.0,
+            14.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        12.5,
+        2.0,
+        0.0
+      ],
+      "to": [
+        12.53125,
+        4.0,
+        16.0
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            0.0,
+            12.0,
+            16.0,
+            14.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        13.666667,
+        4.0,
+        0.0
+      ],
+      "to": [
+        13.697917,
+        6.0,
+        16.0
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            0.0,
+            10.0,
+            16.0,
+            12.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        14.833333,
+        6.0,
+        0.0
+      ],
+      "to": [
+        14.864583,
+        8.0,
+        16.0
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            0.0,
+            8.0,
+            16.0,
+            10.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    }
+  ]
+}

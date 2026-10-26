@@ -1,0 +1,152 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "render_type": "minecraft:solid",
+  "textures": {
+    "stone": "britannia_mod:block/structure/cobblestone_wall_bottom",
+    "inner": "britannia_mod:block/appliance/cobblestone_soot",
+    "mantel": "britannia_mod:block/appliance/log_bark",
+    "iron": "britannia_mod:block/appliance/iron",
+    "particle": "britannia_mod:block/structure/cobblestone_wall_bottom"
+  },
+  "elements": [
+    {
+      "from": [
+        0.0,
+        10.0,
+        0.0
+      ],
+      "to": [
+        1.334435,
+        10.03125,
+        16.0
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            0.0,
+            0.0,
+            1.334435,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        14.665565,
+        10.0,
+        0.0
+      ],
+      "to": [
+        16.0,
+        10.03125,
+        16.0
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            14.665565,
+            0.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        1.334435,
+        11.0,
+        0.0
+      ],
+      "to": [
+        14.665565,
+        11.03125,
+        16.0
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            1.334435,
+            0.0,
+            14.665565,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        1.303185,
+        10.0,
+        0.0
+      ],
+      "to": [
+        1.334435,
+        11.0,
+        16.0
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            0.0,
+            5.0,
+            16.0,
+            6.0
+          ],
+          "texture": "#inner"
+        }
+      }
+    },
+    {
+      "from": [
+        0.0,
+        15.96875,
+        0.0
+      ],
+      "to": [
+        16.0,
+        16.0,
+        16.0
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#stone"
+        }
+      }
+    },
+    {
+      "from": [
+        14.665565,
+        10.0,
+        0.0
+      ],
+      "to": [
+        14.696815,
+        11.0,
+        16.0
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            0.0,
+            5.0,
+            16.0,
+            6.0
+          ],
+          "texture": "#inner"
+        }
+      }
+    }
+  ]
+}

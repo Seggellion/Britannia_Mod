@@ -203,6 +203,13 @@ public static void register(final RegisterPayloadHandlersEvent event) {
 
     final PayloadRegistrar registrar = event.registrar("1");
     final PayloadRegistrar v2Registrar = event.registrar("2").optional();
+    registrar.playToServer(
+        com.seggellion.britannia_mod.appliance.AppliancePlacePayload.TYPE,
+        com.seggellion.britannia_mod.appliance.AppliancePlacePayload.STREAM_CODEC,
+        (payload, context) -> context.enqueueWork(() -> {
+            if (context.player() instanceof ServerPlayer player)
+                com.seggellion.britannia_mod.appliance.ApplianceService.requestPlacement(player, payload.support());
+        }));
 
     /* ---------- packets that exist on BOTH sides or are SERVER-bound ---------- */
 

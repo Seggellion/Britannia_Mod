@@ -1,0 +1,160 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "section": "shaft",
+        "facing": "north"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/shaft"
+      }
+    },
+    {
+      "when": {
+        "section": "shaft",
+        "facing": "east"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/shaft",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "section": "shaft",
+        "facing": "south"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/shaft",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "section": "shaft",
+        "facing": "west"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/shaft",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "section": "flat",
+        "facing": "north"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/flat"
+      }
+    },
+    {
+      "when": {
+        "section": "flat",
+        "facing": "east"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/flat",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "section": "flat",
+        "facing": "south"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/flat",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "section": "flat",
+        "facing": "west"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/flat",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "section": "slope",
+        "facing": "north"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/slope"
+      }
+    },
+    {
+      "when": {
+        "section": "slope",
+        "facing": "east"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/slope",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "section": "slope",
+        "facing": "south"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/slope",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "section": "slope",
+        "facing": "west"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/slope",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "section": "cap",
+        "facing": "north"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/cap"
+      }
+    },
+    {
+      "when": {
+        "section": "cap",
+        "facing": "east"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/cap",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "section": "cap",
+        "facing": "south"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/cap",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "section": "cap",
+        "facing": "west"
+      },
+      "apply": {
+        "model": "britannia_mod:block/appliance/sandstone_chimney/cap",
+        "y": 270
+      }
+    }
+  ]
+}

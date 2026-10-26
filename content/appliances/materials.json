@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "existing_textures": {
+    "cobblestone": "britannia_mod:block/structure/cobblestone_wall_bottom",
+    "sandstone": "britannia_mod:block/structure/sandstone/custom_sandstone_brick_0"
+  },
+  "reused_source_files": {
+    "cobblestone": {
+      "path": "src/main/resources/assets/britannia_mod/textures/block/structure/cobblestone_wall_bottom.png",
+      "size": [
+        32,
+        32
+      ],
+      "mode": "RGBA",
+      "sha256": "5e7601970969c00dcc00b6db7139d8ba6b44ae56434615ba7f4781c0e3ec5743"
+    },
+    "sandstone": {
+      "path": "src/main/resources/assets/britannia_mod/textures/block/structure/sandstone/custom_sandstone_brick_0.png",
+      "size": [
+        64,
+        64
+      ],
+      "mode": "P",
+      "sha256": "b28e5fa86ddb45dfc324d1176f123ade122dd22203ece80f4b890e55a76a5818"
+    }
+  },
+  "texel_density": "Original project stone tile repeats every block; UVs stay in 0..16 and are clipped at cell/tile boundaries.",
+  "fire": {
+    "size": [
+      64,
+      4096
+    ],
+    "frames": 64,
+    "distinct_frames": 64,
+    "frametime_ticks": 1,
+    "cycle_ticks": 64
+  },
+  "outlet_local": [
+    0.5,
+    1.0625,
+    0.5
+  ],
+  "source": "Original deterministic analytic fire/bark/icons. Stone tile reused unchanged; soot derives from matching material."
+}

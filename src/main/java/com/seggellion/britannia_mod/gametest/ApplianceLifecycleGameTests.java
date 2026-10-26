@@ -1,0 +1,122 @@
+package com.seggellion.britannia_mod.gametest;
+
+import com.seggellion.britannia_mod.appliance.*;
+import com.seggellion.britannia_mod.block.VariantTopOnlySlabBlock;
+import com.seggellion.britannia_mod.block.entity.AdaptiveRoofBlockEntity;
+import com.seggellion.britannia_mod.registry.BlockRegistry;
+import com.seggellion.britannia_mod.structure.StructureRecord;
+import com.seggellion.britannia_mod.structure.StructureRegionManager;
+import com.seggellion.britannia_mod.structure.SurvivalZoneHandler;
+import java.util.UUID;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/** Two real JVMs and actual Anvil/SavedData files; only explicitly selected disposable test worlds. */
+@GameTestHolder("britannia_appliance_lifecycle")
+@PrefixGameTestTemplate(false)
+public final class ApplianceLifecycleGameTests {
+    private ApplianceLifecycleGameTests() {}
+
+    private static BlockPos position(int slot) { return new BlockPos(120015 + 32 * slot, 100, 120000); }
+
+    @GameTest(template="appliance_empty", timeoutTicks=300, skyAccess=true)
+    public static void actualSaveRestartPreservesFourInstallationsAndPartialFuel(GameTestHelper helper) {
+        String phase=System.getProperty("britannia.applianceLifecyclePhase", "");
+        check(phase.equals("write")||phase.equals("read"), "Use write then read phases against the same disposable run directory");
+        ServerLevel level=helper.getLevel();
+        ApplianceStructures data=ApplianceStructures.get(level);
+        check(!data.quarantined(), "Journal is quarantined before lifecycle test");
+        for(int slot=0;slot<ApplianceVariant.values().length;slot++) {
+            BlockPos root=position(slot);
+            // Explicit fixture loading, never performed by the production planner/lifecycle logic.
+            for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++)level.getChunk((root.getX()>>4)+dx,(root.getZ()>>4)+dz);
+            ServerPlayer owner=ManagedResourceTestPlayers.survival(level,"appliance-restart-"+slot);
+            owner.setGameMode(GameType.ADVENTURE);
+            ApplianceStructures.Installation entry=data.at(root);
+            if(phase.equals("write"))check(entry==null,"Write phase refuses to overwrite an existing fixture; use a fresh directory");
+            else check(entry!=null&&entry.variant==ApplianceVariant.values()[slot]
+                    &&entry.status==ApplianceStructures.Status.COMMITTED,"Restart lost committed variant/identity");
+            AABB box=new AABB(root.getX()-3,root.getY()-1,root.getZ()-3,root.getX()+4,root.getY()+7,root.getZ()+4);
+            UUID houseId=entry==null?UUID.randomUUID():entry.house;
+            StructureRecord house=new StructureRecord(owner.getUUID(),box,box,houseId,"small","APPLIANCE_RESTART_TEST",null,0,level.dimension());
+            StructureRegionManager.registerStructure(house);
+            try {
+                owner.setPos(root.getX()+.5,root.getY(),root.getZ()-2);
+                SurvivalZoneHandler.applyTo(owner);
+                if(phase.equals("write")) {
+                    for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++)level.setBlock(root.offset(x,-1,z),Blocks.STONE.defaultBlockState(),Block.UPDATE_ALL);
+                    BlockPos floor=root.offset(0,4,1),roof=root.offset(0,6,1);
+                    level.setBlock(floor,BlockRegistry.WOODEN_PLANK_FLOOR_SLAB.get().defaultBlockState(),Block.UPDATE_ALL);
+                    level.setBlock(roof,BlockRegistry.SLATE_ROOF_FLAT.get().defaultBlockState()
+                            .setValue(VariantTopOnlySlabBlock.VARIATION,4),Block.UPDATE_ALL);
+                    ((AdaptiveRoofBlockEntity)level.getBlockEntity(roof)).setBottomTexture(ResourceLocation.withDefaultNamespace("block/spruce_planks"));
+                    ItemStack deed=new ItemStack(ApplianceRegistry.DEEDS.get(ApplianceVariant.values()[slot]).get());
+                    owner.setItemInHand(InteractionHand.MAIN_HAND,deed);
+                    owner.lookAt(EntityAnchorArgument.Anchor.EYES,Vec3.atCenterOf(root.below()).relative(Direction.UP,.5));owner.setOldPosAndRot();
+                    check(ApplianceService.requestPlacement(owner,root.below()),"Restart fixture placement refused slot="+slot);
+                    entry=data.at(root);check(entry!=null&&deed.isEmpty(),"Write did not consume exactly one deed");
+                    ApplianceBlockEntity controller=(ApplianceBlockEntity)level.getBlockEntity(root);
+                    controller.fuel=ApplianceFuel.restore(2,4321,false);controller.synchronize();
+                    ApplianceService.refresh(level,entry,false);
+                    check(entry.cells.keySet().stream().anyMatch(p->(p.getX()>>4)!=(root.getX()>>4)),"Fixture does not cross a horizontal chunk boundary");
+                    check(entry.terminal.getY()==root.getY()+8,"Exterior cap height changed");
+                } else {
+                    ApplianceBlockEntity controller=(ApplianceBlockEntity)level.getBlockEntity(root);
+                    check(controller!=null&&entry.id.equals(controller.installationId),"Restart lost root UUID");
+                    check(!controller.invalidFuel&&controller.fuel.queuedTinder()==2&&controller.fuel.currentFuelTicks()==4321
+                            &&!controller.fuel.ignited(),"Real restart replenished/burned paused partial fuel");
+                    check(ApplianceService.matchesAll(level,entry),"Reloaded members differ from saved installation");
+                    check(!level.getBlockState(entry.terminal).getValue(ApplianceChimneyBlock.SMOKING),"Paused restart has stale terminal smoke");
+                    check(!entry.creator.equals(owner.getUUID()),"Read phase must exercise a different current owner");
+                    ItemStack flint=new ItemStack(Items.FLINT_AND_STEEL);
+                    use(owner,root,flint);
+                    check(flint.getDamageValue()==1&&controller.fuel.ignited()&&controller.fuel.currentFuelTicks()==4321
+                            &&controller.fuel.queuedTinder()==2,"Current owner did not resume the exact saved partial unit");
+                    for(int tick=0;tick<37;tick++)controller.serverTick();
+                    check(controller.fuel.currentFuelTicks()==4284,"Post-restart ticks were not active-tick exact");
+                    use(owner,root,new ItemStack(Items.IRON_AXE));
+                    check(data.byId(entry.id)==null&&owner.getInventory().countItem(ApplianceRegistry.DEEDS.get(entry.variant).get())==1
+                            &&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==2,"Restart teardown did not pay one matching deed and only queued tinder");
+                    for(var row:entry.cells.entrySet())check(level.getBlockState(row.getKey()).equals(row.getValue().original())
+                            &&ApplianceRoofAdapter.capture(level.getBlockEntity(row.getKey())).equals(row.getValue().roofData())
+                            &&data.at(row.getKey())==null,"Restart teardown changed original state/BottomTexture or retained membership");
+                    use(owner,root,new ItemStack(Items.IRON_AXE));
+                    check(owner.getInventory().countItem(ApplianceRegistry.DEEDS.get(entry.variant).get())==1,"Repeated restarted teardown duplicated deed");
+                }
+            } finally {
+                StructureRegionManager.unregisterStructure(house);
+                new SurvivalZoneHandler().onLogout(new PlayerEvent.PlayerLoggedOutEvent(owner));
+                level.getServer().getPlayerList().remove(owner);
+            }
+        }
+        level.getServer().saveEverything(false,true,true);
+        System.out.println("APPLIANCE_LIFECYCLE phase="+phase+" four actual Anvil + journal records; paused4321ticks +2queued, chunk-edge, current-owner and exact roof payload checked");
+        helper.succeed();
+    }
+
+    private static void use(ServerPlayer player,BlockPos root,ItemStack held){
+        player.setItemInHand(InteractionHand.MAIN_HAND,held);
+        player.gameMode.useItemOn(player,player.serverLevel(),held,InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atLowerCornerOf(root).add(.5,.125,0),Direction.NORTH,root,false));
+    }
+    private static void check(boolean valid,String message){if(!valid)throw new GameTestAssertException(message);}
+}
