@@ -173,7 +173,10 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
             x += Math.sin(seed + index * 2.1) * .027 * presence;
             z += Math.cos(seed + index * 1.7) * .025 * presence;
             double radius = (.055 + .022 * (1 + Math.sin(index * 1.3 + seed)) / 2) * presence;
-            double height = radius * (.65 + .20 * Math.cos(index + seed));
+            // The oven's lower grille rail ends at floor+.0625. Grounded live nuggets rise
+            // above it, including the final ember fraction, instead of hiding all heat below.
+            double height = burning ? Math.max(.085, radius * (1.45 + .15 * Math.cos(index + seed)))
+                    : radius * (.65 + .20 * Math.cos(index + seed));
             Point center = new Point(x, envelope.floorY() + height, z);
             for (int side = 0; side < 6; side++) {
                 double a = (side + .17) * Math.PI / 3, b = (side + 1.17) * Math.PI / 3;

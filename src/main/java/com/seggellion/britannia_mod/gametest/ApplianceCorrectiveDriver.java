@@ -56,7 +56,8 @@ public final class ApplianceCorrectiveDriver {
     private static final int TIMEOUT_TICKS = 1200;
     private static final long TIMEOUT_NANOS = 60_000_000_000L;
     private static final List<String> GESTURES = List.of(
-            "deed", "tinder", "tinder", "tinder", "tinder", "tinder", "flint", "empty", "flint", "axe");
+            "deed", "tinder", "flint", "tinder", "tinder", "tinder", "tinder",
+            "tinder", "tinder", "tinder", "tinder", "tinder", "empty", "flint", "axe");
     private static Run active;
     private static boolean started;
     private static int readyTicks;
@@ -107,6 +108,8 @@ public final class ApplianceCorrectiveDriver {
         long phaseStarted;
         long previousServerTime;
         int gestureIndex;
+        int tinderAdded;
+        boolean expectedBurning;
         String installation;
         JsonObject armed;
         BlockPos root;
@@ -249,7 +252,7 @@ public final class ApplianceCorrectiveDriver {
                     useEvent.addProperty("verified", true);
                     useEvent.addProperty("verified_utc", Instant.now().toString());
                     save();
-                    if (++gestureIndex == GESTURES.size()) { finish(true, "All ten native client uses verified; no entry and bounded exact client state/BottomTexture restoration"); return; }
+                    if (++gestureIndex == GESTURES.size()) { finish(true, "All fifteen native client uses verified, including live stoking1 to5 to10; no entry and bounded exact client state/BottomTexture restoration"); return; }
                     arm();
                 }
                 case INSTALL -> {
@@ -329,16 +332,19 @@ public final class ApplianceCorrectiveDriver {
             boolean burning = row.get("ignited").getAsBoolean();
             if (gesture().equals("deed")) require(!burning && queued == 0 && ticks == 0 && level == 0
                     && mc.player.getMainHandItem().isEmpty(), "Native deed did not create an empty appliance and consume its item");
-            else if (gesture().equals("tinder")) require(!burning && ticks == 0 && queued == gestureIndex && level == 0
-                    && mc.player.getMainHandItem().isEmpty(), "Native stoke did not consume one tinder into cold queued fuel");
+            else if (gesture().equals("tinder")) {
+                tinderAdded++;
+                require(burning==expectedBurning&&queued==tinderAdded-(ticks>0?1:0)&&level==(expectedBurning?Math.min(10,tinderAdded):0)
+                    &&mc.player.getMainHandItem().isEmpty(),"Native stoke did not consume one tinder and raise the actual fuel-derived level");
+            }
             else {
                 double units = queued+ticks/6000.0;
-                require(units > 4.8 && units <= 5 && ticks > 0, "Native controls lost/granted unexpected fuel");
-                if (gesture().equals("flint")) require(burning && level == 5
+                require(units > tinderAdded-.25 && units <= tinderAdded && ticks > 0, "Native controls lost/granted unexpected fuel");
+                if (gesture().equals("flint")) { require(burning && level == Math.min(10,tinderAdded)
                         && mc.player.getMainHandItem().is(Items.FLINT_AND_STEEL)
                         && mc.player.getMainHandItem().getDamageValue() == useEvent.getAsJsonObject("client_hand_before").get("damage").getAsInt()+1,
-                        "Native flint did not ignite level5 and spend exactly one durability");
-                else require(!burning && level == 0, "Native shifted empty hand did not extinguish while retaining wood");
+                        "Native flint did not ignite the fuel-derived level and spend exactly one durability");expectedBurning=true;}
+                else {require(!burning && level == 0, "Native shifted empty hand did not extinguish while retaining wood");expectedBurning=false;}
             }
         }
 
