@@ -52,3 +52,5 @@ Native client startup and current baseline/focused tests. Historical discovery r
 ## Corrective project C0–C5 (2026-10-26)
 The user's corrective request is preserved byte-for-byte in CORRECTIVE_REQUEST_20261026.txt. CORRECTIVE_CONTRACT.md defines geometry3, generated material provenance, fuel levels and legacy compatibility. Earlier results below are historical baseline evidence. New C1–C5 native/integration checks remain open until recorded explicitly; old wire, late-join, exposed upslope and native boundary gaps remain open.
 
+
+Corrective pre-native checkpoint: integrated94focusedJUnit/0failures,22requiredGameTests/22pass; build-appliance-corrective-gametest.log. Both deterministic asset generators and26material preparations verify with no differences. See CORRECTIVE_CONTRACT.md for resolved defects and the safe tight-villa-bay refusal. C1native appearance, client wire, late joins, boundaries, loop recordings and final C4/C5 remain unverified.

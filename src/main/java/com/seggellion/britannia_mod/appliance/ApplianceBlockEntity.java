@@ -16,6 +16,10 @@ public final class ApplianceBlockEntity extends BlockEntity {
     public UUID installationId;
     public ApplianceFuel fuel=new ApplianceFuel();
     public boolean invalidFuel;
+    public int geometryVersion=2;
+    public long fuelSyncGameTime;
+    public String geometryPiece;
+    private int lastFireLevel=-1;
     private CompoundTag recoveryFuel;
     private boolean reconciled;
     public ApplianceBlockEntity(BlockPos p,BlockState s) { super(ApplianceRegistry.CONTROLLER.get(),p,s); }
@@ -43,6 +47,8 @@ public final class ApplianceBlockEntity extends BlockEntity {
             return;
         }
         if(!reconciled) {
+            geometryVersion=e.geometryVersion;
+            geometryPiece=e.geometryVersion==3?e.cells.get(e.root).fragment().getList("Pieces",Tag.TAG_STRING).getString(0):null;
             reconciled=true;e.dirty=true;
             if(invalidFuel){e.status=ApplianceStructures.Status.DAMAGED;ApplianceStructures.get(server).setDirty();}
             if(!ApplianceService.validateWithBudget(server,e))fuel.extinguish();
@@ -55,18 +61,34 @@ public final class ApplianceBlockEntity extends BlockEntity {
             if(!valid)fuel.extinguish();
         }
         if(fuel.tick(valid))setChanged();
-        if(burning!=fuel.ignited()||wood!=fuel.hasWood()) {setChanged();ApplianceService.refresh(server,e,fuel.ignited());}
+        int fire=ApplianceHeat.fireLevel(fuel);
+        if(burning!=fuel.ignited()||wood!=fuel.hasWood()||lastFireLevel!=fire) {lastFireLevel=fire;setChanged();ApplianceService.refresh(server,e,fuel.ignited());synchronize();}
+    }
+    public int fireLevel(){return ApplianceHeat.fireLevel(fuel);}
+    public double heatOutput01(){return ApplianceHeat.heatOutput01(fuel);}
+    public boolean effectsBurning(){return !invalidFuel&&fuel.ignited()&&getBlockState().getValue(AppliancePartBlock.VISUAL)==ApplianceVisual.LIT;}
+    public double predictedFuelUnits(float partialTick){double units=ApplianceHeat.state(fuel).effectiveUnits();if(effectsBurning()&&level!=null)units-=Math.max(0,level.getGameTime()+partialTick-fuelSyncGameTime)/6000.0;return effectsBurning()?Math.max(ApplianceHeat.MIN_ACTIVE_INTENSITY,units):Math.max(0,units);}
+    public net.minecraft.world.phys.AABB getRenderBoundingBox(){
+        var bounds=ApplianceCorrectedGeometry.rotate(new net.minecraft.world.phys.AABB(-1,0,-.5,2,4,3),getBlockState().getValue(AppliancePartBlock.FACING));return bounds.move(worldPosition);
+    }
+    @Override public net.neoforged.neoforge.client.model.data.ModelData getModelData(){
+        if(geometryVersion!=3||!(getBlockState().getBlock() instanceof ApplianceRootBlock r))return net.neoforged.neoforge.client.model.data.ModelData.EMPTY;
+        return net.neoforged.neoforge.client.model.data.ModelData.builder().with(ApplianceRenderData.PROPERTY,new ApplianceRenderData(java.util.List.of(geometryPiece==null?ApplianceCorrectedGeometry.rootPiece(r.variant.kind()):geometryPiece),getBlockState().getValue(AppliancePartBlock.FACING),net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),new CompoundTag())).build();
     }
     public void synchronize() {
         setChanged();if(level!=null)level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),Block.UPDATE_CLIENTS);
     }
     @Override protected void saveAdditional(CompoundTag t,HolderLookup.Provider p) {
         super.saveAdditional(t,p);if(installationId!=null)t.putUUID("Installation",installationId);
+        t.putInt("Geometry",geometryVersion);
+        if(geometryPiece!=null)t.putString("Piece",geometryPiece);
         t.putInt("Queued",fuel.queuedTinder());t.putInt("CurrentTicks",fuel.currentFuelTicks());t.putBoolean("Ignited",fuel.ignited());
         if(recoveryFuel!=null)t.put("FuelRecovery",recoveryFuel.copy());
     }
     @Override protected void loadAdditional(CompoundTag t,HolderLookup.Provider p) {
         super.loadAdditional(t,p);installationId=t.hasUUID("Installation")?t.getUUID("Installation"):null;
+        geometryVersion=t.contains("Geometry",Tag.TAG_INT)?t.getInt("Geometry"):2;fuelSyncGameTime=t.getLong("FuelAt");
+        geometryPiece=t.contains("Piece",Tag.TAG_STRING)&&ApplianceCorrectedGeometry.pieceIds().contains(t.getString("Piece"))?t.getString("Piece"):null;
         invalidFuel=t.contains("FuelRecovery");
         recoveryFuel=invalidFuel?(t.contains("FuelRecovery",Tag.TAG_COMPOUND)?t.getCompound("FuelRecovery").copy():t.copy()):null;
         try{
@@ -76,7 +98,8 @@ public final class ApplianceBlockEntity extends BlockEntity {
         }
         catch(IllegalArgumentException ex){fuel=new ApplianceFuel();invalidFuel=true;recoveryFuel=t.copy();}
         reconciled=false;
+        requestModelDataUpdate();
     }
-    @Override public CompoundTag getUpdateTag(HolderLookup.Provider p) {return saveWithoutMetadata(p);}
+    @Override public CompoundTag getUpdateTag(HolderLookup.Provider p) {CompoundTag t=saveWithoutMetadata(p);t.putLong("FuelAt",level==null?0:level.getGameTime());return t;}
     @Override public ClientboundBlockEntityDataPacket getUpdatePacket() {return ClientboundBlockEntityDataPacket.create(this);}
 }

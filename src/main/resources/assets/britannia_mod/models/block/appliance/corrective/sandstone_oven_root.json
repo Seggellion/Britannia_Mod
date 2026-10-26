@@ -1,0 +1,15 @@
+{
+  "loader": "britannia_mod:appliance_fragment",
+  "geometry": "britannia_mod:appliance/geometry_v3.json",
+  "legacy": "britannia_mod:block/appliance/sandstone_oven/part_1",
+  "ambientocclusion": false,
+  "textures": {
+    "stone": "britannia_mod:block/appliance/corrective/sandstone_stone",
+    "inner": "britannia_mod:block/appliance/corrective/sandstone_inner",
+    "baking_floor": "britannia_mod:block/appliance/corrective/sandstone_baking_floor",
+    "fire_floor": "britannia_mod:block/appliance/corrective/sandstone_fire_floor",
+    "mantel": "britannia_mod:block/appliance/log_bark",
+    "iron": "britannia_mod:block/appliance/iron",
+    "particle": "britannia_mod:block/appliance/corrective/sandstone_stone"
+  }
+}

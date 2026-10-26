@@ -1,0 +1,286 @@
+{
+  "schema": 1,
+  "command": "python tools/appliances/prepare_corrective_materials.py",
+  "inputs": [
+    {
+      "path": "content/appliances/references/fireplace.png",
+      "role": "approved stone character and hearth reference",
+      "original_path": "C:/Users/dusti/Downloads/fireplace.png",
+      "sha256": "e73417cc9a6707f3c6d90deca30d033aa9bdb416ec705483b98ee0ce83f70782",
+      "size": [
+        1024,
+        1536
+      ],
+      "mode": "RGB"
+    },
+    {
+      "path": "content/appliances/references/oven.png",
+      "role": "approved stone character and quiet baking ledge reference",
+      "original_path": "C:/Users/dusti/Downloads/oven.png",
+      "sha256": "96126bda2a1e250a06e33c35a6d3efcf941c1d0898a6f19ada796a0d0a055eb6",
+      "size": [
+        1024,
+        1536
+      ],
+      "mode": "RGB"
+    },
+    {
+      "path": "run/appliance-visual-acceptance/screenshots/appliance-20261026T210458Z-af8f202c/051-cobblestone_oven-content-cake-close.png",
+      "role": "current result and stone-scale/arch defect counterexample",
+      "archived_path": "content/appliances/corrective/materials/inputs/current-native-051.png",
+      "sha256": "025d486978d25848859f7d1b0c9dd6a1198f5932512a5e70d772b8903937ab0b",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "RGBA"
+    },
+    {
+      "path": "src/main/resources/assets/britannia_mod/textures/block/structure/sandstone/custom_sandstone_brick_0.png",
+      "role": "existing sandstone palette/material identity; sandstone calls only",
+      "archived_path": "content/appliances/corrective/materials/inputs/existing-sandstone-64.png",
+      "sha256": "b28e5fa86ddb45dfc324d1176f123ade122dd22203ece80f4b890e55a76a5818",
+      "size": [
+        64,
+        64
+      ],
+      "mode": "P"
+    }
+  ],
+  "source_transformation": "Periodic plus smooth boundary decomposition at source resolution; clamp and round RGB; Lanczos resize; normalize sampling boundary again by the same decomposition; RGBA alpha 255. Sandstone repeats 2x2 within each block.",
+  "qualification": "Source authoring and static comparison only. No runtime integration, tiling/physical-scale native pass or final resolution choice implied.",
+  "assets": [
+    {
+      "id": "fieldstone",
+      "size": 64,
+      "source_sha256": "d68c955686288f2b08d0b3993c6b8935f1e7f3b82605d6db21d82bf1f241d0d0",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "prompt_sha256": "3191822e1aec2f42bd875f8e4dc4f1d4f6e07813d694bfcfb0b667573201588d",
+      "source_repeats_per_world_block_axis": 1,
+      "candidate": "candidates/fieldstone_64.png",
+      "sha256": "cdbd0068a2f00edc28b1b4947285ca4abf2ef96d039988caaf826afba6ba55ae",
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "raw_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 13.380208333333334,
+        "edge_wrap_mean_rgb_difference_y": 19.125,
+        "mean_adjacent_rgb_difference_x": 14.431464947089948,
+        "mean_adjacent_rgb_difference_y": 20.28720238095238
+      },
+      "prepared_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 6.505208333333333,
+        "edge_wrap_mean_rgb_difference_y": 8.697916666666666,
+        "mean_adjacent_rgb_difference_x": 14.363673941798941,
+        "mean_adjacent_rgb_difference_y": 20.205853174603174
+      }
+    },
+    {
+      "id": "fieldstone",
+      "size": 128,
+      "source_sha256": "d68c955686288f2b08d0b3993c6b8935f1e7f3b82605d6db21d82bf1f241d0d0",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "prompt_sha256": "3191822e1aec2f42bd875f8e4dc4f1d4f6e07813d694bfcfb0b667573201588d",
+      "source_repeats_per_world_block_axis": 1,
+      "candidate": "candidates/fieldstone_128.png",
+      "sha256": "749b0022fedb6a0967e4f0c130bad63870fa393eb2025021a4726bc165d2174d",
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "raw_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 16.0703125,
+        "edge_wrap_mean_rgb_difference_y": 21.169270833333332,
+        "mean_adjacent_rgb_difference_x": 14.584215059055119,
+        "mean_adjacent_rgb_difference_y": 19.28816026902887
+      },
+      "prepared_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 7.4453125,
+        "edge_wrap_mean_rgb_difference_y": 7.143229166666667,
+        "mean_adjacent_rgb_difference_x": 14.536724901574804,
+        "mean_adjacent_rgb_difference_y": 19.23591289370079
+      }
+    },
+    {
+      "id": "sandstone",
+      "size": 64,
+      "source_sha256": "a9046ee7a4f0421cdae2662d64969538a1b2e887454bdafbc6227be7ac665534",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "prompt_sha256": "e6eba8ca11b4addb3020e67606864f7c30a207fb9f814d0a657ec2a0f7a423ff",
+      "source_repeats_per_world_block_axis": 2,
+      "candidate": "candidates/sandstone_64.png",
+      "sha256": "8abc1c401374c1b3e44d77c7696619c1a0574fbce11042d2c0d0dd01f823f7f4",
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "raw_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 6.036458333333333,
+        "edge_wrap_mean_rgb_difference_y": 27.119791666666668,
+        "mean_adjacent_rgb_difference_x": 5.863673941798941,
+        "mean_adjacent_rgb_difference_y": 10.02488425925926
+      },
+      "prepared_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 2.3854166666666665,
+        "edge_wrap_mean_rgb_difference_y": 4.65625,
+        "mean_adjacent_rgb_difference_x": 4.733300264550264,
+        "mean_adjacent_rgb_difference_y": 8.67278439153439
+      }
+    },
+    {
+      "id": "sandstone",
+      "size": 128,
+      "source_sha256": "a9046ee7a4f0421cdae2662d64969538a1b2e887454bdafbc6227be7ac665534",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "prompt_sha256": "e6eba8ca11b4addb3020e67606864f7c30a207fb9f814d0a657ec2a0f7a423ff",
+      "source_repeats_per_world_block_axis": 2,
+      "candidate": "candidates/sandstone_128.png",
+      "sha256": "0b08c3eb7d0028b96c74e15866731389dde40b421d4f2ca2ad4444f64f3f8f38",
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "raw_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 9.625,
+        "edge_wrap_mean_rgb_difference_y": 42.6015625,
+        "mean_adjacent_rgb_difference_x": 7.961163057742782,
+        "mean_adjacent_rgb_difference_y": 11.223896817585302
+      },
+      "prepared_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 3.4791666666666665,
+        "edge_wrap_mean_rgb_difference_y": 5.421875,
+        "mean_adjacent_rgb_difference_x": 5.844488188976378,
+        "mean_adjacent_rgb_difference_y": 9.934998359580053
+      }
+    },
+    {
+      "id": "baking_stone",
+      "size": 64,
+      "source_sha256": "c0e067848da98826d81f19062834efd1208a5e3be891f62610c9aafba1b4e925",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "prompt_sha256": "2f11925d46b9fd3d4e550f39977d2d3482ad06d033864accd2a7714661593891",
+      "source_repeats_per_world_block_axis": 1,
+      "candidate": "candidates/baking_stone_64.png",
+      "sha256": "088e5e87f6061ef0f42643c011d514aa45fb25b493e332cd83b17724ffe4e809",
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "raw_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 8.223958333333334,
+        "edge_wrap_mean_rgb_difference_y": 9.130208333333334,
+        "mean_adjacent_rgb_difference_x": 6.619295634920635,
+        "mean_adjacent_rgb_difference_y": 7.212218915343915
+      },
+      "prepared_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 5.630208333333333,
+        "edge_wrap_mean_rgb_difference_y": 4.416666666666667,
+        "mean_adjacent_rgb_difference_x": 6.582258597883598,
+        "mean_adjacent_rgb_difference_y": 7.1750992063492065
+      }
+    },
+    {
+      "id": "baking_stone",
+      "size": 128,
+      "source_sha256": "c0e067848da98826d81f19062834efd1208a5e3be891f62610c9aafba1b4e925",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "prompt_sha256": "2f11925d46b9fd3d4e550f39977d2d3482ad06d033864accd2a7714661593891",
+      "source_repeats_per_world_block_axis": 1,
+      "candidate": "candidates/baking_stone_128.png",
+      "sha256": "6f4c7d6cf3c4fa01f8d60017d63cbc03696c69500d51a0476252d69f8d0f3249",
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "raw_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 9.921875,
+        "edge_wrap_mean_rgb_difference_y": 12.125,
+        "mean_adjacent_rgb_difference_x": 9.159202755905511,
+        "mean_adjacent_rgb_difference_y": 9.305159120734908
+      },
+      "prepared_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 5.192708333333333,
+        "edge_wrap_mean_rgb_difference_y": 5.421875,
+        "mean_adjacent_rgb_difference_x": 9.127214566929133,
+        "mean_adjacent_rgb_difference_y": 9.2719406167979
+      }
+    },
+    {
+      "id": "baking_sandstone",
+      "size": 64,
+      "source_sha256": "aa729e2b9bd42e5373b14efb25b33b67cd0c1e4f170ccbc31b8e8147c9f75e79",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "prompt_sha256": "062e1b181e3d92dae57feccbcf5a920881d263d4e514750f20ce7dfc4f3252a6",
+      "source_repeats_per_world_block_axis": 1,
+      "candidate": "candidates/baking_sandstone_64.png",
+      "sha256": "fb77933b3b9299fc90bd921b93ff747eb7f28db6151642d3b087a1abdc9c9138",
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "raw_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 5.541666666666667,
+        "edge_wrap_mean_rgb_difference_y": 5.322916666666667,
+        "mean_adjacent_rgb_difference_x": 4.271825396825397,
+        "mean_adjacent_rgb_difference_y": 4.811177248677248
+      },
+      "prepared_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 3.8177083333333335,
+        "edge_wrap_mean_rgb_difference_y": 2.6979166666666665,
+        "mean_adjacent_rgb_difference_x": 4.2523974867724865,
+        "mean_adjacent_rgb_difference_y": 4.792162698412699
+      }
+    },
+    {
+      "id": "baking_sandstone",
+      "size": 128,
+      "source_sha256": "aa729e2b9bd42e5373b14efb25b33b67cd0c1e4f170ccbc31b8e8147c9f75e79",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "prompt_sha256": "062e1b181e3d92dae57feccbcf5a920881d263d4e514750f20ce7dfc4f3252a6",
+      "source_repeats_per_world_block_axis": 1,
+      "candidate": "candidates/baking_sandstone_128.png",
+      "sha256": "d7f6fa8451c6ecffbc21d38c76e4706b9839aa52a3c5f89113c48962b3300d8d",
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "raw_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 6.544270833333333,
+        "edge_wrap_mean_rgb_difference_y": 8.28125,
+        "mean_adjacent_rgb_difference_x": 6.316252460629921,
+        "mean_adjacent_rgb_difference_y": 6.611056430446194
+      },
+      "prepared_edge_metrics": {
+        "edge_wrap_mean_rgb_difference_x": 3.59375,
+        "edge_wrap_mean_rgb_difference_y": 3.546875,
+        "mean_adjacent_rgb_difference_x": 6.298515419947506,
+        "mean_adjacent_rgb_difference_y": 6.5985482283464565
+      }
+    }
+  ]
+}

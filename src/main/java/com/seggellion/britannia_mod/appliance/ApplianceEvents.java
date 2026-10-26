@@ -33,7 +33,7 @@ public final class ApplianceEvents {
     @SubscribeEvent(priority=EventPriority.HIGH)
     public void controls(PlayerInteractEvent.RightClickBlock event){
         var state=event.getLevel().getBlockState(event.getPos());
-        if(!(state.getBlock() instanceof AppliancePartBlock||state.getBlock() instanceof ApplianceChimneyBlock))return;
+        if(!(state.getBlock() instanceof AppliancePartBlock||state.getBlock() instanceof ApplianceChimneyBlock||state.getBlock() instanceof ApplianceFragmentBlock))return;
         Player player=event.getEntity();ItemStack held=player.getItemInHand(event.getHand());
         boolean control=held.getItem() instanceof AxeItem||held.is(ApplianceRegistry.TINDER.get())||held.is(net.minecraft.world.item.Items.FLINT_AND_STEEL);
         boolean empty=event.getHand()==InteractionHand.MAIN_HAND&&held.isEmpty()&&player.isShiftKeyDown();
@@ -70,7 +70,7 @@ public final class ApplianceEvents {
     @SubscribeEvent
     public void unloaded(ChunkEvent.Unload event){
         if(event.getLevel() instanceof ServerLevel l)for(var e:ApplianceStructures.get(l).all())
-            if(e.cells.keySet().stream().anyMatch(p->(p.getX()>>4)==event.getChunk().getPos().x&&(p.getZ()>>4)==event.getChunk().getPos().z)){
+            if(ApplianceStructures.allPositions(e).stream().anyMatch(p->(p.getX()>>4)==event.getChunk().getPos().x&&(p.getZ()>>4)==event.getChunk().getPos().z)){
                 e.dirty=true;ApplianceBlockEntity root=ApplianceService.controller(l,e);if(root!=null){root.fuel.extinguish();root.synchronize();}ApplianceService.refresh(l,e,false);
             }
     }

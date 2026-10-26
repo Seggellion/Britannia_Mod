@@ -85,7 +85,7 @@ public final class ApplianceLifecycleGameTests {
                     check(!controller.invalidFuel&&controller.fuel.queuedTinder()==2&&controller.fuel.currentFuelTicks()==4321
                             &&!controller.fuel.ignited(),"Real restart replenished/burned paused partial fuel");
                     check(ApplianceService.matchesAll(level,entry),"Reloaded members differ from saved installation");
-                    check(!level.getBlockState(entry.terminal).getValue(ApplianceChimneyBlock.SMOKING),"Paused restart has stale terminal smoke");
+                    check(!ApplianceService.smoking(level.getBlockState(entry.terminal)),"Paused restart has stale terminal smoke");
                     check(!entry.creator.equals(owner.getUUID()),"Read phase must exercise a different current owner");
                     ItemStack flint=new ItemStack(Items.FLINT_AND_STEEL);
                     use(owner,root,flint);

@@ -40,7 +40,7 @@ public final class ApplianceVillaGameTests {
     private ApplianceVillaGameTests() {}
 
     @GameTest(template="appliance_empty", timeoutTicks=200, skyAccess=true)
-    public static void shippedTwoStoryVillaUpperFloorFlatAndStraightRoofRestore(GameTestHelper helper) throws Exception {
+    public static void shippedVillaClearFlatBayRestoresAndTightSlopedBayRefusesExpandedHood(GameTestHelper helper) throws Exception {
         var level=helper.getLevel();BlockPos origin=new BlockPos(143008,100,143008);
         StructureTemplate villa=new StructureTemplate();
         var resource=level.getServer().getResourceManager().getResource(ResourceLocation.fromNamespaceAndPath("britannia_mod","structures/two_story_villa.nbt")).orElseThrow();
@@ -68,13 +68,22 @@ public final class ApplianceVillaGameTests {
                 var variant=route==0?ApplianceVariant.COBBLESTONE_FIREPLACE:ApplianceVariant.SANDSTONE_FIREPLACE;
                 owner.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ApplianceRegistry.DEEDS.get(variant).get()));
                 var ray=owner.pick(owner.blockInteractionRange(),1,false);
+                if(route==1){
+                    // Geometry3's rear hood quarter reaches local z=11, y=6 plaster half-wall.
+                    // That wall is outside the finite approved masonry/roof adapter contract.
+                    // Preserve the house and deed rather than weakening policy to fit this old bay.
+                    check(!ApplianceService.requestPlacement(owner,root.below()),"Expanded hood silently replaced the tight villa plaster wall");
+                    check(owner.getMainHandItem().getCount()==1&&ApplianceStructures.get(level).at(root)==null,"Tight-bay refusal consumed a deed or left membership");
+                    for(var row:before.entrySet())check(level.getBlockState(row.getKey()).equals(row.getValue()),"Tight-bay refusal changed villa state at "+row.getKey());
+                    continue;
+                }
                 check(ApplianceService.requestPlacement(owner,root.below()),"Actual villa upper-storey route refused route="+route
                         +" ray="+ray.getType()+"/"+ray.getLocation()+(ray instanceof BlockHitResult hit?"/"+hit.getBlockPos()+"/"+hit.getDirection():"")
                         +" expected="+root.below()+" support="+level.getBlockState(root.below())+" eye="+owner.getEyePosition()+" facing="+owner.getDirection());
                 var e=ApplianceStructures.get(level).at(root);check(e!=null&&e.terminal.getY()==origin.getY()+10,"Villa cap did not terminate beyond actual roof");
                 BlockPos penetration=ApplianceGeometry.world(root,facing,new BlockPos(0,4,1));
                 var expected=route==0?ApplianceChimneyBlock.Section.FLAT:ApplianceChimneyBlock.Section.SLOPE;
-                check(level.getBlockState(penetration).getValue(ApplianceChimneyBlock.SECTION)==expected,"Actual villa roof was not replaced with correct transition");
+                check(level.getBlockState(penetration).getBlock() instanceof com.seggellion.britannia_mod.appliance.ApplianceFragmentBlock && e.profileY==penetration.getY() && (e.profileSlope!=null)==(expected==ApplianceChimneyBlock.Section.SLOPE),"Actual villa roof was not replaced with correct transition");
                 owner.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.IRON_AXE));
                 owner.gameMode.useItemOn(owner,level,owner.getMainHandItem(),InteractionHand.MAIN_HAND,
                         new BlockHitResult(Vec3.atLowerCornerOf(root).add(.5,.125,.5).relative(facing,.5),facing,root,false));
@@ -83,7 +92,7 @@ public final class ApplianceVillaGameTests {
                 for(var row:e.cells.entrySet())check(ApplianceRoofAdapter.capture(level.getBlockEntity(row.getKey())).equals(row.getValue().roofData()),"Villa roof payload changed");
                 owner.getInventory().clearContent();
             }
-            System.out.println("APPLIANCE_VILLA shipped13x10x13 two_story_villa; upper-floor roots local(9,4,8)N and(9,4,9)N; flat+straightthatch; all neighbor states restored; native rendering pending");
+            System.out.println("APPLIANCE_VILLA geometry3 shipped13x10x13: flat bay(9,4,8)N restores; tight sloped bay(9,4,9)N refuses expanded hood touching unapproved plaster half-wall; deed and all originals preserved; native rendering pending");
         }finally{
             var data=ApplianceStructures.get(level);
             for(var e:new java.util.ArrayList<>(data.all()))if(e.creator.equals(owner.getUUID())){

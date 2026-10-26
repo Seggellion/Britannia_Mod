@@ -55,6 +55,21 @@ public final class ApplianceService {
     /** Shared by request handler and registered-world fixtures; no client-supplied variant/count. */
     public static boolean place(ServerPlayer player,BlockPos support,Direction facing,ApplianceVariant variant){
         ServerLevel level=player.serverLevel();ItemStack held=player.getMainHandItem();
+        if(mutating()||player.isSpectator()||held.isEmpty()||!(held.getItem() instanceof ApplianceDeedItem deed)||deed.variant!=variant||!facing.getAxis().isHorizontal()||!player.canInteractWithBlock(support,.5))return false;
+        if(level.dimension()!=Level.OVERWORLD||!level.dimensionType().hasSkyLight()||level.dimensionType().hasCeiling()){tell(player,"This chimney needs the open Overworld sky.");return false;}
+        BlockPos root=support.above();StructureRecord house=HouseUtil.enclosingStructure(level,root);
+        if(!player.isCreative()&&(house==null||!player.getUUID().equals(house.getOwnerUuid()))){tell(player,"Place this inside a house you currently own.");return false;}
+        ApplianceStructures data=ApplianceStructures.get(level);if(data.quarantined()){tell(player,"The appliance journal contains recovery data.");return false;}
+        Installation e=ApplianceExpandedPlan.plan(level,player,root,facing,variant,house);if(e==null)return false;
+        Set<BlockPos> footprint=envelope(e);
+        for(Installation other:data.all())if(envelope(other).stream().anyMatch(footprint::contains)){tell(player,"This overlaps another installation or its retained wall contact.");return false;}
+        List<String> keys=footprint.stream().map(p->level.dimension().location()+":"+p.asLong()).sorted().toList();
+        if(keys.stream().anyMatch(CLAIMS::contains)){tell(player,"Another installation transaction is using this space.");return false;}
+        CLAIMS.addAll(keys);try{return mutation(()->applyPlacement(level,player,held,e,data,house));}finally{CLAIMS.removeAll(keys);}
+    }
+    /** Kept only as a documented geometry2 fixture seam; production deeds always place geometry3. */
+    static boolean placeLegacy(ServerPlayer player,BlockPos support,Direction facing,ApplianceVariant variant){
+        ServerLevel level=player.serverLevel();ItemStack held=player.getMainHandItem();
         if(mutating()||player.isSpectator()||held.isEmpty()||!(held.getItem() instanceof ApplianceDeedItem deed)
                 ||deed.variant!=variant||!facing.getAxis().isHorizontal()||!player.canInteractWithBlock(support,.5))return false;
         if(level.dimension()!=Level.OVERWORLD||!level.dimensionType().hasSkyLight()||level.dimensionType().hasCeiling()){tell(player,"This chimney needs the open Overworld sky.");return false;}
@@ -122,21 +137,22 @@ public final class ApplianceService {
                     ||!ApplianceRoofAdapter.capture(level.getBlockEntity(p)).equals(c.roofData()))return false;
             snapshots.add(BlockSnapshot.create(level.dimension(),level,p,Block.UPDATE_ALL));
         }
+        if(!contactsMatch(level,e)||e.retained.keySet().stream().anyMatch(p->!allowed(level,player,p,house)))return false;
         if(!data.add(e))return false;
         List<BlockPos> positions=new ArrayList<>(e.cells.keySet());
         Set<BlockPos> attempted=new HashSet<>();
         AppliancePlacementTransaction.Result result=AppliancePlacementTransaction.execute(positions.size(),positions.indexOf(e.root),new AppliancePlacementTransaction.Boundary(){
             public boolean stage(int index){
                 BlockPos p=positions.get(index);attempted.add(p);
-                return available(level,p)&&set(level,p,e.cells.get(p).placed(),STAGE_FLAGS);
+                return available(level,p)&&set(level,p,e.cells.get(p).placed(),STAGE_FLAGS)&&initializeFragment(level,e,p);
             }
             public boolean initializeRoot(){
                 if(!(level.getBlockEntity(e.root) instanceof ApplianceBlockEntity root)||root.installationId!=null)return false;
-                root.installationId=e.id;root.setChanged();
+                root.installationId=e.id;root.geometryVersion=e.geometryVersion;root.geometryPiece=e.geometryVersion==3?e.cells.get(e.root).fragment().getList("Pieces",net.minecraft.nbt.Tag.TAG_STRING).getString(0):null;root.setChanged();
                 return e.id.equals(root.installationId);
             }
             public boolean verifyAll(){
-                return matchesAll(level,e)&&sameAuthority(level,player,e)&&player.getMainHandItem()==held
+                return matchesAll(level,e)&&sameAuthority(level,player,e)&&envelope(e).stream().allMatch(p->allowed(level,player,p,house))&&player.getMainHandItem()==held
                         &&held.getCount()==sourceStack.getCount()&&ItemStack.isSameItemSameComponents(held,sourceStack);
             }
             public boolean vetoed(){
@@ -181,6 +197,7 @@ public final class ApplianceService {
                 var entity=level.getBlockEntity(p);
                 boolean uninitializedRoot=p.equals(e.root)&&now.equals(c.placed())
                         &&(entity==null||entity instanceof ApplianceBlockEntity root&&root.installationId==null);
+                if(now.equals(c.placed())&&c.placed().getBlock() instanceof ApplianceFragmentBlock&&(entity==null||entity instanceof ApplianceFragmentBlockEntity f&&f.installationId==null))uninitializedRoot=true;
                 if(matches(level,p,c,e)||uninitializedRoot)restored&=ApplianceRoofAdapter.restore(level,p,c.original(),c.roofData());
                 else restored=false;
             }catch(RuntimeException recoveryFailure){
@@ -196,9 +213,13 @@ public final class ApplianceService {
                 &&level.getChunkSource().getChunkNow(p.getX()>>4,p.getZ()>>4)!=null;
     }
     /** Exact-cell extension above this owner's house, never a global build-rights or region edit. */
-    private static boolean allowed(ServerLevel level,ServerPlayer player,BlockPos p,StructureRecord own){
+    static boolean allowed(ServerLevel level,ServerPlayer player,BlockPos p,StructureRecord own){
         if(!available(level,p)||!level.mayInteract(player,p))return false;
-        if(player.isCreative())return true;
+        if(player.isCreative()){
+            for(StructureRecord claim:StructureRegionManager.getStructuresInChunk(level.dimension(),p.getX()>>4,p.getZ()>>4)){
+                var b=claim.getFullBox();if(b!=null&&p.getX()+.5>=b.minX&&p.getX()+.5<b.maxX&&p.getZ()+.5>=b.minZ&&p.getZ()+.5<b.maxZ&&(own==null||!claim.getHouseUuid().equals(own.getHouseUuid())))return false;
+            }return true;
+        }
         if(own==null||!player.getUUID().equals(own.getOwnerUuid()))return false;
         boolean insideOwn=false;
         for(StructureRecord claim:StructureRegionManager.getStructuresInChunk(level.dimension(),p.getX()>>4,p.getZ()>>4)){
@@ -224,6 +245,7 @@ public final class ApplianceService {
         return current!=null&&e.house!=null&&e.house.equals(current.getHouseUuid())&&player.getUUID().equals(current.getOwnerUuid());
     }
     static Set<BlockPos> envelope(Installation e){
+        if(e.geometryVersion==3)return ApplianceStructures.allPositions(e);
         Set<BlockPos> positions=new LinkedHashSet<>(e.cells.keySet());
         e.cells.forEach((p,c)->{if(c.placed().hasProperty(ApplianceChimneyBlock.SECTION)&&c.placed().getValue(ApplianceChimneyBlock.SECTION)!=ApplianceChimneyBlock.Section.SHAFT)
             for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
@@ -241,17 +263,25 @@ public final class ApplianceService {
         if(now.getBlock()!=expected.getBlock())return false;
         if(now.hasProperty(AppliancePartBlock.PART)&&(!now.getValue(AppliancePartBlock.PART).equals(expected.getValue(AppliancePartBlock.PART))||now.getValue(AppliancePartBlock.FACING)!=expected.getValue(AppliancePartBlock.FACING)))return false;
         if(now.hasProperty(ApplianceChimneyBlock.SECTION)&&(now.getValue(ApplianceChimneyBlock.SECTION)!=expected.getValue(ApplianceChimneyBlock.SECTION)||now.getValue(ApplianceChimneyBlock.FACING)!=expected.getValue(ApplianceChimneyBlock.FACING)))return false;
+        if(now.getBlock() instanceof ApplianceFragmentBlock){
+            if(now.getValue(ApplianceFragmentBlock.TERMINAL)!=expected.getValue(ApplianceFragmentBlock.TERMINAL)||!(level.getBlockEntity(p) instanceof ApplianceFragmentBlockEntity f)||!e.id.equals(f.installationId)||!f.descriptor().equals(c.fragment()))return false;
+            BlockState underlay=fragmentUnderlay(e,p,c);if(!f.renderData().underlay().equals(underlay)||!f.renderData().roofData().equals(underlay.isAir()?new CompoundTag():c.roofData()))return false;
+        }
         return !p.equals(e.root)||(level.getBlockEntity(p) instanceof ApplianceBlockEntity root&&e.id.equals(root.installationId));
     }
-    public static boolean matchesAll(ServerLevel level,Installation e){for(var row:e.cells.entrySet())if(!available(level,row.getKey())||!matches(level,row.getKey(),row.getValue(),e))return false;return true;}
+    public static boolean matchesAll(ServerLevel level,Installation e){for(var row:e.cells.entrySet())if(!available(level,row.getKey())||!matches(level,row.getKey(),row.getValue(),e))return false;return contactsMatch(level,e);}
+    private static boolean contactsMatch(ServerLevel level,Installation e){for(var row:e.retained.entrySet()){BlockPos p=row.getKey();Cell c=row.getValue();if(!available(level,p)||!level.getBlockState(p).equals(c.original())||!ApplianceRoofAdapter.capture(level.getBlockEntity(p)).equals(c.roofData()))return false;}return true;}
+    private static BlockState fragmentUnderlay(Installation e,BlockPos p,Cell c){return p.getX()==e.terminal.getX()&&p.getZ()==e.terminal.getZ()?net.minecraft.world.level.block.Blocks.AIR.defaultBlockState():c.original();}
+    private static boolean initializeFragment(ServerLevel l,Installation e,BlockPos p){Cell c=e.cells.get(p);if(!(c.placed().getBlock() instanceof ApplianceFragmentBlock))return true;if(!(l.getBlockEntity(p) instanceof ApplianceFragmentBlockEntity f)||f.installationId!=null)return false;BlockState underlay=fragmentUnderlay(e,p,c);f.initialize(e.id,c.fragment(),underlay,underlay.isAir()?new CompoundTag():c.roofData());return true;}
     public static ApplianceBlockEntity controller(ServerLevel level,Installation e){
         return available(level,e.root)&&level.getBlockEntity(e.root) instanceof ApplianceBlockEntity a?a:null;
     }
+    public static boolean smoking(BlockState s){return s.hasProperty(ApplianceFragmentBlock.TERMINAL)?s.getValue(ApplianceFragmentBlock.TERMINAL)&&s.getValue(ApplianceFragmentBlock.LEVEL)>0:s.hasProperty(ApplianceChimneyBlock.SMOKING)&&s.getValue(ApplianceChimneyBlock.SMOKING)&&s.getValue(ApplianceChimneyBlock.LEVEL)>0;}
     public static boolean validateWithBudget(ServerLevel level,Installation e){
         long[] budget=BUDGETS.computeIfAbsent(level,l->new long[]{-1,0});long now=level.getGameTime();
         if(budget[0]!=now){budget[0]=now;budget[1]=0;}
-        int cost=e.cells.size()+level.getMaxBuildHeight()-e.terminal.getY()+envelope(e).size();
-        if(cost>1024||budget[1]+cost>4096){e.dirty=true;e.lastValidationReads=0;return false;}
+        int cost=e.cells.size()+(level.getMaxBuildHeight()-e.terminal.getY())*(e.geometryVersion==3?9:1)+envelope(e).size();
+        if(cost>(e.geometryVersion==3?8192:1024)||budget[1]+cost>65536){e.dirty=true;e.lastValidationReads=0;return false;}
         budget[1]+=cost;
         int reads=0;
         boolean valid=!ApplianceStructures.get(level).quarantined()&&e.status==Status.COMMITTED&&e.terminal.getY()+10<level.getMaxBuildHeight();
@@ -260,11 +290,12 @@ public final class ApplianceService {
             reads++;if(!matchesState(level,row.getKey(),row.getValue(),e,level.getBlockState(row.getKey()))){valid=false;break;}
         }
         if(valid&&e.house!=null){StructureRecord house=HouseUtil.enclosingStructure(level,e.root);valid=house!=null&&e.house.equals(house.getHouseUuid());}
-        if(valid)for(int y=e.terminal.getY()+1;y<level.getMaxBuildHeight();y++){
-            BlockPos p=new BlockPos(e.terminal.getX(),y,e.terminal.getZ());if(!available(level,p)){valid=false;break;}
-            reads++;BlockState state=level.getBlockState(p);if(!state.isAir()||!state.getFluidState().isEmpty()){valid=false;break;}
+        if(valid)sky:for(BlockPos column:ApplianceStructures.skyPositions(e))for(int y=e.terminal.getY()+1;y<level.getMaxBuildHeight();y++){
+            BlockPos p=new BlockPos(column.getX(),y,column.getZ());if(!available(level,p)){valid=false;break sky;}
+            reads++;BlockState state=level.getBlockState(p);if(!state.isAir()||!state.getFluidState().isEmpty()){valid=false;break sky;}
         }
-        if(valid)for(BlockPos p:envelope(e))if(!e.cells.containsKey(p)){
+        if(valid&&e.geometryVersion==3){reads+=e.retained.size();valid=contactsMatch(level,e);}
+        if(valid&&e.geometryVersion==2)for(BlockPos p:envelope(e))if(!e.cells.containsKey(p)){
             if(!available(level,p)){valid=false;break;}
             reads++;BlockState state=level.getBlockState(p);if(!state.isAir()&&!ApplianceRoofAdapter.supports(state,level.getBlockEntity(p))){valid=false;break;}
         }
@@ -274,7 +305,10 @@ public final class ApplianceService {
     public static void refresh(ServerLevel level,Installation e,boolean burning){
         mutation(()->{ApplianceBlockEntity root=controller(level,e);
             boolean wood=root!=null&&root.fuel.hasWood();ApplianceVisual visual=burning?ApplianceVisual.LIT:wood?ApplianceVisual.LOADED:ApplianceVisual.EMPTY;
-            e.cells.forEach((p,c)->{if(available(level,p)){BlockState s=level.getBlockState(p);if(matchesState(level,p,c,e,s)){BlockState n=s;if(s.hasProperty(AppliancePartBlock.VISUAL))n=s.setValue(AppliancePartBlock.VISUAL,visual);if(s.hasProperty(ApplianceChimneyBlock.SMOKING))n=s.setValue(ApplianceChimneyBlock.SMOKING,burning&&p.equals(e.terminal));if(n!=s)level.setBlock(p,n,VISUAL_FLAGS);}}});
+            int fire=burning&&root!=null?root.fireLevel():0;
+            e.cells.forEach((p,c)->{if(available(level,p)){BlockState s=level.getBlockState(p);if(matchesState(level,p,c,e,s)){BlockState n=s;if(s.hasProperty(AppliancePartBlock.VISUAL))n=s.setValue(AppliancePartBlock.VISUAL,visual);if(s.hasProperty(ApplianceRootBlock.FIRE_LEVEL))n=n.setValue(ApplianceRootBlock.FIRE_LEVEL,fire);if(s.hasProperty(ApplianceChimneyBlock.SMOKING))n=n.setValue(ApplianceChimneyBlock.SMOKING,burning&&p.equals(e.terminal));if(s.hasProperty(ApplianceChimneyBlock.LEVEL))n=n.setValue(ApplianceChimneyBlock.LEVEL,p.equals(e.terminal)?fire:0);if(s.hasProperty(ApplianceFragmentBlock.LEVEL))n=n.setValue(ApplianceFragmentBlock.LEVEL,p.equals(e.terminal)?fire:0);if(n!=s)level.setBlock(p,n,VISUAL_FLAGS);}}});
+            Cell terminalCell=e.cells.get(e.terminal);
+            if(terminalCell!=null&&available(level,e.terminal)&&matches(level,e.terminal,terminalCell,e)&&level.getBlockEntity(e.terminal) instanceof ApplianceFragmentBlockEntity f)f.synchronizeFuel(root,e.variant.kind(),burning);
             if(burning&&available(level,e.terminal))level.scheduleTick(e.terminal,level.getBlockState(e.terminal).getBlock(),100);
             return null;});
     }
@@ -287,7 +321,7 @@ public final class ApplianceService {
     public static void dirtyNear(ServerLevel level,BlockPos changed){
         if(mutating())return;
         for(Installation e:ApplianceStructures.get(level).affected(changed)){
-            boolean column=changed.getX()==e.terminal.getX()&&changed.getZ()==e.terminal.getZ()
+            boolean column=ApplianceStructures.skyPositions(e).stream().anyMatch(p->p.getX()==changed.getX()&&p.getZ()==changed.getZ())
                     &&changed.getY()>=e.root.getY()+e.variant.kind().height();
             if(column||envelope(e).contains(changed)){e.dirty=true;ApplianceBlockEntity root=controller(level,e);if(root!=null){root.fuel.extinguish();root.synchronize();}refresh(level,e,false);}
         }
@@ -328,13 +362,13 @@ public final class ApplianceService {
                         Cell c=e.cells.get(p);if(!available(level,p)){rolled=false;continue;}
                         if(matches(level,p,c,e))continue;
                         if(level.getBlockState(p).equals(c.original())&&ApplianceRoofAdapter.capture(level.getBlockEntity(p)).equals(c.roofData()))
-                            rolled&=set(level,p,c.placed(),Block.UPDATE_CLIENTS|STAGE_FLAGS);
+                            rolled&=set(level,p,c.placed(),Block.UPDATE_CLIENTS|STAGE_FLAGS)&&initializeFragment(level,e,p);
                         else rolled=false;
                     }catch(RuntimeException recoveryFailure){rolled=false;LOG.error("Appliance teardown rollback {} could not recover {}: {}",e.id,p,recoveryFailure.toString());}
                 }
                 ApplianceBlockEntity controller=controller(level,e);
                 if(controller!=null&&(controller.installationId==null||e.id.equals(controller.installationId))){
-                    controller.installationId=e.id;controller.fuel=ApplianceFuel.restore(fuel);controller.fuel.extinguish();controller.synchronize();
+                    controller.installationId=e.id;controller.geometryVersion=e.geometryVersion;controller.fuel=ApplianceFuel.restore(fuel);controller.fuel.extinguish();controller.synchronize();
                 }else rolled=false;
                 rolled&=matchesAll(level,e);
                 e.status=rolled?Status.COMMITTED:Status.DAMAGED;e.dirty=true;data.setDirty();refresh(level,e,false);
@@ -388,7 +422,11 @@ public final class ApplianceService {
                 BlockState state=level.getBlockState(p);
                 if(state.getBlock() instanceof AppliancePartBlock part&&part.variant==block.variant
                         &&state.getValue(AppliancePartBlock.FACING)==facing&&state.getValue(AppliancePartBlock.PART)==ApplianceGeometry.index(block.variant.kind(),local))
-                    level.setBlock(p,state.setValue(AppliancePartBlock.VISUAL,wood?ApplianceVisual.LOADED:ApplianceVisual.EMPTY),VISUAL_FLAGS);
+                {
+                    BlockState off=state.setValue(AppliancePartBlock.VISUAL,wood?ApplianceVisual.LOADED:ApplianceVisual.EMPTY);
+                    if(off.hasProperty(ApplianceRootBlock.FIRE_LEVEL))off=off.setValue(ApplianceRootBlock.FIRE_LEVEL,0);
+                    level.setBlock(p,off,VISUAL_FLAGS);
+                }
             }
             return null;
         });

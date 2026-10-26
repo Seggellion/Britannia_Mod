@@ -76,7 +76,7 @@ public final class ApplianceVisualFixture {
     private static final List<String> VIEWS = List.of(
             "front", "side", "back", "oblique", "inside", "outside", "cap");
     private static final List<String> STATES = List.of(
-            "empty", "loaded", "lit", "extinguished", "exhausted");
+            "empty", "loaded", "lit", "extinguished", "exhausted", "level1", "level5", "level10");
     private static final List<String> SLOPE_FAMILIES = List.of("cedar", "thatch", "tile", "slate");
     private static final List<String> FACINGS = List.of("north", "east", "south", "west");
 
@@ -89,6 +89,8 @@ public final class ApplianceVisualFixture {
                 .then(Commands.literal("prepare").executes(c -> run(c.getSource(), "prepare", -1, "")))
                 .then(Commands.literal("install").executes(c -> run(c.getSource(), "install", -1, "")))
                 .then(Commands.literal("status").executes(c -> run(c.getSource(), "status", -1, "")))
+                .then(Commands.literal("arm").then(Commands.argument("slot",IntegerArgumentType.integer(0,3))
+                        .then(Commands.argument("gesture",StringArgumentType.word()).executes(c->run(c.getSource(),"arm",IntegerArgumentType.getInteger(c,"slot"),StringArgumentType.getString(c,"gesture"))))))
                 .then(Commands.literal("redeed")
                         .then(Commands.argument("slot", IntegerArgumentType.integer(0, 3))
                                 .executes(c -> run(c.getSource(), "redeed", IntegerArgumentType.getInteger(c, "slot"), ""))))
@@ -145,6 +147,7 @@ public final class ApplianceVisualFixture {
                         view(player, data, 0, "oblique");
                     }
                     case "state" -> state(player, data, slot, argument);
+                    case "arm" -> arm(player,data,slot,argument);
                     case "view" -> view(player, data, slot, argument);
                     case "content" -> content(player, data, slot, argument);
                     case "roof" -> replaceRoof(player, data, slot, argument);
@@ -376,7 +379,7 @@ public final class ApplianceVisualFixture {
     }
 
     private static void state(ServerPlayer player, FixtureData data, int slot, String state) {
-        require(STATES.contains(state), "State must be empty, loaded, lit, extinguished or exhausted.");
+        require(STATES.contains(state), "Unknown fixture fuel state.");
         if ("empty".equals(state)) {
             if (entry(player, data, slot) != null) redeed(player, data, slot);
             install(player, data, slot);
@@ -391,6 +394,12 @@ public final class ApplianceVisualFixture {
                 if (!controller.fuel.hasWood()) click(player, e, new ItemStack(ApplianceRegistry.TINDER.get()));
                 if (!controller.fuel.ignited()) click(player, e, new ItemStack(Items.FLINT_AND_STEEL));
                 require(controller.fuel.ignited(), "Ignition refused; inspect flue/ownership feedback.");
+                if(state.startsWith("level")){
+                    int target=Integer.parseInt(state.substring(5));
+                    require(controller.fireLevel()<=target,"Clear/reset the fixture before requesting a lower level; no fuel is silently removed.");
+                    for(int added=0;controller.fireLevel()<target&&added<10;added++)click(player,e,new ItemStack(ApplianceRegistry.TINDER.get()));
+                    require(controller.fireLevel()==target,"Native stoking failed to reach the requested fuel-derived band.");
+                }
                 if ("exhausted".equals(state)) {
                     // Deliberate state-setup acceleration, not a claim of wall-clock timing evidence.
                     int consumed = 0;
@@ -484,6 +493,23 @@ public final class ApplianceVisualFixture {
         player.teleportTo(front.x, root.getY() + rise, front.z);
         SurvivalZoneHandler.applyTo(player);
     }
+    /** Test setup only: equip/aim. The client driver must perform the native use and packets. */
+    private static void arm(ServerPlayer player,FixtureData data,int slot,String gesture){
+        require(List.of("deed","tinder","flint","axe","empty").contains(gesture),"Unknown native wire gesture");
+        BlockPos root=root(data,slot);var e=entry(player,data,slot);Direction facing=e==null?data.facing(slot):e.facing;
+        require((e==null)==gesture.equals("deed"),"Deed needs an empty slot; controls need an existing installation");
+        standForUse(player,root,facing,0);BlockPos target;Direction face;Vec3 hit;
+        if(gesture.equals("deed")){target=root.below();face=Direction.UP;hit=Vec3.atCenterOf(target).relative(Direction.UP,.5);}
+        else{
+            boolean hearth=e.geometryVersion==3&&e.variant.kind()==ApplianceKind.FIREPLACE;
+            target=hearth?ApplianceGeometry.world(root,facing,new BlockPos(0,0,-1)):root;face=facing;
+            hit=hearth?Vec3.atLowerCornerOf(target).add(.5,.125,.5):Vec3.atCenterOf(root).relative(facing,.5).multiply(1,0,1).add(0,root.getY()+.125,0);
+        }
+        ItemStack held=switch(gesture){case "deed"->new ItemStack(ApplianceRegistry.DEEDS.get(ApplianceVariant.values()[slot]).get());case "tinder"->new ItemStack(ApplianceRegistry.TINDER.get());case "flint"->new ItemStack(Items.FLINT_AND_STEEL);case "axe"->new ItemStack(Items.IRON_AXE);default->ItemStack.EMPTY;};
+        player.setItemInHand(InteractionHand.MAIN_HAND,held);player.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
+        player.lookAt(EntityAnchorArgument.Anchor.EYES,hit);player.setOldPosAndRot();player.containerMenu.broadcastChanges();
+        data.armedPos=target;data.armedFace=face;data.armedHit=hit;data.armedGesture=gesture;
+    }
 
     private static void view(ServerPlayer player, FixtureData data, int slot, String view) {
         require(VIEWS.contains(view), "View must be " + String.join(", ", VIEWS));
@@ -573,6 +599,7 @@ public final class ApplianceVisualFixture {
         result.addProperty("origin", data.origin.toShortString());
         result.addProperty("last_successful_redeed_slot", data.lastTeardown);
         result.addProperty("last_restored_cell_count", data.restoredCells);
+        if(data.armedPos!=null){result.addProperty("armed_pos",data.armedPos.toShortString());result.addProperty("armed_face",data.armedFace.getSerializedName());result.addProperty("armed_gesture",data.armedGesture);JsonArray armedHit=new JsonArray();armedHit.add(data.armedHit.x);armedHit.add(data.armedHit.y);armedHit.add(data.armedHit.z);result.add("armed_hit",armedHit);}
         Properties build = new Properties();
         try (InputStream in = ApplianceVisualFixture.class.getResourceAsStream("/britannia_mod_build.properties")) {
             if (in != null) build.load(in);
@@ -600,10 +627,12 @@ public final class ApplianceVisualFixture {
             if (e != null) {
                 row.addProperty("installation_uuid", e.id.toString()); row.addProperty("terminal", e.terminal.toShortString());
                 row.addProperty("status", e.status.name()); row.addProperty("dirty", e.dirty);
+                row.addProperty("geometry_version",e.geometryVersion);row.addProperty("owned_cells",e.cells.size());row.addProperty("retained_contacts",e.retained.size());
                 if (player.serverLevel().getBlockEntity(e.root) instanceof ApplianceBlockEntity root) {
                     row.addProperty("controller_present", true);
                     row.addProperty("queued_tinder", root.fuel.queuedTinder());
                     row.addProperty("current_fuel_ticks", root.fuel.currentFuelTicks()); row.addProperty("ignited", root.fuel.ignited());
+                    row.addProperty("fire_level",root.fireLevel());row.addProperty("heat_output_01",root.heatOutput01());
                 } else row.addProperty("controller_present", false);
                 if (v.kind() == ApplianceKind.OVEN) row.addProperty("cavity_content",
                         player.serverLevel().getBlockState(ApplianceGeometry.cavity(e.root, e.facing)).toString());
@@ -626,6 +655,7 @@ public final class ApplianceVisualFixture {
         final String[] slopeFamilies = {"cedar", "thatch"};
         final String[] facings = {"north", "north", "north", "north"};
         int lastTeardown = -1, restoredCells;
+        BlockPos armedPos;Direction armedFace;Vec3 armedHit;String armedGesture;
 
         String slopeFamily(int slot) {
             require(slot == 2 || slot == 3, "Only slots 2 and 3 have switchable slope roofs.");

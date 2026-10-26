@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "status": "generated source authoring; not yet mapped or native accepted",
+  "baseline": {
+    "branch": "patch-19",
+    "head": "4a4ec256b8df05373ec1244c0070a3254814264b"
+  },
+  "tool": {
+    "name": "image_gen.imagegen",
+    "mode": "built-in reference-guided generation",
+    "model": "tool-selected; no model identifier exposed",
+    "seed": "not exposed",
+    "api_cli_fallback": false,
+    "calls": 4,
+    "transparent_background": false
+  },
+  "input_roles": [
+    {
+      "path": "content/appliances/references/fireplace.png",
+      "role": "approved stone character and hearth reference",
+      "original_path": "C:/Users/dusti/Downloads/fireplace.png"
+    },
+    {
+      "path": "content/appliances/references/oven.png",
+      "role": "approved stone character and quiet baking ledge reference",
+      "original_path": "C:/Users/dusti/Downloads/oven.png"
+    },
+    {
+      "path": "run/appliance-visual-acceptance/screenshots/appliance-20261026T210458Z-af8f202c/051-cobblestone_oven-content-cake-close.png",
+      "role": "current result and stone-scale/arch defect counterexample",
+      "archived_path": "content/appliances/corrective/materials/inputs/current-native-051.png"
+    },
+    {
+      "path": "src/main/resources/assets/britannia_mod/textures/block/structure/sandstone/custom_sandstone_brick_0.png",
+      "role": "existing sandstone palette/material identity; sandstone calls only",
+      "archived_path": "content/appliances/corrective/materials/inputs/existing-sandstone-64.png"
+    }
+  ],
+  "assets": [
+    {
+      "id": "fieldstone",
+      "source": "source/fieldstone.png",
+      "prompt": "prompts/fieldstone.txt",
+      "original_tool_path": "C:/Users/dusti/.codex/generated_images/01a1795d-115b-7ae2-b902-08a96906b7ce/exec-fb91ae01-06aa-4439-b895-11f17240aa0f.png",
+      "tool_output_hint": "Generated images are saved to C:\\Users\\dusti\\.codex\\generated_images\\01a1795d-115b-7ae2-b902-08a96906b7ce as C:\\Users\\dusti\\.codex\\generated_images\\01a1795d-115b-7ae2-b902-08a96906b7ce\\exec-fb91ae01-06aa-4439-b895-11f17240aa0f.png by default.\nIf you need to use a generated image at another path, copy it and leave the original in place unless the user explicitly asks you to delete it.\nThe generated image is already displayed to the user. There is no need to render it in the final response as a Markdown image or file link.",
+      "input_indices": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "sandstone",
+      "source": "source/sandstone.png",
+      "prompt": "prompts/sandstone.txt",
+      "original_tool_path": "C:/Users/dusti/.codex/generated_images/01a1795d-115b-7ae2-b902-08a96906b7ce/exec-6a235c71-5071-4d52-8671-d8c649b38c76.png",
+      "tool_output_hint": "Generated images are saved to C:\\Users\\dusti\\.codex\\generated_images\\01a1795d-115b-7ae2-b902-08a96906b7ce as C:\\Users\\dusti\\.codex\\generated_images\\01a1795d-115b-7ae2-b902-08a96906b7ce\\exec-6a235c71-5071-4d52-8671-d8c649b38c76.png by default.\nIf you need to use a generated image at another path, copy it and leave the original in place unless the user explicitly asks you to delete it.\nThe generated image is already displayed to the user. There is no need to render it in the final response as a Markdown image or file link.",
+      "input_indices": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "id": "baking_stone",
+      "source": "source/baking_stone.png",
+      "prompt": "prompts/baking_stone.txt",
+      "original_tool_path": "C:/Users/dusti/.codex/generated_images/01a1795d-115b-7ae2-b902-08a96906b7ce/exec-ade09f09-cc1c-4d12-85b0-666c018b446a.png",
+      "tool_output_hint": "Generated images are saved to C:\\Users\\dusti\\.codex\\generated_images\\01a1795d-115b-7ae2-b902-08a96906b7ce as C:\\Users\\dusti\\.codex\\generated_images\\01a1795d-115b-7ae2-b902-08a96906b7ce\\exec-ade09f09-cc1c-4d12-85b0-666c018b446a.png by default.\nIf you need to use a generated image at another path, copy it and leave the original in place unless the user explicitly asks you to delete it.\nThe generated image is already displayed to the user. There is no need to render it in the final response as a Markdown image or file link.",
+      "input_indices": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "baking_sandstone",
+      "source": "source/baking_sandstone.png",
+      "prompt": "prompts/baking_sandstone.txt",
+      "original_tool_path": "C:/Users/dusti/.codex/generated_images/01a1795d-115b-7ae2-b902-08a96906b7ce/exec-5b1f8540-0ea4-44bb-be2f-af99962e2040.png",
+      "tool_output_hint": "Generated images are saved to C:\\Users\\dusti\\.codex\\generated_images\\01a1795d-115b-7ae2-b902-08a96906b7ce as C:\\Users\\dusti\\.codex\\generated_images\\01a1795d-115b-7ae2-b902-08a96906b7ce\\exec-5b1f8540-0ea4-44bb-be2f-af99962e2040.png by default.\nIf you need to use a generated image at another path, copy it and leave the original in place unless the user explicitly asks you to delete it.\nThe generated image is already displayed to the user. There is no need to render it in the final response as a Markdown image or file link.",
+      "input_indices": [
+        0,
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "review": {
+    "fieldstone": "Angular fitted planar stones with narrow subdued joints; source-scale and edge repeats require comparison.",
+    "sandstone": "Distinct buff sandy dressed treatment; generated3-4 stone lengths across. Include explicit2x repeat candidate for6-8 across world-block scale.",
+    "baking_stone": "Quiet warm-gray continuous stone, no conspicuous mortar or cobbles.",
+    "baking_sandstone": "Quiet honey-buff continuous refractory surface, no conspicuous joints.",
+    "qualification": "Generated sources and static contact sheets are authoring evidence only. Runtime selection, proper floor UV assignment, native empty/occupied review and map-scale/tiling acceptance remain pending."
+  }
+}

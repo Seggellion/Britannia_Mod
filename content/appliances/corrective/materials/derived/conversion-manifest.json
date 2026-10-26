@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "outputs": [
+    {
+      "path": "candidates/baking_sandstone_128.png",
+      "sha256": "d7f6fa8451c6ecffbc21d38c76e4706b9839aa52a3c5f89113c48962b3300d8d"
+    },
+    {
+      "path": "candidates/baking_sandstone_128_raw.png",
+      "sha256": "28370058d69f6d59b3d62f4ec7715a0e7a18237ea04d40e295f7fd13f594b215"
+    },
+    {
+      "path": "candidates/baking_sandstone_64.png",
+      "sha256": "fb77933b3b9299fc90bd921b93ff747eb7f28db6151642d3b087a1abdc9c9138"
+    },
+    {
+      "path": "candidates/baking_sandstone_64_raw.png",
+      "sha256": "6a522056df5eb074ca3134cad9e250b9661b524f1bf2a25c9026439d38979086"
+    },
+    {
+      "path": "candidates/baking_stone_128.png",
+      "sha256": "6f4c7d6cf3c4fa01f8d60017d63cbc03696c69500d51a0476252d69f8d0f3249"
+    },
+    {
+      "path": "candidates/baking_stone_128_raw.png",
+      "sha256": "b73138965bb7d63e1ae1adadc11e6c1ee01ef1b0ea3674519e5d3f2d91e8d8db"
+    },
+    {
+      "path": "candidates/baking_stone_64.png",
+      "sha256": "088e5e87f6061ef0f42643c011d514aa45fb25b493e332cd83b17724ffe4e809"
+    },
+    {
+      "path": "candidates/baking_stone_64_raw.png",
+      "sha256": "31b8d3e280f563766e0b45ff2f40766df567b1c4959a6e22e9fc4f4a82904b4e"
+    },
+    {
+      "path": "candidates/fieldstone_128.png",
+      "sha256": "749b0022fedb6a0967e4f0c130bad63870fa393eb2025021a4726bc165d2174d"
+    },
+    {
+      "path": "candidates/fieldstone_128_raw.png",
+      "sha256": "94a59286cf3c8ce4ce58309d528aaea64dd413ca25f54f8ae636cb7142512098"
+    },
+    {
+      "path": "candidates/fieldstone_64.png",
+      "sha256": "cdbd0068a2f00edc28b1b4947285ca4abf2ef96d039988caaf826afba6ba55ae"
+    },
+    {
+      "path": "candidates/fieldstone_64_raw.png",
+      "sha256": "60a2744dae07339caaa1065abd45284240370d16e388ea1f123904fbe7c22a91"
+    },
+    {
+      "path": "candidates/sandstone_128.png",
+      "sha256": "0b08c3eb7d0028b96c74e15866731389dde40b421d4f2ca2ad4444f64f3f8f38"
+    },
+    {
+      "path": "candidates/sandstone_128_raw.png",
+      "sha256": "8aa4fcd10ecaaa3dbb769f1088f8f8844d2615def14c01c1baed07a9cefa23bb"
+    },
+    {
+      "path": "candidates/sandstone_64.png",
+      "sha256": "8abc1c401374c1b3e44d77c7696619c1a0574fbce11042d2c0d0dd01f823f7f4"
+    },
+    {
+      "path": "candidates/sandstone_64_raw.png",
+      "sha256": "b4db5855600ce6d680c1f9e1c6c3c0ff31c689726bfcd2d5654097318bf7ffa8"
+    },
+    {
+      "path": "conversion.json",
+      "sha256": "b2e23326e52fdc468e4f6c45718b7f8318e8e36ca5e989260e7537ed7c9312a1"
+    },
+    {
+      "path": "previews/baking_sandstone_comparison.png",
+      "sha256": "4f3409688a043140e9302df0dae9edce8bf0dac981b00f2ee4c2c43786abbdec"
+    },
+    {
+      "path": "previews/baking_sandstone_repeat.png",
+      "sha256": "d1d90ec1efada4dd8035b872931ed63ba231f51fca63433f5ca2dbe359d67f52"
+    },
+    {
+      "path": "previews/baking_stone_comparison.png",
+      "sha256": "f7448743bd075007c2b1e4672d1868a32121d5245c8a3292793b69ce607538a9"
+    },
+    {
+      "path": "previews/baking_stone_repeat.png",
+      "sha256": "4cd31f55c1f4c9674c93684bfb3d6511894e1289c757ef6dc2548aa60b720d3e"
+    },
+    {
+      "path": "previews/fieldstone_comparison.png",
+      "sha256": "58f22b7e1086cd5c6e583bf231c127805ba63ab727e8b1fc6341f68ec26fc87f"
+    },
+    {
+      "path": "previews/fieldstone_repeat.png",
+      "sha256": "9d68c31e793e2c2552b4fdcbad43d91e357f5ca448383eaac7668af430184a7e"
+    },
+    {
+      "path": "previews/sandstone_comparison.png",
+      "sha256": "e1bc1ba3256b655b0128d70d0ef3d6c9fec9f934bed11781eded5e3751d284bc"
+    },
+    {
+      "path": "previews/sandstone_repeat.png",
+      "sha256": "a6486d7e0b78a846fae61437b3ad71716e973016f2a0ad6856824ff1055c205a"
+    }
+  ]
+}

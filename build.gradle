@@ -68,6 +68,11 @@ runs {
         }
         systemProperty "neoforge.enabledGameTestNamespaces", providers.gradleProperty('gameTestNamespaces').getOrElse(mod_id)
         arguments "--username", providers.gradleProperty('applianceClientUsername').getOrElse("Dev")
+        def correctiveMode = providers.gradleProperty('applianceCorrectiveMode').getOrElse('')
+        if (!(correctiveMode in ['', 'corrective', 'correctiveall', 'wire'])) {
+            throw new GradleException('Unknown disposable appliance qualification mode')
+        }
+        systemProperty 'britannia.applianceCorrectiveMode', correctiveMode
         if (providers.gradleProperty('applianceQuickPlayWorld').isPresent()) {
             def applianceWorld = providers.gradleProperty('applianceQuickPlayWorld').get()
             if (!applianceWorld.startsWith('Appliance') || applianceWorld.contains('/') || applianceWorld.contains('\\')) {

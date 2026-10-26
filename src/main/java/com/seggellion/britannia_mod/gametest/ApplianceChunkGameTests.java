@@ -156,7 +156,7 @@ public final class ApplianceChunkGameTests {
                             && !rootChunk.equals(wingChunk), "fixture is not a local15/16 boundary");
             level.getChunk(root); // Explicit setup loads, outside production queries.
             level.getChunk(wing);
-            for (int x = -1; x <= 1; x++) for (int z = 0; z <= 1; z++) {
+            for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
                 BlockPos pos = root.offset(x, -1, z);
                 supports.add(pos);
                 level.setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);

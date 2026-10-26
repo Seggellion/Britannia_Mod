@@ -124,15 +124,10 @@ public final class ApplianceGeometry {
             result = Shapes.or(result, Shapes.box(-0.12500000, -0.21875000, 1.00000000, 1.12500000, 0.09375000, 1.12500000));
           }
           case "cap" -> {
-            result = Shapes.or(result, Shapes.box(0.00000000, 0.00000000, 0.00000000, 1.00000000, 0.25000000, 1.00000000));
-            result = Shapes.or(result, Shapes.box(0.00000000, 0.25000000, 0.00000000, 0.25000000, 0.81250000, 1.00000000));
-            result = Shapes.or(result, Shapes.box(0.75000000, 0.25000000, 0.00000000, 1.00000000, 0.81250000, 1.00000000));
-            result = Shapes.or(result, Shapes.box(0.25000000, 0.25000000, 0.00000000, 0.75000000, 0.81250000, 0.25000000));
-            result = Shapes.or(result, Shapes.box(0.25000000, 0.25000000, 0.75000000, 0.75000000, 0.81250000, 1.00000000));
-            result = Shapes.or(result, Shapes.box(-0.12500000, 0.81250000, -0.12500000, 0.25000000, 1.00000000, 1.12500000));
-            result = Shapes.or(result, Shapes.box(0.75000000, 0.81250000, -0.12500000, 1.12500000, 1.00000000, 1.12500000));
-            result = Shapes.or(result, Shapes.box(0.25000000, 0.81250000, -0.12500000, 0.75000000, 1.00000000, 0.25000000));
-            result = Shapes.or(result, Shapes.box(0.25000000, 0.81250000, 0.75000000, 0.75000000, 1.00000000, 1.12500000));
+            result = Shapes.or(result, Shapes.box(0.00000000, 0.00000000, 0.00000000, 0.25000000, 1.00000000, 1.00000000));
+            result = Shapes.or(result, Shapes.box(0.75000000, 0.00000000, 0.00000000, 1.00000000, 1.00000000, 1.00000000));
+            result = Shapes.or(result, Shapes.box(0.25000000, 0.00000000, 0.00000000, 0.75000000, 1.00000000, 0.25000000));
+            result = Shapes.or(result, Shapes.box(0.25000000, 0.00000000, 0.75000000, 0.75000000, 1.00000000, 1.00000000));
           }
           default -> result = Shapes.block();
         }

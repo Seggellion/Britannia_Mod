@@ -36,6 +36,7 @@ public final class ApplianceRoofAdapter {
             Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
 
     private static final Set<String> FULL_FLOORS = Set.of(
+            "britannia_mod:cobblestone_wall","britannia_mod:stone_wall","britannia_mod:dark_stone_wall","britannia_mod:sandstone_wall","britannia_mod:brick_wall",
             "britannia_mod:wooden_plank_floor",
             "britannia_mod:wooden_board_floor",
             // Interior floor, not the permanent perimeter: see the house_foundation tag.
@@ -177,7 +178,7 @@ public final class ApplianceRoofAdapter {
         return isSlope(state) ? state.getValue(StairBlock.FACING) : Direction.NORTH;
     }
 
-    private static boolean supportedState(BlockState state) {
+    static boolean supportedState(BlockState state) {
         return supportedState(id(state), state, state.is(ModTags.Blocks.HOUSE_FOUNDATION));
     }
 

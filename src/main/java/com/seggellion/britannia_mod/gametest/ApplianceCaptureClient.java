@@ -61,6 +61,8 @@ public final class ApplianceCaptureClient {
                 .then(Commands.literal("suite").executes(c -> start(false)))
                 .then(Commands.literal("repairs").executes(c -> start(true)))
                 .then(Commands.literal("facings").executes(c -> start(true, true)))
+                .then(Commands.literal("corrective").executes(c -> start(true,false,1)))
+                .then(Commands.literal("correctiveall").executes(c -> start(true,false,2)))
                 .then(Commands.literal("stop").executes(c -> {
                     if (active != null) active.abort("Stopped explicitly by operator");
                     else message("No appliance capture suite is active.");
@@ -78,12 +80,15 @@ public final class ApplianceCaptureClient {
     }
 
     private static int start(boolean repairs, boolean facings) {
+        return start(repairs,facings,0);
+    }
+    private static int start(boolean repairs,boolean facings,int corrective){
         if (active != null) { message("A capture suite is already active; stop it before starting another."); return 0; }
         Suite suite = null;
         try {
             Minecraft mc = Minecraft.getInstance();
             require(allowedWorld(mc), "Use an unpublished singleplayer Overworld named Appliance…");
-            suite = new Suite(mc, repairs, facings);
+            suite = new Suite(mc, repairs, facings,corrective);
             suite.prepare();
             active = suite;
             message("Native appliance capture started: " + suite.steps.size() + " views; keep the world unpaused. " + suite.folder);
@@ -128,6 +133,7 @@ public final class ApplianceCaptureClient {
         private final Minecraft mc;
         private final boolean repairs;
         private final boolean facings;
+        private final int corrective;
         private final String id = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
                 .format(Instant.now()) + "-" + UUID.randomUUID().toString().substring(0, 8);
         private final String folder;
@@ -151,11 +157,12 @@ public final class ApplianceCaptureClient {
         private boolean screenshotPending;
         private boolean finished;
 
-        Suite(Minecraft mc, boolean repairs, boolean facings) {
+        Suite(Minecraft mc, boolean repairs, boolean facings,int corrective) {
             this.mc = mc;
             this.repairs = repairs;
             this.facings = facings;
-            folder = "appliance-" + (facings ? "facings-" : repairs ? "repairs-" : "") + id;
+            this.corrective=corrective;
+            folder = "appliance-" + (corrective>0?"corrective"+corrective+"-":facings ? "facings-" : repairs ? "repairs-" : "") + id;
             previousHideGui = mc.options.hideGui;
             previousPauseOnLostFocus = mc.options.pauseOnLostFocus;
             previousCamera = mc.options.getCameraType();
@@ -201,7 +208,8 @@ public final class ApplianceCaptureClient {
                     : "Prepared fixture is north-facing. Side/back camera views do not establish other placement facings.");
             provenance.addProperty("interaction_scope", "Fixture actions traverse server native interaction APIs; this suite sends fixture/TP commands, not a client deed-use packet.");
             provenance.addProperty("review_status", "Captured pixels require visual inspection; capture success alone is not visual acceptance.");
-            if (facings) planFacings();
+            if(corrective>0)planCorrective();
+            else if (facings) planFacings();
             else if (repairs) planRepairs();
             else plan();
             writeManifest("running", "");
@@ -251,6 +259,25 @@ public final class ApplianceCaptureClient {
             }
             close("reinstalled-lit-ready-for-video", 0, "lit", null,
                     List.of(new Action("time set day", null, null, null, null, 1000L), fixture("state 0 lit")));
+        }
+        private void planCorrective(){
+            int[] selected=corrective==1?new int[]{0,2}:new int[]{0,1,2,3};
+            boolean first=true;
+            for(int slot:selected){
+                List<Action> setup=new ArrayList<>();
+                if(first){setup.add(fixture("content 2 clear"));setup.add(fixture("content 3 clear"));setup.add(new Action("time set day",null,null,null,null,1000L));setup.add(new Action("weather clear 600s",null,null,null,null,null));first=false;}
+                setup.add(fixture("facing "+slot+" north"));setup.add(fixture("state "+slot+" empty"));
+                close("corrective-empty-floor-hearth",slot,"empty",slot>=2?"clear":null,setup);
+                close("corrective-cold-wood",slot,"loaded",null,List.of(fixture("state "+slot+" loaded")));
+                for(int level:new int[]{1,5,10}){
+                    close("corrective-level"+level+"-front",slot,"level"+level,null,List.of(fixture("state "+slot+" level"+level)));
+                    oblique("corrective-level"+level+"-oblique",slot,List.of(fixture("status")));
+                    add("corrective-level"+level+"-outlet-smoke",slot,"level"+level,"cap",null,true,fixture("view "+slot+" cap"));
+                }
+                if(slot>=2)for(String content:List.of("cake","pot","clear"))close("corrective-content-"+content,slot,"level10",content,List.of(fixture("content "+slot+" "+content)));
+                close("corrective-extinguished",slot,"loaded",null,List.of(fixture("state "+slot+" extinguished")));
+                add("corrective-owner-restoration",slot,null,"inside",null,false,fixture("redeed "+slot),fixture("view "+slot+" inside"));
+            }
         }
 
         private void planRepairs() {
@@ -493,11 +520,13 @@ public final class ApplianceCaptureClient {
             }
             require("COMMITTED".equals(row.get("status").getAsString()) && !row.get("dirty").getAsBoolean()
                             && row.get("controller_present").getAsBoolean(), "Unreconciled controller/route before capture");
+            if(corrective>0)require(row.get("geometry_version").getAsInt()==3,"Corrective frame was not normally replaced with geometry3");
             boolean ignited = row.get("ignited").getAsBoolean();
             int units = row.get("queued_tinder").getAsInt() + (row.get("current_fuel_ticks").getAsInt() > 0 ? 1 : 0);
             if ("empty".equals(step.expectedState)) require(!ignited && units == 0, "Empty/exhausted capture still has fuel/fire");
             if ("loaded".equals(step.expectedState)) require(!ignited && units > 0, "Loaded capture lacks unignited wood");
             if ("lit".equals(step.expectedState)) require(ignited && units > 0, "Lit capture is not actually fueled/ignited");
+            if(step.expectedState!=null&&step.expectedState.startsWith("level"))require(ignited&&row.get("fire_level").getAsInt()==Integer.parseInt(step.expectedState.substring(5)),"Fuel-derived level does not match capture");
             if (step.content != null) {
                 String expected = switch (step.content) { case "cake" -> "minecraft:cake"; case "pot" -> "minecraft:flower_pot"; default -> "minecraft:air"; };
                 require(row.get("cavity_content").getAsString().contains(expected), "Unexpected real world cavity content");
@@ -639,6 +668,10 @@ public final class ApplianceCaptureClient {
             require(source != null, "Cannot locate source generated asset manifest above the native game directory");
             byte[] raw = Files.readAllBytes(source);
             JsonObject manifest = JsonParser.parseString(new String(raw, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            Path correctiveManifest=source.getParent().resolve("corrective/generated-manifest.json");
+            require(Files.isRegularFile(correctiveManifest),"Missing corrective runtime resource manifest");
+            byte[] corrected=Files.readAllBytes(correctiveManifest);
+            JsonParser.parseString(new String(corrected,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject().entrySet().forEach(e->manifest.add(e.getKey(),e.getValue()));
             String prefix = "src/main/resources/assets/britannia_mod/";
             int checked = 0;
             JsonArray mismatch = new JsonArray();
@@ -655,6 +688,7 @@ public final class ApplianceCaptureClient {
             require(mismatch.size() == 0, "Native resolved resources differ from current source manifest: " + mismatch);
             JsonObject result = new JsonObject(); result.addProperty("source_manifest_path", source.toString());
             result.addProperty("source_manifest_sha256", sha(raw)); result.addProperty("resolved_native_resources_checked", checked);
+            result.addProperty("corrective_manifest_path",correctiveManifest.toString());result.addProperty("corrective_manifest_sha256",sha(corrected));
             result.add("resolved_resource_mismatches", mismatch); result.addProperty("qualification", "Current resource bytes match; this does not identify a clean packaged release jar");
             return result;
         }

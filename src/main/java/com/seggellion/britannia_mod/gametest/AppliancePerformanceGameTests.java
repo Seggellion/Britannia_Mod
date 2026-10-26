@@ -453,7 +453,7 @@ public final class AppliancePerformanceGameTests {
             click(e, new ItemStack(Items.FLINT_AND_STEEL));
             ignitionNs.add(System.nanoTime() - begin);
             check(controller(e).fuel.ignited()
-                            && level.getBlockState(e.terminal).getValue(ApplianceChimneyBlock.SMOKING),
+                            && ApplianceService.smoking(level.getBlockState(e.terminal)),
                     "Native ignition did not light the identified terminal for index " + index);
         }
 
@@ -468,7 +468,7 @@ public final class AppliancePerformanceGameTests {
                 owner.setShiftKeyDown(false);
             }
             check(!controller(e).fuel.ignited() && controller(e).fuel.hasWood()
-                            && !level.getBlockState(e.terminal).getValue(ApplianceChimneyBlock.SMOKING),
+                            && !ApplianceService.smoking(level.getBlockState(e.terminal)),
                     "Native extinguish did not preserve partial fuel and clear its terminal");
         }
 
@@ -500,8 +500,7 @@ public final class AppliancePerformanceGameTests {
             for (var e : entries) {
                 if (!ApplianceService.available(level, e.terminal)) continue;
                 BlockState state = level.getBlockState(e.terminal);
-                if (state.getBlock() instanceof ApplianceChimneyBlock
-                        && state.getValue(ApplianceChimneyBlock.SMOKING)) count++;
+                if (ApplianceService.smoking(state)) count++;
             }
             return count;
         }
@@ -721,8 +720,8 @@ public final class AppliancePerformanceGameTests {
         private PacketCounts current() { return counts.computeIfAbsent(scene.phase, key -> new PacketCounts()); }
 
         private void terminalState(PacketCounts phase, BlockPos pos, BlockState state) {
-            if (!scene.ownedTerminals.contains(pos) || !(state.getBlock() instanceof ApplianceChimneyBlock)) return;
-            if (state.getValue(ApplianceChimneyBlock.SMOKING)) phase.smokingTerminalVisits++;
+            if (!scene.ownedTerminals.contains(pos)) return;
+            if (ApplianceService.smoking(state)) phase.smokingTerminalVisits++;
             else phase.nonSmokingTerminalVisits++;
         }
 

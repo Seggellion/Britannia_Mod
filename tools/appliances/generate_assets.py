@@ -482,16 +482,11 @@ def build_outputs(spec):
                     if yaw:apply["y"]=yaw
                     multipart_by_material[mat].append({"when":{"part":str(part),"facing":facing},"apply":apply})
         for mat,multipart in multipart_by_material.items():
-            fuel=3*depth+1
-            for facing,yaw in FACING.items():
-                dynamic=([(1,"loaded|lit","wood_fireplace"),(1,"lit","fire_fireplace_lower"),(fuel,"lit","fire_fireplace_upper")]
-                         if kind=="fireplace" else [(fuel,"loaded|lit","wood"),(fuel,"lit","fire")])
-                for part,visual,path in dynamic:
-                    apply={"model":"britannia_mod:block/appliance/"+path}
-                    if yaw:apply["y"]=yaw
-                    multipart.append({"when":{"part":str(part),"facing":facing,"visual":visual},"apply":apply})
+            # Fuel visuals for BOTH geometry versions now belong to the root renderer.
+            # Keeping these baked overlays would duplicate fire and leave static cold piles.
             variant=mat+"_"+kind
-            for suffix in ["","_part"]:out[ASSETS+"blockstates/"+variant+suffix+".json"]=jbytes({"multipart":multipart})
+            # Corrective generator owns root wrappers; legacy terrain parts stay frozen here.
+            out[ASSETS+"blockstates/"+variant+"_part.json"]=jbytes({"multipart":multipart})
             out[ITEM_TEX+variant+"_deed.png"]=png_bytes(icon(mat,kind))
             out[ASSETS+"models/item/"+variant+"_deed.json"]=jbytes({"parent":"minecraft:item/generated","textures":{"layer0":"britannia_mod:item/appliance/"+variant+"_deed"}})
     for mat in MATERIALS:

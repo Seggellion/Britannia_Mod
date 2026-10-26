@@ -33,13 +33,14 @@ public final class ApplianceChimneyBlock extends HorizontalDirectionalBlock {
     }
     public static final EnumProperty<Section> SECTION = EnumProperty.create("section", Section.class);
     public static final BooleanProperty SMOKING = BooleanProperty.create("smoking");
+    public static final net.minecraft.world.level.block.state.properties.IntegerProperty LEVEL=net.minecraft.world.level.block.state.properties.IntegerProperty.create("level",0,10);
     public final ApplianceMaterial material;
     public ApplianceChimneyBlock(ApplianceMaterial material) {
         super(Properties.of().strength(3.5f).noOcclusion().pushReaction(PushReaction.BLOCK));
         this.material = material;
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(SECTION, Section.SHAFT).setValue(SMOKING, false));
     }
-    @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block,BlockState> b) { b.add(FACING,SECTION,SMOKING); }
+    @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block,BlockState> b) { b.add(FACING,SECTION,SMOKING,LEVEL); }
     @Override protected List<ItemStack> getDrops(BlockState s, LootParams.Builder p) { return List.of(); }
     @Override protected VoxelShape getShape(BlockState s,BlockGetter l,BlockPos p,CollisionContext c) {
         return ApplianceGeometry.chimneyShape(s.getValue(SECTION).getSerializedName(),s.getValue(FACING));
@@ -56,8 +57,7 @@ public final class ApplianceChimneyBlock extends HorizontalDirectionalBlock {
         else l.scheduleTick(p,this,100);
     }
     @Override public void animateTick(BlockState s, Level l, BlockPos p, RandomSource r) {
-        if (s.getValue(SECTION) == Section.CAP && s.getValue(SMOKING) && r.nextInt(10)==0)
-            l.addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE,p.getX()+.5+(r.nextDouble()-.5)*.18,p.getY()+1.0625,p.getZ()+.5+(r.nextDouble()-.5)*.18,0,.035,0);
+        if(s.getValue(SECTION)==Section.CAP)ApplianceClientEffects.terminalSeen.accept(l,p);
     }
     @Override protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
         return ApplianceInteraction.use(level,pos,player,hand,stack);

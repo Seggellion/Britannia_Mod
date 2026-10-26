@@ -8,6 +8,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
@@ -16,8 +17,11 @@ import com.mojang.logging.LogUtils;
 public final class ApplianceStructures extends SavedData {
     private static final Logger LOG = LogUtils.getLogger();
     public enum Status { PREPARING, COMMITTED, REMOVING, DAMAGED }
-    public record Cell(BlockState original, CompoundTag roofData, BlockState placed) {
-        public Cell { roofData = roofData.copy(); }
+    public record Cell(BlockState original, CompoundTag roofData, BlockState placed,CompoundTag fragment) {
+        public Cell(BlockState original,CompoundTag roofData,BlockState placed){this(original,roofData,placed,new CompoundTag());}
+        public Cell { roofData = roofData.copy();fragment=fragment.copy(); }
+        @Override public CompoundTag roofData(){return roofData.copy();}
+        @Override public CompoundTag fragment(){return fragment.copy();}
     }
     public static final class Installation {
         public final UUID id, creator, house;
@@ -25,6 +29,9 @@ public final class ApplianceStructures extends SavedData {
         public final BlockPos root, terminal;
         public final Direction facing;
         public final LinkedHashMap<BlockPos,Cell> cells;
+        public final LinkedHashMap<BlockPos,Cell> retained;
+        public final int geometryVersion,profileY;
+        public final Direction profileSlope;
         public Status status;
         public boolean dirty = true;
         public long lastValidation = Long.MIN_VALUE;
@@ -33,8 +40,12 @@ public final class ApplianceStructures extends SavedData {
         public int planningColumnReads;
         public Installation(UUID id, UUID creator, UUID house, ApplianceVariant variant, BlockPos root,
                 Direction facing, BlockPos terminal, Map<BlockPos,Cell> cells, Status status) {
+            this(id,creator,house,variant,root,facing,terminal,cells,status,2,Map.of(),Integer.MIN_VALUE,null);
+        }
+        public Installation(UUID id,UUID creator,UUID house,ApplianceVariant variant,BlockPos root,Direction facing,BlockPos terminal,Map<BlockPos,Cell> cells,Status status,int geometryVersion,Map<BlockPos,Cell> retained,int profileY,Direction profileSlope){
             this.id=id;this.creator=creator;this.house=house;this.variant=variant;this.root=root.immutable();
             this.facing=facing;this.terminal=terminal.immutable();this.cells=new LinkedHashMap<>(cells);this.status=status;
+            this.geometryVersion=geometryVersion;this.retained=new LinkedHashMap<>(retained);this.profileY=profileY;this.profileSlope=profileSlope;
         }
     }
     private final Map<UUID,Installation> installations = new LinkedHashMap<>();
@@ -52,16 +63,16 @@ public final class ApplianceStructures extends SavedData {
     public Installation byId(UUID id) { return installations.get(id); }
     public Installation at(BlockPos pos) { return installations.get(membership.get(pos)); }
     public boolean add(Installation entry) {
-        if (installations.containsKey(entry.id) || entry.cells.keySet().stream().anyMatch(membership::containsKey)) return false;
+        if (installations.containsKey(entry.id) || allPositions(entry).stream().anyMatch(p->installations.values().stream().anyMatch(e->allPositions(e).contains(p)))) return false;
         installations.put(entry.id,entry);entry.cells.keySet().forEach(p->membership.put(p,entry.id));
-        skyColumns.computeIfAbsent(column(entry.terminal),k->new HashSet<>()).add(entry.id);
+        skyPositions(entry).forEach(p->skyColumns.computeIfAbsent(column(p),k->new HashSet<>()).add(entry.id));
         ApplianceService.envelope(entry).forEach(p->watched.computeIfAbsent(p,k->new HashSet<>()).add(entry.id));
         setDirty();return true;
     }
     public void remove(Installation entry) {
         if (installations.remove(entry.id,entry)) {
             entry.cells.keySet().forEach(p->membership.remove(p,entry.id));
-            long key=column(entry.terminal);Set<UUID> ids=skyColumns.get(key);if(ids!=null){ids.remove(entry.id);if(ids.isEmpty())skyColumns.remove(key);}
+            skyPositions(entry).forEach(p->{long key=column(p);Set<UUID> ids=skyColumns.get(key);if(ids!=null){ids.remove(entry.id);if(ids.isEmpty())skyColumns.remove(key);}});
             ApplianceService.envelope(entry).forEach(p->{Set<UUID> watchedIds=watched.get(p);if(watchedIds!=null){watchedIds.remove(entry.id);if(watchedIds.isEmpty())watched.remove(p);}});
             setDirty();
         }
@@ -72,6 +83,8 @@ public final class ApplianceStructures extends SavedData {
         return ids.stream().map(installations::get).filter(Objects::nonNull).toList();
     }
     public boolean hasHouse(UUID house) { return house!=null && installations.values().stream().anyMatch(e->house.equals(e.house)); }
+    static Set<BlockPos> allPositions(Installation e){Set<BlockPos> out=new HashSet<>(e.cells.keySet());out.addAll(e.retained.keySet());return out;}
+    static List<BlockPos> skyPositions(Installation e){List<BlockPos> out=new ArrayList<>();int radius=e.geometryVersion==3?1:0;for(int x=-radius;x<=radius;x++)for(int z=-radius;z<=radius;z++)out.add(e.terminal.offset(x,0,z));return out;}
     public static ApplianceStructures load(CompoundTag tag, HolderLookup.Provider provider) {
         ApplianceStructures data=new ApplianceStructures();
         if (!tag.contains("Schema",Tag.TAG_INT)||tag.getInt("Schema")!=1
@@ -91,7 +104,10 @@ public final class ApplianceStructures extends SavedData {
                     throw new IllegalArgumentException("malformed entry fields");
                 LinkedHashMap<BlockPos,Cell> cells=new LinkedHashMap<>();
                 ListTag rows=e.getList("Cells",Tag.TAG_COMPOUND);
-                if(rows.isEmpty()||rows.size()>128) throw new IllegalArgumentException("cell count");
+                if(e.contains("Geometry")&&!e.contains("Geometry",Tag.TAG_INT))throw new IllegalArgumentException("geometry type");
+                int geometry=e.contains("Geometry",Tag.TAG_INT)?e.getInt("Geometry"):2;
+                if(geometry!=2&&geometry!=3)throw new IllegalArgumentException("geometry version");
+                if(rows.isEmpty()||rows.size()>(geometry==3?1024:128)) throw new IllegalArgumentException("cell count");
                 for(int j=0;j<rows.size();j++) {
                     CompoundTag c=rows.getCompound(j);BlockPos pos=BlockPos.of(c.getLong("Pos"));
                     if(!c.contains("Pos",Tag.TAG_LONG)||!c.contains("Original",Tag.TAG_COMPOUND)
@@ -99,14 +115,27 @@ public final class ApplianceStructures extends SavedData {
                         throw new IllegalArgumentException("malformed cell fields");
                     BlockState original=readState(provider,c.getCompound("Original"));
                     BlockState placed=readState(provider,c.getCompound("Placed"));
-                    if (!(placed.getBlock() instanceof AppliancePartBlock || placed.getBlock() instanceof ApplianceChimneyBlock)) throw new IllegalArgumentException("unknown installed block");
+                    if (!(placed.getBlock() instanceof AppliancePartBlock || placed.getBlock() instanceof ApplianceChimneyBlock||geometry==3&&placed.getBlock() instanceof ApplianceFragmentBlock)) throw new IllegalArgumentException("unknown installed block");
                     if(!ApplianceRoofAdapter.validPayload(original,c.getCompound("Roof"))) throw new IllegalArgumentException("invalid original roof data");
-                    if(cells.put(pos,new Cell(original,c.getCompound("Roof"),placed))!=null) throw new IllegalArgumentException("duplicate cell");
+                    if(cells.put(pos,new Cell(original,c.getCompound("Roof"),placed,c.getCompound("Fragment")))!=null) throw new IllegalArgumentException("duplicate cell");
                 }
                 Direction facing=Direction.byName(e.getString("Facing"));
                 if(facing==null || !facing.getAxis().isHorizontal()) throw new IllegalArgumentException("facing");
+                LinkedHashMap<BlockPos,Cell> retained=new LinkedHashMap<>();
+                if(geometry==3){
+                    if(!(e.get("Retained") instanceof ListTag contacts)||!contacts.isEmpty()&&contacts.getElementType()!=Tag.TAG_COMPOUND||!e.contains("ProfileY",Tag.TAG_INT))throw new IllegalArgumentException("geometry3 metadata");
+                    if(contacts.size()>1024||contacts.size()+cells.size()>1024)throw new IllegalArgumentException("contact count");
+                    for(int j=0;j<contacts.size();j++){
+                        CompoundTag c=contacts.getCompound(j);
+                        if(!c.contains("Pos",Tag.TAG_LONG)||!c.contains("Original",Tag.TAG_COMPOUND)||!c.contains("Placed",Tag.TAG_COMPOUND)||!c.contains("Roof",Tag.TAG_COMPOUND)||!c.contains("Fragment",Tag.TAG_COMPOUND))throw new IllegalArgumentException("malformed retained contact");
+                        BlockState original=readState(provider,c.getCompound("Original"));BlockPos pos=BlockPos.of(c.getLong("Pos"));
+                        if(!readState(provider,c.getCompound("Placed")).equals(original)||cells.containsKey(pos)||retained.put(pos,new Cell(original,c.getCompound("Roof"),original,c.getCompound("Fragment")))!=null)throw new IllegalArgumentException("invalid/duplicate contact");
+                    }
+                }
+                Direction profileSlope=e.contains("ProfileSlope",Tag.TAG_STRING)?Direction.byName(e.getString("ProfileSlope")):null;
+                if(e.contains("ProfileSlope")&&(profileSlope==null||!profileSlope.getAxis().isHorizontal()))throw new IllegalArgumentException("profile direction");
                 Installation entry=new Installation(e.getUUID("Id"),e.getUUID("Creator"),e.hasUUID("House")?e.getUUID("House"):null,
-                        ApplianceVariant.valueOf(e.getString("Variant")),BlockPos.of(e.getLong("Root")),facing,BlockPos.of(e.getLong("Terminal")),cells,Status.valueOf(e.getString("Status")));
+                        ApplianceVariant.valueOf(e.getString("Variant")),BlockPos.of(e.getLong("Root")),facing,BlockPos.of(e.getLong("Terminal")),cells,Status.valueOf(e.getString("Status")),geometry,retained,geometry==3?e.getInt("ProfileY"):Integer.MIN_VALUE,profileSlope);
                 if(!validContract(entry)||!data.add(entry)) throw new IllegalArgumentException("geometry/variant/membership conflict");
             } catch(RuntimeException ex) { data.rejected.add(entries.getCompound(i).copy());data.setDirty();LOG.error("Invalid appliance journal entry {} retained for manual recovery; no drops awarded: {}",i,ex.toString()); }
         }
@@ -114,6 +143,7 @@ public final class ApplianceStructures extends SavedData {
     }
     /** A saved record cannot redefine a deed's footprint, material, facing, or restoration scope. */
     private static boolean validContract(Installation e){
+        if(e.geometryVersion==3)return validExpandedContract(e);
         Set<BlockPos> expected=new HashSet<>();
         for(BlockPos local:ApplianceGeometry.cells(e.variant.kind())){
             BlockPos p=ApplianceGeometry.world(e.root,e.facing,local);expected.add(p);
@@ -144,9 +174,28 @@ public final class ApplianceStructures extends SavedData {
         }
         return expected.equals(e.cells.keySet());
     }
+    private static boolean validExpandedContract(Installation e){
+        BlockPos start=ApplianceGeometry.world(e.root,e.facing,new BlockPos(0,4,1));
+        if(e.terminal.getX()!=start.getX()||e.terminal.getZ()!=start.getZ()||e.terminal.getY()<start.getY()+1||e.terminal.getY()-start.getY()+1>64)return false;
+        var expected=ApplianceExpandedPlan.layout(e.root,e.facing,e.variant.kind(),e.terminal.getY(),e.profileY,e.profileSlope);
+        if(!expected.keySet().equals(allPositions(e)))return false;
+        for(var row:expected.entrySet()){
+            BlockPos p=row.getKey();var def=row.getValue();Cell c=e.cells.get(p);boolean retained=c==null;if(retained)c=e.retained.get(p);
+            if(c==null||!c.fragment().equals(ApplianceFragmentBlockEntity.descriptor(def.piece(),e.facing))||!ApplianceRoofAdapter.validPayload(c.original(),c.roofData()))return false;
+            boolean bodyContact=ApplianceExpandedPlan.bodyContact(e.root,e.facing,e.variant.kind(),e.profileY,p,c.original());
+            if(def.body()&&!c.original().isAir()&&!bodyContact)return false;
+            if(retained){if(def.body()&&!bodyContact||def.center()||!ApplianceExpandedPlan.wall(c.original())||!Block.isShapeFullBlock(c.original().getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE,p)))return false;}
+            else if(p.equals(e.root)){if(c.placed().getBlock()!=ApplianceRegistry.ROOTS.get(e.variant).get()||c.placed().getValue(AppliancePartBlock.FACING)!=e.facing||c.placed().getValue(AppliancePartBlock.PART)!=1)return false;}
+            else if(c.placed().getBlock()!=ApplianceExpandedPlan.fragmentBlock(e.root,e.facing,e.variant,p)||c.placed().getValue(ApplianceFragmentBlock.TERMINAL)!=p.equals(e.terminal))return false;
+        }return true;
+    }
     private static BlockState readState(HolderLookup.Provider provider,CompoundTag encoded){
         BlockState state=NbtUtils.readBlockState(provider.lookupOrThrow(Registries.BLOCK),encoded);
-        if(!NbtUtils.writeBlockState(state).equals(encoded))throw new IllegalArgumentException("unknown/noncanonical block state retained for recovery");
+        CompoundTag canonical=NbtUtils.writeBlockState(state);
+        // The only additive defaults in legacy saved block states. Do not normalize unknown values.
+        if(state.getBlock() instanceof ApplianceRootBlock&&!encoded.getCompound("Properties").contains("fire_level"))canonical.getCompound("Properties").remove("fire_level");
+        if(state.getBlock() instanceof ApplianceChimneyBlock&&!encoded.getCompound("Properties").contains("level"))canonical.getCompound("Properties").remove("level");
+        if(!canonical.equals(encoded))throw new IllegalArgumentException("unknown/noncanonical block state retained for recovery");
         return state;
     }
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
@@ -157,10 +206,12 @@ public final class ApplianceStructures extends SavedData {
             if(e.house!=null)row.putUUID("House",e.house);
             row.putString("Variant",e.variant.name());row.putString("Facing",e.facing.getSerializedName());
             row.putLong("Root",e.root.asLong());row.putLong("Terminal",e.terminal.asLong());row.putString("Status",e.status.name());
+            if(e.geometryVersion==3){row.putInt("Geometry",3);row.putInt("ProfileY",e.profileY);if(e.profileSlope!=null)row.putString("ProfileSlope",e.profileSlope.getSerializedName());ListTag contacts=new ListTag();e.retained.forEach((p,c)->contacts.add(encodeCell(p,c)));row.put("Retained",contacts);}
             ListTag cells=new ListTag();
-            e.cells.forEach((p,c)-> {CompoundTag r=new CompoundTag();r.putLong("Pos",p.asLong());r.put("Original",NbtUtils.writeBlockState(c.original()));r.put("Placed",NbtUtils.writeBlockState(c.placed()));r.put("Roof",c.roofData().copy());cells.add(r);});
+            e.cells.forEach((p,c)->cells.add(encodeCell(p,c)));
             row.put("Cells",cells);entries.add(row);
         }
         tag.put("Installations",entries);if(!rejected.isEmpty())tag.put("Rejected",rejected.copy());return tag;
     }
+    private static CompoundTag encodeCell(BlockPos p,Cell c){CompoundTag r=new CompoundTag();r.putLong("Pos",p.asLong());r.put("Original",NbtUtils.writeBlockState(c.original()));r.put("Placed",NbtUtils.writeBlockState(c.placed()));r.put("Roof",c.roofData());if(!c.fragment().isEmpty())r.put("Fragment",c.fragment());return r;}
 }

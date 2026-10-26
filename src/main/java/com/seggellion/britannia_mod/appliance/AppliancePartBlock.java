@@ -32,8 +32,8 @@ public class AppliancePartBlock extends HorizontalDirectionalBlock {
     public static final EnumProperty<ApplianceVisual> VISUAL = EnumProperty.create("visual", ApplianceVisual.class);
     public final ApplianceVariant variant;
     public AppliancePartBlock(ApplianceVariant variant) {
-        super(Properties.of().strength(3.5f).noOcclusion().pushReaction(PushReaction.BLOCK)
-                .lightLevel(s -> s.getValue(VISUAL) == ApplianceVisual.LIT && s.getValue(PART) == 1 ? 13 : 0));
+        super(Properties.of().strength(3.5f).noOcclusion().dynamicShape().pushReaction(PushReaction.BLOCK)
+                .lightLevel(s -> s.hasProperty(ApplianceRootBlock.FIRE_LEVEL)?new int[]{0,3,5,7,9,11,12,13,14,15,15}[s.getValue(ApplianceRootBlock.FIRE_LEVEL)]:0));
         this.variant = variant;
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(PART, 1).setValue(VISUAL, ApplianceVisual.EMPTY));
     }
@@ -43,8 +43,9 @@ public class AppliancePartBlock extends HorizontalDirectionalBlock {
     }
     @Override protected List<ItemStack> getDrops(BlockState s, LootParams.Builder p) { return List.of(); }
     @Override public void animateTick(BlockState state,Level level,BlockPos pos,net.minecraft.util.RandomSource random) {
-        if(state.getValue(PART)==1&&state.getValue(VISUAL)==ApplianceVisual.LIT&&random.nextInt(12)==0)
-            level.playLocalSound(pos.getX()+.5,pos.getY()+1,pos.getZ()+.5,net.minecraft.sounds.SoundEvents.FIRE_AMBIENT,net.minecraft.sounds.SoundSource.BLOCKS,.25f,.8f+random.nextFloat()*.25f,false);
+        int fire=state.hasProperty(ApplianceRootBlock.FIRE_LEVEL)?state.getValue(ApplianceRootBlock.FIRE_LEVEL):0;
+        if(fire>0&&random.nextInt(Math.max(4,25-fire*2))==0)
+            level.playLocalSound(pos.getX()+.5,pos.getY()+1,pos.getZ()+.5,net.minecraft.sounds.SoundEvents.FIRE_AMBIENT,net.minecraft.sounds.SoundSource.BLOCKS,.06f+fire*.035f,.8f+random.nextFloat()*.25f,false);
     }
     @Override public BlockState rotate(BlockState s, Rotation r) { return s.setValue(FACING, r.rotate(s.getValue(FACING))); }
     @Override public BlockState mirror(BlockState s, Mirror m) { return rotate(s, m.getRotation(s.getValue(FACING))); }
