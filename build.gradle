@@ -73,6 +73,9 @@ runs {
             throw new GradleException('Unknown disposable appliance qualification mode')
         }
         systemProperty 'britannia.applianceCorrectiveMode', correctiveMode
+        if (!correctiveMode.isEmpty()) {
+            arguments '--width', '1920', '--height', '1080', '--fullscreen'
+        }
         if (providers.gradleProperty('applianceQuickPlayWorld').isPresent()) {
             def applianceWorld = providers.gradleProperty('applianceQuickPlayWorld').get()
             if (!applianceWorld.startsWith('Appliance') || applianceWorld.contains('/') || applianceWorld.contains('\\')) {

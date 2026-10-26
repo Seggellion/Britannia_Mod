@@ -33,6 +33,9 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
     private static final ResourceLocation BARK = texture("log_bark");
     private static final ResourceLocation END = texture("log_end");
     private static final ResourceLocation COAL = texture("iron");
+    // An opaque neutral atlas mask lets vertex tint produce actual orange heat. The dark
+    // iron sprite remains the charcoal body; animated fire alpha cannot erase these spots.
+    private static final ResourceLocation HOT_COAL = ResourceLocation.withDefaultNamespace("block/white_concrete");
     private static final int LOG_SIDES = 6;
     private static final int COALS = 12;
     private final Map<ApplianceBlockEntity, ApplianceFireVisualState> visuals = new WeakHashMap<>();
@@ -60,6 +63,7 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
         Volume maximum = ApplianceFireShape.volume(kind, entity.geometryVersion, 10);
         var atlas = Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS);
         TextureAtlasSprite bark = atlas.apply(BARK), end = atlas.apply(END), coal = atlas.apply(COAL);
+        TextureAtlasSprite hotCoal = atlas.apply(HOT_COAL);
         TextureAtlasSprite fire = atlas.apply(FIRE), depth = atlas.apply(DEPTH);
         VertexConsumer opaque = buffers.getBuffer(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
         double time = tick + Math.max(0, Math.min(1, partialTick));
@@ -74,8 +78,11 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
             boolean usedCurrentUnit = entity.fuel.currentFuelTicks() > 0;
             if (wood > 0) {
                 double charAmount = usedCurrentUnit ? .20 + .62 * (1 - wood / 10) : 0;
-                wood(pose, opaque, bark, end, envelope, maximum, wood, charAmount, packedLight, packedOverlay);
-                if (usedCurrentUnit) coals(pose, opaque, coal, fire, depth, envelope,
+                if (usedCurrentUnit) charAmount = Math.max(charAmount,
+                        .94 * (1 - ApplianceFireShape.smooth(wood - 1)));
+                wood(pose, opaque, bark, end, hotCoal, envelope, maximum, wood, charAmount,
+                        burning, time, seed, packedLight, packedOverlay);
+                if (usedCurrentUnit) coals(pose, opaque, coal, hotCoal, envelope,
                         maximum, wood, burning, time, seed, packedLight, packedOverlay);
             }
             if (burning && intensity > 0) flames(pose, opaque, fire, depth,
@@ -90,8 +97,9 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
     @Override public net.minecraft.world.phys.AABB getRenderBoundingBox(ApplianceBlockEntity entity){return entity.getRenderBoundingBox();}
 
     private static void wood(PoseStack.Pose pose, VertexConsumer vertices,
-            TextureAtlasSprite bark, TextureAtlasSprite end, Envelope envelope, Volume maximum,
-            double units, double charAmount, int light, int overlay) {
+            TextureAtlasSprite bark, TextureAtlasSprite end, TextureAtlasSprite heat,
+            Envelope envelope, Volume maximum, double units, double charAmount,
+            boolean burning, double time, double seed, int light, int overlay) {
         double strength = Math.sqrt(units / 10);
         double presence = Math.sqrt(Math.min(1, units));
         double width = maximum.width() * .96;
@@ -104,6 +112,9 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
             double z = maximum.centerZ() + (log - 1) * depth * .22 * presence;
             log(pose, vertices, bark, end, .5, envelope.floorY() + baseRadius, z,
                     length * (log == 1 ? .95 : 1), baseRadius, (log - 1) * .075, color, light, overlay);
+            if (burning) logCracks(pose, vertices, heat, envelope.floorY() + baseRadius, z,
+                    length * (log == 1 ? .95 : 1), baseRadius, (log - 1) * .075,
+                    time, seed + log * 2.7);
         }
         // Extra splits grow continuously rather than switching on whole logs at item thresholds.
         double second = ApplianceFireShape.smooth((units - 1) / 3);
@@ -147,7 +158,7 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
     }
 
     private static void coals(PoseStack.Pose pose, VertexConsumer vertices, TextureAtlasSprite coal,
-            TextureAtlasSprite fire, TextureAtlasSprite depth, Envelope envelope, Volume maximum,
+            TextureAtlasSprite heat, Envelope envelope, Volume maximum,
             double woodUnits, boolean burning, double time, double seed, int light, int overlay) {
         // The last active fraction still has a readable ember bed. Exact exhaustion bypasses
         // this entire pass; cold partial fuel gets no emissive floor or artificial afterburn.
@@ -156,11 +167,13 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
         double spread = (.35 + .65 * strength) * presence;
         for (int index = 0; index < COALS; index++) {
             double x = .5 + ((index % 4) / 3.0 - .5) * maximum.width() * .70 * spread;
-            double z = maximum.centerZ() + ((index / 4) / 2.0 - .5) * maximum.depth() * .60 * spread;
+            int row = index / 4;
+            double z = row == 0 ? Math.max(envelope.frontZ() + .16, maximum.centerZ() - maximum.depth() * .42)
+                    : maximum.centerZ() + (row == 1 ? -1 : 1) * maximum.depth() * .82 * .11;
             x += Math.sin(seed + index * 2.1) * .027 * presence;
             z += Math.cos(seed + index * 1.7) * .025 * presence;
-            double radius = (.037 + .017 * (1 + Math.sin(index * 1.3 + seed)) / 2) * presence;
-            double height = radius * (.48 + .17 * Math.cos(index + seed));
+            double radius = (.055 + .022 * (1 + Math.sin(index * 1.3 + seed)) / 2) * presence;
+            double height = radius * (.65 + .20 * Math.cos(index + seed));
             Point center = new Point(x, envelope.floorY() + height, z);
             for (int side = 0; side < 6; side++) {
                 double a = (side + .17) * Math.PI / 3, b = (side + 1.17) * Math.PI / 3;
@@ -171,21 +184,60 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
                 quad(pose, vertices, coal, lowA, lowB, topB, topA, 0, 0, 1, 1, 0xffb2a99f, light, overlay);
                 triangle(pose, vertices, coal, center, topA, topB, 0xff9c938b, light, overlay);
                 if (burning) {
-                    double glow = .65 + .35 * Math.sin(time * .105 + index * 1.71 + seed);
-                    int tint = 0xffff0000 | ((int) (90 + 85 * glow) << 8) | (int) (30 + 45 * glow);
+                    int tint = emberColor(time, seed + index * 1.71);
                     Point glowCenter = new Point(x, center.y() + .002, z);
                     Point glowA = new Point(x + (topA.x() - x) * .79, center.y() + .002, z + (topA.z() - z) * .79);
                     Point glowB = new Point(x + (topB.x() - x) * .79, center.y() + .002, z + (topB.z() - z) * .79);
-                    quad(pose, vertices, index % 2 == 0 ? fire : depth,
-                            glowCenter, glowA, glowB, glowCenter, .25, .68, .75, .98,
+                    quad(pose, vertices, heat, glowCenter, glowA, glowB, glowCenter, .15, .15, .85, .85,
                             tint, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+                    // Opaque hot patches on the coal facets remain visible from low front views,
+                    // not only the top view that is hidden behind the grounded logs/grille.
+                    Point edgeA = new Point(x + (topA.x() - x) * 1.012, envelope.floorY() + height * .22,
+                            z + (topA.z() - z) * 1.012);
+                    Point edgeB = new Point(x + (topB.x() - x) * 1.012, envelope.floorY() + height * .22,
+                            z + (topB.z() - z) * 1.012);
+                    Point edgeTopA = new Point(edgeA.x(), envelope.floorY() + height * .72, edgeA.z());
+                    Point edgeTopB = new Point(edgeB.x(), envelope.floorY() + height * .82, edgeB.z());
+                    quad(pose, vertices, heat, edgeA, edgeB, edgeTopB, edgeTopA,
+                            .2, .3, .8, .7, tint, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
                 }
             }
         }
     }
 
+    private static void logCracks(PoseStack.Pose pose, VertexConsumer vertices, TextureAtlasSprite heat,
+            double centerY, double centerZ, double length, double radius, double angle, double time, double seed) {
+        double across = -Math.sqrt(3) * radius / 2 - .001;
+        for (int crack = 0; crack < 4; crack++) {
+            double along = ((crack + .5) / 4 - .5) * length * .82;
+            double halfWidth = length * (.025 + .009 * Math.sin(seed + crack));
+            double y = centerY + Math.sin(seed + crack * 1.7) * radius * .20;
+            double height = radius * .24;
+            Point a = logSurface(along - halfWidth, y - height / 2, across, centerZ, angle);
+            Point b = logSurface(along + halfWidth, y - height / 3, across, centerZ, angle);
+            Point c = logSurface(along + halfWidth * .72, y + height / 2, across, centerZ, angle);
+            Point d = logSurface(along - halfWidth * .84, y + height / 3, across, centerZ, angle);
+            quad(pose, vertices, heat, a, b, c, d, .2, .2, .8, .8,
+                    emberColor(time, seed + crack * 1.3), LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+        }
+    }
+
+    private static Point logSurface(double along, double y, double across, double centerZ, double angle) {
+        return new Point(.5 + Math.cos(angle) * along - Math.sin(angle) * across,
+                y, centerZ + Math.sin(angle) * along + Math.cos(angle) * across);
+    }
+
+    private static int emberColor(double time, double seed) {
+        double pulse = .5 + .5 * Math.sin(time * .105 + seed);
+        return 0xffff0000 | ((int) (100 + 68 * pulse) << 8) | (int) (14 + 26 * pulse);
+    }
+
     private static void flames(PoseStack.Pose pose, VertexConsumer vertices, TextureAtlasSprite fire,
             TextureAtlasSprite depth, Volume volume, double time, double seed) {
+        // Preserve the old level5 benchmark. Higher levels progressively remove transparent
+        // atlas headroom, filling the unchanged tapered envelope without crossing the lintel.
+        double fill = ApplianceFireShape.smooth((volume.intensity() - 5) / 5);
+        double topV = .25 * fill, bottomV = 1 - .02 * fill;
         for (int tongue = 0; tongue < ApplianceFireShape.TONGUES; tongue++) {
             TextureAtlasSprite sprite = tongue % 2 == 0 ? fire : depth;
             for (int ring = 0; ring < ApplianceFireShape.RINGS - 1; ring++) {
@@ -198,8 +250,8 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
                     Point c = ApplianceFireShape.tonguePoint(volume, tongue, ring + 1, next, time, seed);
                     Point d = ApplianceFireShape.tonguePoint(volume, tongue, ring + 1, side, time, seed);
                     quad(pose, vertices, sprite, a, b, c, d,
-                            side / (double) ApplianceFireShape.SIDES, 1 - lower,
-                            (side + 1) / (double) ApplianceFireShape.SIDES, 1 - upper,
+                            side / (double) ApplianceFireShape.SIDES, bottomV - (bottomV - topV) * lower,
+                            (side + 1) / (double) ApplianceFireShape.SIDES, bottomV - (bottomV - topV) * upper,
                             0xffffffff, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
                 }
             }

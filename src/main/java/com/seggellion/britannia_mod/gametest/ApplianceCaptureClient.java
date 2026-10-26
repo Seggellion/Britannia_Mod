@@ -604,7 +604,7 @@ public final class ApplianceCaptureClient {
             finished = true;
             active = null;
             message("Native capture suite complete: " + captures.size() + " PNGs at " + directory
-                    + ". Slot 0 is lit in the final native view for separate loop recording; inspect captures before visual signoff.");
+                    + (corrective>0?". Selected slots end in verified owner restoration; no loop recording is implied.":". Slot 0 is lit in the final native view for separate loop recording; inspect captures before visual signoff."));
         }
 
         void abort(String reason) {
