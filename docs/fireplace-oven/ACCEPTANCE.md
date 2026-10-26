@@ -32,3 +32,7 @@ Performance:100 loaded/25lit for300 actual steady ticks. Placement p95=4.9063ms;
 Native blocker:two concurrent clients crashed in glfw.dll; subsequent serial capture returned 'FrameArrived timed out: timed out waiting on channel' including fresh-window recovery. Earlier mouse automation changed aim before use. A temporary isolated F7 Use binding produced no confirmed placement before capture failed; input delivery versus item/network behavior remains unresolved. EVIDENCE lists exact logs. All qualification clients/servers were closed after saving. No push, deployment, live-world/backend edit or release version change occurred.
 
 Supported scope:conventional Overworld sky, loaded required cells, finite recognized editable floors/roofs, no automatic chunk loads. Unload/dirty/invalid/overload pauses partial fuel without offline catch-up. Destructive/corrupt/unknown records retain diagnostics and refuse speculative refunds. Remove ordinary content before owner axe teardown. Future pizza/bread blocks supply their own appearance/logic and can use the normal loaded-content query; cooking remains deferred.
+
+## Corrective project C0–C5 (2026-10-26)
+The user's corrective request is preserved byte-for-byte in CORRECTIVE_REQUEST_20261026.txt. CORRECTIVE_CONTRACT.md defines geometry3, generated material provenance, fuel levels and legacy compatibility. Earlier results below are historical baseline evidence. New C1–C5 native/integration checks remain open until recorded explicitly; old wire, late-join, exposed upslope and native boundary gaps remain open.
+

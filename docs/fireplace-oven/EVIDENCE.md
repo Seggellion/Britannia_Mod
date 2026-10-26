@@ -48,3 +48,7 @@ Native client startup and current baseline/focused tests. Historical discovery r
 
 - Combined stable build `gradlew.bat test --tests com.seggellion.britannia_mod.appliance.* runGameTestServer -x processResources -PgameTestNamespaces=britannia_appliances -PgameTestRunDirectory=run/appliance-gametest --no-configuration-cache --console=plain`: PASS,33focusedJUnit/0failures + all10requiredGameTests (59s). Unchanged resources were reused only after source/output language JSON and generated template were verified. Log build-appliance-combined.log; JUnit XML under build/test-results/test. Covers all16variants/facings, ordinary owner/stranger nativecontrols, failednormal/sneak/strangerignition,noextrafire,offhandduplicates,oneouterveto,flatvariation/BottomTexture+thin-floorrestore,realcavitycake/pot,partialfuel/journalNBT andpreserved later damage.
 - Builds/client sessions now serialized. Native visual gate in progress; no current nativefeaturecapture accepted yet. Remainingevery-write fault injection and finalperformance/multiplayer/visual checks still open.
+
+## Corrective project C0–C5 (2026-10-26)
+The user's corrective request is preserved byte-for-byte in CORRECTIVE_REQUEST_20261026.txt. CORRECTIVE_CONTRACT.md defines geometry3, generated material provenance, fuel levels and legacy compatibility. Earlier results below are historical baseline evidence. New C1–C5 native/integration checks remain open until recorded explicitly; old wire, late-join, exposed upslope and native boundary gaps remain open.
+

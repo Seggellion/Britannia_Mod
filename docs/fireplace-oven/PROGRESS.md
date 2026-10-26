@@ -20,3 +20,7 @@ No implementation milestone has passed on source inspection alone. No publishing
 Native desktop lock paused capture; user explicitly confirmed unlock and capture resumed. Builds and graphical clients are serialized after an early development-classpath race.
 
 Latest steering: user explicitly resumed after unintended Escape and requested a wider cake chamber. Geometry v2 gives two clear blocks inside the unchanged3x3x4 oven; both materials visibly fit cake/pot while lit. Clean implementation commit deb9ed75 passed normal build and all95 final native state/facing captures. Dedicated restart passed independently. Repeated native GLFW/capture failures prevent the remaining client/observer/upslope/boundary rows; full M0-M8 completion is not claimed. Qualification processes were closed; no push/deploy/version/live-world/backend change.
+
+## Corrective project C0–C5 (2026-10-26)
+The user's corrective request is preserved byte-for-byte in CORRECTIVE_REQUEST_20261026.txt. CORRECTIVE_CONTRACT.md defines geometry3, generated material provenance, fuel levels and legacy compatibility. Earlier results below are historical baseline evidence. New C1–C5 native/integration checks remain open until recorded explicitly; old wire, late-join, exposed upslope and native boundary gaps remain open.
+

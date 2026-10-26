@@ -35,3 +35,7 @@ Teardown verifies every attempted restoration and every reinstated cell before r
 The user explicitly resumed after an unintended Escape notification and requested a wider cake chamber. Geometry contract v2 doubles the upper clear mouth/chamber width from one to two blocks with half-block outer jambs and a wider arch. The 3x3x4 oven envelope, real center content/access cells, shelf, shaft and membership indices remain fixed; schema1 originals therefore load without relocating or losing content. Wider native captures supersede the narrow-oven images.
 
 Native cake placement also exposed an invalidation error: the watched sky column began at root height and included the genuine oven content cell. Column invalidation now begins at the shaft start (root plus body height); real structural cells remain watched separately. Lit-content tests cover cake, flower pot and normal full/flat blocks. This correction preserves independent content placement and combustion.
+
+## Corrective project C0–C5 (2026-10-26)
+The user's corrective request is preserved byte-for-byte in CORRECTIVE_REQUEST_20261026.txt. CORRECTIVE_CONTRACT.md defines geometry3, generated material provenance, fuel levels and legacy compatibility. Earlier results below are historical baseline evidence. New C1–C5 native/integration checks remain open until recorded explicitly; old wire, late-join, exposed upslope and native boundary gaps remain open.
+
