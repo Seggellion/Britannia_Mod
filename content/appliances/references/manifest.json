@@ -1,0 +1,28 @@
+[
+  {
+    "path": "content/appliances/references/fireplace.png",
+    "source": "C:\\Users\\dusti\\Downloads\\fireplace.png",
+    "sha256": "e73417cc9a6707f3c6d90deca30d033aa9bdb416ec705483b98ee0ce83f70782",
+    "dimensions": [
+      1024,
+      1536
+    ],
+    "role": "Fireplace architectural form",
+    "observed_elements": "broad hearth; recessed open firebox; stone jambs/lintel; timber mantel; sloped masonry hood; narrower shaft",
+    "binding_dimensions": false,
+    "revision": "original supplied 2026-10-26"
+  },
+  {
+    "path": "content/appliances/references/oven.png",
+    "source": "C:\\Users\\dusti\\Downloads\\oven.png",
+    "sha256": "96126bda2a1e250a06e33c35a6d3efcf941c1d0898a6f19ada796a0d0a055eb6",
+    "dimensions": [
+      1024,
+      1536
+    ],
+    "role": "Oven architectural form",
+    "observed_elements": "separate upper arched content chamber; supported shelf; lower barred firebox; masonry base and shoulders; narrower shaft",
+    "binding_dimensions": false,
+    "revision": "original supplied 2026-10-26"
+  }
+]
