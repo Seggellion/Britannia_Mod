@@ -21,10 +21,11 @@ public final class ApplianceFireShape {
     private ApplianceFireShape() {}
 
     public static Envelope envelope(ApplianceKind kind, int geometryVersion) {
-        if (geometryVersion != 2 && geometryVersion != 3 && geometryVersion != 4) {
+        if (geometryVersion != 2 && geometryVersion != 3 && geometryVersion != 4 && geometryVersion != 5) {
             throw new IllegalArgumentException("Unknown appliance fire geometry");
         }
         if (kind == ApplianceKind.FIREPLACE) return new Envelope(-.5, 1.5, .25, 1.625, 0, 1.625);
+        if (geometryVersion == 5) return new Envelope(-.125, 1.125, .1875, .8125, .4375, 2);
         return geometryVersion == 2 ? new Envelope(0, 1, 1, 1.84, .125, 2.5)
                 : new Envelope(-.5, 1.5, .375, geometryVersion==4?1.5:1.875, .125, 2.5);
     }
@@ -46,6 +47,12 @@ public final class ApplianceFireShape {
             medium = new double[]{.60, .70, .48};
             maximum = new double[]{.82, 1.3, .72};
             centerZ = 1;
+            lift = .025;
+        } else if (geometryVersion == 5) {
+            ember = new double[]{.12, .18, .06};
+            medium = new double[]{.56, .65, .30};
+            maximum = new double[]{1.1, 1.3, .52};
+            centerZ = 1.20;
             lift = .025;
         } else {
             ember = new double[]{.20, .26, .10};

@@ -1,0 +1,28 @@
+# Compact oven correction — 2026-10-27
+
+The user's packaged gameplay check rejected the geometry4 ovens as oversized. This reopens oven appearance acceptance for the `aac71c94...` package; its startup identity and previous functional results remain valid historical evidence. The reported defect and both user images are retained under `evidence/compact-oven/`.
+
+## Requested proportions
+
+Both cobblestone and sandstone ovens now use geometry5 for new installations. The main oven is **2 blocks wide × 2 blocks deep**, with a **1-block-high baking floor** and **2.25-block dome crown**, compared with a standing player's 1.8-block height. Upper jambs and lower firebox both have **1.25-block openings**. Side masonry takes 37.5% of the total width, compared with geometry4's 33.3%; this narrows the cavity while preserving cake and full-block content clearance. The lower hearth, iron grille, floor slab, arch, back, fuel/wood/ember/flame envelopes all follow the smaller dimensions.
+
+The existing 1.5-square chimney, hollow throat, shaft/outlet, roof adapters, automatic scan, terminal height and smoke remain unchanged. Its neck extends down to meet the smaller dome; the established shaft anchor remains `(0,4,1)`. Fireplace geometry and all textures remain unchanged. The two-block depth measures the oven itself, from local z=.25 to 2.25, with x=-.5 to 1.5.
+
+The new oven preserves a genuine empty world content cell at `(0,1,1)` and entrance at `(0,1,0)`, with the baking support at `(0,0,1)`. Cake, pots and other supported player blocks remain their own world blocks. Placement, geography, occupied re-deed refusal and baking support resolve these locations using the installation's saved geometry version.
+
+## Compatibility
+
+Geometry2/3/4 assets and their ownership/layout contracts remain immutable. Saved ovens retain their original size and raised content/support positions, including during re-deeding. Remove their content, use the axe confirmation to return the deed, then place it again to obtain the compact body. No automatic in-place resize, silent world-cell replacement or restoration-snapshot migration is performed.
+
+Current fireplace installations keep the exact geometry4 physical pieces and layouts, even when a new journal records geometry5. New client and server must both use the corrected package; the mod version remains `0.1.9` under the existing patch-19 policy.
+
+## Automated verification
+
+- Deterministic new source/generator and packaged geometry created; initial generation verifies both clear real content cells, equal openings and identical shared chimney/fireplace layouts.
+- Focused physical tests measure actual cell collision and mesh dimensions in all facings, real floor support, narrower openings, roof-profile clearances and old-version content coordinates. Animated fire-shell bounds now include geometry5.
+- The first focused attempt recorded 111 unit cases with one test-fixture failure: it measured the whole support cell's lower bound, which also correctly contains the lower firebox floor. The assertion now measures the baking slab at .8125–1 and separately checks the hollow firebox. This was not a production geometry failure.
+- A Minecraft compatibility fixture installs actual geometry4 ovens in both materials/four facings, checks exact journal reload and old cavity refusal, re-deeds through the shared confirmation and places compact replacements. Existing real-content, restoration, permission, roof, event-veto and confirmation tests run against new placements.
+
+Full unit run: **4,598 cases, 561 suites, zero failures/errors, 23 existing skips**. All **34 required appliance Minecraft tests passed** in 11.98 seconds. The new compatibility fixture passed both materials and all four facings. Two additional real JVM lifecycle phases passed **2/2 write + 2/2 read**, preserving the new geometry, partial fuel, pending claims and current-owner restoration. The focused second attempt passed all 111 units and 33/34 GameTests; the failed rollback fixture had edited the now-empty entrance rather than an owned part. It now selects an actual changed cell from the native event snapshots, and the full rerun passed. New geometry has 6,695 coplanar pairs checked without positive-area overlays.
+
+Clean normal build, final package identity, native compact-oven appearance/interaction review and local commit identities will be added after verification. No corrected runtime appearance pass is claimed yet. No push, production deployment, release-version change or live-world modification is authorized by this correction.

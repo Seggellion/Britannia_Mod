@@ -106,7 +106,7 @@ public final class ApplianceStructures extends SavedData {
                 ListTag rows=e.getList("Cells",Tag.TAG_COMPOUND);
                 if(e.contains("Geometry")&&!e.contains("Geometry",Tag.TAG_INT))throw new IllegalArgumentException("geometry type");
                 int geometry=e.contains("Geometry",Tag.TAG_INT)?e.getInt("Geometry"):2;
-                if(geometry!=2&&geometry!=3&&geometry!=4)throw new IllegalArgumentException("geometry version");
+                if(geometry!=2&&geometry!=3&&geometry!=4&&geometry!=5)throw new IllegalArgumentException("geometry version");
                 if(rows.isEmpty()||rows.size()>(geometry>=3?1024:128)) throw new IllegalArgumentException("cell count");
                 for(int j=0;j<rows.size();j++) {
                     CompoundTag c=rows.getCompound(j);BlockPos pos=BlockPos.of(c.getLong("Pos"));
@@ -186,7 +186,7 @@ public final class ApplianceStructures extends SavedData {
             if(def.body()&&!c.original().isAir()&&!bodyContact)return false;
             if(retained){if(def.body()&&!bodyContact||def.center()||!ApplianceExpandedPlan.wall(c.original())||!Block.isShapeFullBlock(c.original().getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE,p)))return false;}
             else if(p.equals(e.root)){if(c.placed().getBlock()!=ApplianceRegistry.ROOTS.get(e.variant).get()||c.placed().getValue(AppliancePartBlock.FACING)!=e.facing||c.placed().getValue(AppliancePartBlock.PART)!=1)return false;}
-            else if(c.placed().getBlock()!=ApplianceExpandedPlan.fragmentBlock(e.root,e.facing,e.variant,p)||c.placed().getValue(ApplianceFragmentBlock.TERMINAL)!=p.equals(e.terminal))return false;
+            else if(c.placed().getBlock()!=ApplianceExpandedPlan.fragmentBlock(e.root,e.facing,e.variant,p,e.geometryVersion)||c.placed().getValue(ApplianceFragmentBlock.TERMINAL)!=p.equals(e.terminal))return false;
         }return true;
     }
     private static BlockState readState(HolderLookup.Provider provider,CompoundTag encoded){

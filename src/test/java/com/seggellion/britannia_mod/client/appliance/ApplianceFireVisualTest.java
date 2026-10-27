@@ -40,7 +40,7 @@ class ApplianceFireVisualTest {
 
     @Test
     void everyAnimatedShellVertexStaysInsideItsActualFireboxAtEveryBand() {
-        for (ApplianceKind kind : ApplianceKind.values()) for (int version : new int[]{2, 3, 4}) {
+        for (ApplianceKind kind : ApplianceKind.values()) for (int version : new int[]{2, 3, 4, 5}) {
             var envelope = ApplianceFireShape.envelope(kind, version);
             for (double intensity : new double[]{1.0 / com.seggellion.britannia_mod.appliance.ApplianceFuel.TICKS_PER_TINDER, .25, 1, 2, 4, 5, 7, 9, 10}) {
                 var volume = ApplianceFireShape.volume(kind, version, intensity);

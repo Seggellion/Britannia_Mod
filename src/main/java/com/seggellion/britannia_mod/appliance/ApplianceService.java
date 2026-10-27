@@ -233,7 +233,7 @@ public final class ApplianceService {
         StructureRecord house=HouseUtil.enclosingStructure(level,e.root);
         Set<BlockPos> body=bodyCells(e);
         for(BlockPos p:envelope(e))if(!allowed(level,player,p,house,body.contains(p)))return false;
-        if(e.variant.kind()==ApplianceKind.OVEN)for(BlockPos p:List.of(ApplianceGeometry.cavity(e.root,e.facing),ApplianceGeometry.access(e.root,e.facing))){
+        if(e.variant.kind()==ApplianceKind.OVEN)for(BlockPos p:List.of(ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion),ApplianceCorrectedGeometry.access(e.root,e.facing,e.geometryVersion))){
             if(!allowed(level,player,p,house,true))return false;
             if(e.status==Status.PREPARING&&(!level.getBlockState(p).isAir()||level.getBlockEntity(p)!=null))return false;
         }
@@ -339,7 +339,7 @@ public final class ApplianceService {
         if(!canOperate(level,player,e))return Optional.of("Only the house owner or current admin creator may re-deed this.");
         if(envelope(e).stream().anyMatch(p->!available(level,p)))return Optional.of("Load every part and restoration contact before re-deeding.");
         if(!matchesAll(level,e))return Optional.of("Installation changed; recovery is required before re-deeding.");
-        if(e.variant.kind()==ApplianceKind.OVEN)for(BlockPos p:List.of(ApplianceGeometry.cavity(e.root,e.facing),ApplianceGeometry.access(e.root,e.facing)))
+        if(e.variant.kind()==ApplianceKind.OVEN)for(BlockPos p:List.of(ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion),ApplianceCorrectedGeometry.access(e.root,e.facing,e.geometryVersion)))
             if(!available(level,p)||!level.getBlockState(p).isAir()||level.getBlockEntity(p)!=null)return Optional.of("Remove the blocks from the oven chamber and entrance first.");
         if(!authorizedEnvelope(level,player,e))return Optional.of("Restoration cannot currently be authorized.");
         for(Cell c:e.cells.values())if(!ApplianceRoofAdapter.validPayload(c.original(),c.roofData()))return Optional.of("Restoration data requires recovery.");

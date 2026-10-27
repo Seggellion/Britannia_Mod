@@ -2,7 +2,7 @@
 
 ## Packaged client session — 2026-10-27
 
-See [packaged gameplay qualification](PACKAGED_GAMEPLAY_20261027.md) and [session evidence](evidence/confirmation-permissions/packaged-gameplay/session.json). Actual JAR discovery, embedded dependencies, copied-world entry and in-game SHA256/source identity passed. Human gameplay result remains pending; the client is intentionally running for the user.
+See [packaged gameplay qualification](PACKAGED_GAMEPLAY_20261027.md) and [session evidence](evidence/confirmation-permissions/packaged-gameplay/session.json). Actual JAR discovery, embedded dependencies, copied-world entry and in-game SHA256/source identity passed. The user subsequently reported oversized oven geometry; appearance acceptance is reopened under the [compact correction](COMPACT_OVEN_HANDOFF.md).
 
 ## Confirmation and permissions correction — 2026-10-27
 

@@ -1,6 +1,6 @@
 # Packaged appliance gameplay check — 2026-10-27
 
-Packaged client startup and world entry **passed**. Human gameplay result is **pending**. The client is intentionally left running for the user's requested check; startup is not gameplay acceptance.
+Packaged client startup and world entry **passed**. Human gameplay **found an oven geometry defect** (oversized body); the appliance appearance gate is reopened. The client was left running for the user's check, then saved and exited normally before preparing the compact correction. Startup is not gameplay acceptance.
 
 ## Exact artifact and launch
 
@@ -21,7 +21,7 @@ The actual client rendered the copied fireplace world, joined as `Dev` at `(15.5
 
 ## Human handoff
 
-The user was asked to check appliance use, axe Confirm/Cancel/Escape, fire/smoke, oven cavity clearance and re-deeding, reporting pass or specific issues. No result has yet been supplied. No broad manual combination coverage, clean exit, reconnect, or packaged dedicated-server gameplay is claimed by this startup record.
+The user was asked to check appliance use, axe Confirm/Cancel/Escape, fire/smoke, oven cavity clearance and re-deeding, reporting pass or specific issues. The user reported that both ovens are about twice the intended height and requested a two-block-square body, mid-torso baking floor, dome just above head height, thicker cavity walls and equal firebox/cavity opening widths, with the chimney unchanged. See `COMPACT_OVEN_HANDOFF.md` for the correction. The later closeout saved the world and exited the client normally (exit code 0). No broad manual combination coverage, reconnect, or packaged dedicated-server gameplay is claimed by this record.
 
 This instance has no backend configuration. Startup records missing `config/britannia_mod.properties`, failed world bootstrap with zero cached regions, and skill fetch failures. Consequently it cannot qualify live backend accounts, current house-service ownership, or external protection/rank plugins. The client remains playable, but those diagnostics are retained as limits. Animation/model/resource warnings also appear; no claim of an error-free overall startup log is made.
 

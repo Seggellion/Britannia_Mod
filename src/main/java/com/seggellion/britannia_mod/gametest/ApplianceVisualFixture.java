@@ -10,6 +10,7 @@ import com.seggellion.britannia_mod.BritanniaMod;
 import com.seggellion.britannia_mod.appliance.ApplianceBlockEntity;
 import com.seggellion.britannia_mod.appliance.ApplianceFuel;
 import com.seggellion.britannia_mod.appliance.ApplianceGeometry;
+import com.seggellion.britannia_mod.appliance.ApplianceCorrectedGeometry;
 import com.seggellion.britannia_mod.appliance.ApplianceKind;
 import com.seggellion.britannia_mod.appliance.ApplianceRegistry;
 import com.seggellion.britannia_mod.appliance.ApplianceRoofAdapter;
@@ -515,7 +516,7 @@ public final class ApplianceVisualFixture {
         require(e.variant.kind() == ApplianceKind.OVEN, "Only oven slots have content chambers.");
         require(List.of("cake", "pot", "clear").contains(content), "Content must be cake, pot or clear.");
         ServerLevel level = player.serverLevel();
-        BlockPos cavity = ApplianceGeometry.cavity(e.root, e.facing);
+        BlockPos cavity = ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion);
         standForUse(player, e.root, e.facing, 1);
         require(ApplianceService.available(level, cavity) && ApplianceService.available(level, cavity.below()),
                 "Fixture content cell or its support is not loaded.");
@@ -881,7 +882,7 @@ public final class ApplianceVisualFixture {
                     row.addProperty("fire_level",root.fireLevel());row.addProperty("heat_output_01",root.heatOutput01());
                 } else row.addProperty("controller_present", false);
                 if (v.kind() == ApplianceKind.OVEN) row.addProperty("cavity_content",
-                        player.serverLevel().getBlockState(ApplianceGeometry.cavity(e.root, e.facing)).toString());
+                        player.serverLevel().getBlockState(ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion)).toString());
             }
             slots.add(row);
         }

@@ -73,13 +73,13 @@ final class ApplianceExpandedPlan {
             CompoundTag roof=ApplianceRoofAdapter.capture(l.getBlockEntity(p));
             CompoundTag fragment=ApplianceFragmentBlockEntity.descriptor(def.piece(),facing);
             if((!def.body()||bodyContact(root,facing,variant.kind(),profileY,p,original))&&!def.center()&&wall(original)&&Block.isShapeFullBlock(original.getCollisionShape(l,p))){retained.put(p,new Cell(original,roof,original,fragment));continue;}
-            BlockState placed=p.equals(root)?ApplianceRegistry.ROOTS.get(variant).get().defaultBlockState().setValue(AppliancePartBlock.FACING,facing).setValue(AppliancePartBlock.PART,1):fragmentBlock(root,facing,variant,p).defaultBlockState().setValue(ApplianceFragmentBlock.TERMINAL,p.getX()==shaft.getX()&&p.getZ()==shaft.getZ()&&p.getY()==cap);
+            BlockState placed=p.equals(root)?ApplianceRegistry.ROOTS.get(variant).get().defaultBlockState().setValue(AppliancePartBlock.FACING,facing).setValue(AppliancePartBlock.PART,1):fragmentBlock(root,facing,variant,p,ApplianceCorrectedGeometry.VERSION).defaultBlockState().setValue(ApplianceFragmentBlock.TERMINAL,p.getX()==shaft.getX()&&p.getZ()==shaft.getZ()&&p.getY()==cap);
             VoxelShape shape=ApplianceCorrectedGeometry.shape(List.of(def.piece()),facing);
             if(!def.center()&&!original.isAir())shape=Shapes.or(shape,original.getCollisionShape(l,p));
             if(!l.isUnobstructed(null,shape.move(p.getX(),p.getY(),p.getZ())))return fail(player,"An entity obstructs the expanded appliance.");
             cells.put(p,new Cell(original,roof,placed,fragment));
         }
-        if(variant.kind()==ApplianceKind.OVEN)for(BlockPos p:List.of(ApplianceGeometry.cavity(root,facing),ApplianceGeometry.access(root,facing)))
+        if(variant.kind()==ApplianceKind.OVEN)for(BlockPos p:List.of(ApplianceCorrectedGeometry.cavity(root,facing,ApplianceCorrectedGeometry.VERSION),ApplianceCorrectedGeometry.access(root,facing,ApplianceCorrectedGeometry.VERSION)))
             if(!ApplianceService.available(l,p)||!l.getBlockState(p).isAir()||l.getBlockEntity(p)!=null||data.at(p)!=null||!ApplianceService.allowed(l,player,p,house,true))return fail(player,"The oven chamber and entrance must start empty.");
         Installation e=new Installation(UUID.randomUUID(),player.getUUID(),house==null?null:house.getHouseUuid(),variant,root,facing,new BlockPos(shaft.getX(),cap,shaft.getZ()),cells,Status.PREPARING,ApplianceCorrectedGeometry.VERSION,retained,profileY,slope);e.planningColumnReads=reads;return e;
     }
@@ -89,7 +89,7 @@ final class ApplianceExpandedPlan {
         if(kind==ApplianceKind.FIREPLACE&&p.getY()>=root.getY()+2&&p.getY()<root.getY()+4&&z==2&&ApplianceRoofAdapter.supportedState(original))return true;
         return profileY==root.getY()+4&&p.getY()==root.getY()+3&&ApplianceRoofAdapter.isSlope(original);
     }
-    static ApplianceFragmentBlock fragmentBlock(BlockPos root,Direction facing,ApplianceVariant variant,BlockPos pos){return (variant.kind()==ApplianceKind.OVEN&&pos.equals(ApplianceGeometry.world(root,facing,new BlockPos(0,1,1)))?ApplianceRegistry.BAKING_FLOORS:ApplianceRegistry.FRAGMENTS).get(variant.material()).get();}
+    static ApplianceFragmentBlock fragmentBlock(BlockPos root,Direction facing,ApplianceVariant variant,BlockPos pos,int version){return (variant.kind()==ApplianceKind.OVEN&&pos.equals(ApplianceCorrectedGeometry.bakingSupport(root,facing,version))?ApplianceRegistry.BAKING_FLOORS:ApplianceRegistry.FRAGMENTS).get(variant.material()).get();}
     static boolean wall(BlockState s){String id=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString();return Set.of("minecraft:stone","minecraft:cobblestone","minecraft:stone_bricks","minecraft:sandstone","minecraft:smooth_sandstone","britannia_mod:cobblestone_wall","britannia_mod:stone_wall","britannia_mod:dark_stone_wall","britannia_mod:sandstone_wall","britannia_mod:brick_wall").contains(id);}
     static boolean supports(BlockState s,ServerLevel l,BlockPos p){return ApplianceRoofAdapter.supports(s,l.getBlockEntity(p))||wall(s)&&s.getFluidState().isEmpty()&&!s.hasBlockEntity()&&l.getBlockEntity(p)==null&&!s.is(com.seggellion.britannia_mod.util.ModTags.Blocks.HOUSE_FOUNDATION);}
     private static Installation fail(ServerPlayer p,String why){ApplianceService.tell(p,why);return null;}

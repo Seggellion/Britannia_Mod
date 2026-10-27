@@ -7,6 +7,7 @@ import com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSer
 import com.seggellion.britannia_mod.appliance.ApplianceChimneyBlock;
 import com.seggellion.britannia_mod.appliance.ApplianceFuel;
 import com.seggellion.britannia_mod.appliance.ApplianceGeometry;
+import com.seggellion.britannia_mod.appliance.ApplianceCorrectedGeometry;
 import com.seggellion.britannia_mod.appliance.ApplianceKind;
 import com.seggellion.britannia_mod.appliance.AppliancePartBlock;
 import com.seggellion.britannia_mod.appliance.ApplianceRegistry;
@@ -82,9 +83,9 @@ public final class ApplianceGameTests {
                                     ApplianceRegistry.FRAGMENTS.get(variant.material()).get()),
                             "terminal uses a different material from the deed");
                     if (variant.kind() == ApplianceKind.OVEN) {
-                        check(f.data().at(ApplianceGeometry.cavity(e.root, facing)) == null,
+                        check(f.data().at(ApplianceCorrectedGeometry.cavity(e.root,facing,e.geometryVersion)) == null,
                                 "oven content cell is hidden multiblock membership");
-                        check(f.data().at(ApplianceGeometry.access(e.root, facing)) == null,
+                        check(f.data().at(ApplianceCorrectedGeometry.access(e.root,facing,e.geometryVersion)) == null,
                                 "oven access cell is reserved as an invisible part");
                     }
                     f.click(f.owner, e.root, new ItemStack(Items.IRON_AXE));
@@ -243,8 +244,8 @@ public final class ApplianceGameTests {
     public static void realOvenCavityKeepsDistinctPlayerPlacedBlocksAndRefusesOccupiedTeardown(GameTestHelper helper) {
         try (Fixture f = new Fixture(helper)) {
             var e = f.install(ApplianceVariant.SANDSTONE_OVEN, Direction.NORTH);
-            BlockPos cavity = ApplianceGeometry.cavity(e.root, e.facing);
-            BlockPos access = ApplianceGeometry.access(e.root, e.facing);
+            BlockPos cavity = ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion);
+            BlockPos access = ApplianceCorrectedGeometry.access(e.root,e.facing,e.geometryVersion);
             check(f.data().at(cavity) == null && f.level.getBlockState(cavity).isAir(),
                     "cavity is not a genuine initially empty world position");
             check(f.data().at(access) == null && f.level.getBlockState(access).isAir(),
@@ -623,7 +624,7 @@ public final class ApplianceGameTests {
             check(callback.calls==1&&f.owner.getMainHandItem().getCount()==1,"Callback duplication or deed loss");
             if(replace){
                 var retained=f.data().at(f.root);check(retained!=null&&retained.status==ApplianceStructures.Status.DAMAGED,"Unrelated callback edit lost recovery record");
-                check(f.level.getBlockState(f.root.above()).is(Blocks.BLUE_WOOL),"Rollback overwrote unrelated callback edit");
+                check(f.level.getBlockState(callback.changed).is(Blocks.BLUE_WOOL),"Rollback overwrote unrelated callback edit");
                 check(f.level.getBlockState(f.root).isAir(),"Owned root was not rolled back around unrelated edit");
             }else check(f.data().at(f.root)==null&&f.level.getBlockState(f.root).isAir()&&f.level.getBlockEntity(f.root)==null,"Missing controller prevented pending root rollback");
         }
@@ -709,13 +710,13 @@ public final class ApplianceGameTests {
     }
 
     private static final class PlacementMutation{
-        private final ServerLevel level;private final BlockPos root;private final boolean replace;private int calls;
+        private final ServerLevel level;private final BlockPos root;private final boolean replace;private int calls;private BlockPos changed;
         PlacementMutation(ServerLevel level,BlockPos root,boolean replace){this.level=level;this.root=root;this.replace=replace;}
         @SubscribeEvent(priority=EventPriority.HIGHEST)
         public void mutate(BlockEvent.EntityMultiPlaceEvent event){
             if(event.getLevel()!=level||event.getReplacedBlockSnapshots().stream().noneMatch(s->s.getPos().equals(root)))return;
             calls++;
-            if(replace)level.setBlock(root.above(),Blocks.BLUE_WOOL.defaultBlockState(),Block.UPDATE_ALL);
+            if(replace){changed=event.getReplacedBlockSnapshots().stream().map(s->s.getPos()).filter(p->!p.equals(root)).findFirst().orElseThrow();level.setBlock(changed,Blocks.BLUE_WOOL.defaultBlockState(),Block.UPDATE_ALL);}
             else level.removeBlockEntity(root);
         }
     }
@@ -851,7 +852,7 @@ public final class ApplianceGameTests {
             var stand=new net.minecraft.world.entity.decoration.ArmorStand(f.level,center.x,f.root.getY()+1.7,center.z);
             check(f.level.addFreshEntity(stand),"Mantel entity fixture did not spawn");f.prepareDeed(variant,facing);
             check(!ApplianceService.requestPlacement(f.owner,f.root.below())&&f.owner.getMainHandItem().getCount()==1,"Mantel ignored an entity in its new projecting slice");stand.discard();
-            var e=f.install(variant,facing);check(e.geometryVersion==4&&e.cells.containsKey(front),"New mantel cell was not owned");
+            var e=f.install(variant,facing);check(e.geometryVersion==ApplianceCorrectedGeometry.VERSION&&e.cells.containsKey(front),"New mantel cell was not owned");
             f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));check(f.data().byId(e.id)==null&&f.level.getBlockState(front).isAir(),"Mantel fragment survived owner teardown");
         }helper.succeed();
     }
@@ -956,7 +957,7 @@ public final class ApplianceGameTests {
             for(int scenario=0;scenario<5;scenario++) {
                 f.stand(f.owner,Direction.NORTH,0);clickFace(f,f.owner,e.root,Direction.NORTH,axe);
                 var session=GrabbyDestructionSessions.pending(f.owner.getUUID()).orElseThrow();
-                BlockPos cavity=ApplianceGeometry.cavity(e.root,e.facing);
+                BlockPos cavity=ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion);
                 if(scenario==0)f.owner.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.DIAMOND_AXE));
                 if(scenario==1)f.owner.setPos(e.root.getX()+30,e.root.getY(),e.root.getZ());
                 if(scenario==2)f.level.setBlock(cavity,Blocks.CAKE.defaultBlockState(),Block.UPDATE_ALL);
@@ -1150,6 +1151,52 @@ public final class ApplianceGameTests {
             }
             f.stand(f.owner,Direction.NORTH,0);f.click(f.owner,e.root,axe);assertRestored(f,e);
         }
+        helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE,timeoutTicks=200,skyAccess=true,batch="appliance-compact-compatibility")
+    public static void savedGeometryFourOvensKeepTheirOldFloorAndRedeedIntoCompactOvens(GameTestHelper helper) throws ReflectiveOperationException {
+        var apply=ApplianceService.class.getDeclaredMethod("applyPlacement",ServerLevel.class,ServerPlayer.class,
+                ItemStack.class,ApplianceStructures.Installation.class,ApplianceStructures.class,StructureRecord.class);
+        var mutation=ApplianceService.class.getDeclaredMethod("mutation",java.util.function.Supplier.class);
+        apply.setAccessible(true);mutation.setAccessible(true);
+        for(var variant:List.of(ApplianceVariant.COBBLESTONE_OVEN,ApplianceVariant.SANDSTONE_OVEN))
+            for(Direction facing:Direction.Plane.HORIZONTAL)try(Fixture f=new Fixture(helper)){
+                f.prepareDeed(variant,facing);
+                BlockPos shaft=f.shaft(facing),terminal=shaft.above();
+                var pieces=new java.util.LinkedHashMap<BlockPos,String>();
+                for(var row:ApplianceCorrectedGeometry.body(ApplianceKind.OVEN,4))pieces.put(ApplianceGeometry.world(f.root,facing,row.offset()),row.piece());
+                for(int y=shaft.getY();y<=terminal.getY();y++)for(var row:ApplianceCorrectedGeometry.shaft(y==terminal.getY(),4))
+                    pieces.put(ApplianceGeometry.world(new BlockPos(shaft.getX(),y,shaft.getZ()),facing,row.offset()),row.piece());
+                var cells=new java.util.LinkedHashMap<BlockPos,ApplianceStructures.Cell>();
+                for(var row:pieces.entrySet()){
+                    BlockPos p=row.getKey();var original=f.level.getBlockState(p);check(original.isAir(),"Legacy compatibility fixture not empty");
+                    var placed=p.equals(f.root)?ApplianceRegistry.ROOTS.get(variant).get().defaultBlockState()
+                            .setValue(AppliancePartBlock.FACING,facing).setValue(AppliancePartBlock.PART,1)
+                            :(p.equals(ApplianceCorrectedGeometry.bakingSupport(f.root,facing,4))?ApplianceRegistry.BAKING_FLOORS:ApplianceRegistry.FRAGMENTS)
+                            .get(variant.material()).get().defaultBlockState()
+                            .setValue(com.seggellion.britannia_mod.appliance.ApplianceFragmentBlock.TERMINAL,p.equals(terminal));
+                    cells.put(p,new ApplianceStructures.Cell(original,new CompoundTag(),placed,
+                            com.seggellion.britannia_mod.appliance.ApplianceFragmentBlockEntity.descriptor(row.getValue(),facing)));
+                }
+                var old=new ApplianceStructures.Installation(UUID.randomUUID(),f.owner.getUUID(),f.house.getHouseUuid(),variant,f.root,facing,terminal,cells,
+                        ApplianceStructures.Status.PREPARING,4,java.util.Map.of(),Integer.MIN_VALUE,null);
+                check((boolean)mutation.invoke(null,(java.util.function.Supplier<Boolean>)()->{
+                    try{return (boolean)apply.invoke(null,f.level,f.owner,f.owner.getMainHandItem(),old,f.data(),f.house);}
+                    catch(ReflectiveOperationException ex){throw new RuntimeException(ex);}
+                }),"Legacy geometry4 transaction failed");
+                var saved=ApplianceStructures.load(f.data().save(new CompoundTag(),f.level.registryAccess()),f.level.registryAccess());
+                check(!saved.quarantined()&&saved.byId(old.id).geometryVersion==4,"Old journal rejected or silently resized");
+                BlockPos oldContent=ApplianceCorrectedGeometry.cavity(old.root,facing,4);
+                f.level.setBlock(oldContent,Blocks.CAKE.defaultBlockState(),Block.UPDATE_ALL);
+                check(ApplianceService.redeedRefusal(f.level,f.owner,old).isPresent(),"Old raised content was ignored during removal");
+                f.level.setBlock(oldContent,Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);
+                f.stand(f.owner,facing,0);f.click(f.owner,old.root,new ItemStack(Items.IRON_AXE));assertRestored(f,old);
+                var compact=f.install(variant,facing);
+                check(compact.geometryVersion==5&&ApplianceCorrectedGeometry.cavity(compact.root,facing,5).getY()==compact.root.getY()+1,"Replacement did not lower the baking floor");
+                var copy=ApplianceStructures.load(f.data().save(new CompoundTag(),f.level.registryAccess()),f.level.registryAccess());
+                check(!copy.quarantined()&&copy.byId(compact.id).geometryVersion==5,"Compact journal did not roundtrip");
+            }
         helper.succeed();
     }
 

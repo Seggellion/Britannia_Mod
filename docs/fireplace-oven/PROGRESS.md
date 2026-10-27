@@ -1,8 +1,12 @@
 # Fireplace/oven progress
 
+## Compact oven correction — 2026-10-27
+
+The user's packaged gameplay check found oversized oven geometry. Oven appearance acceptance is reopened. Geometry5 targets both materials at 2×2 blocks, baking floor y=1, dome crown y=2.25, matching 1.25-block cavity/firebox openings, unchanged chimney/fireplace layouts and immutable old installations. See [correction handoff](COMPACT_OVEN_HANDOFF.md); verification is in progress.
+
 ## Packaged gameplay handoff — 2026-10-27
 
-The unchanged final 0.1.9 JAR was launched through the existing packaged-client SDK adapter with project outputs excluded. NeoForge discovery, bundled dependencies, actual copied-world entry and in-game hash/source identity passed. The client is running for the user's gameplay check; human result is pending. See [session qualification](PACKAGED_GAMEPLAY_20261027.md) for exact artifact, evidence and backend/launcher limits.
+The unchanged prior 0.1.9 JAR was launched through the existing packaged-client SDK adapter with project outputs excluded. NeoForge discovery, bundled dependencies, actual copied-world entry and in-game hash/source identity passed. The user subsequently reported the oversized-oven defect above. See [session qualification](PACKAGED_GAMEPLAY_20261027.md) for exact artifact, evidence and backend/launcher limits.
 
 ## Confirmation and permissions correction — 2026-10-27
 
