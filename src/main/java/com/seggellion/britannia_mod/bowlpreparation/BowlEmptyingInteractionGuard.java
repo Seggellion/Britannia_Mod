@@ -17,7 +17,7 @@ public final class BowlEmptyingInteractionGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
         rememberOccupiedBowlPress(event.getEntity(), event.getHand());
-        if (reserved(event.getEntity())) {
+        if (reservesPress(event.getEntity())) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
         }
@@ -26,7 +26,7 @@ public final class BowlEmptyingInteractionGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         Player player = event.getEntity();
-        if (reserved(player)) {
+        if (reservesPress(player)) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
         }
@@ -34,7 +34,7 @@ public final class BowlEmptyingInteractionGuard {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
-        if (reserved(event.getEntity())) {
+        if (reservesPress(event.getEntity())) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
         }
@@ -43,13 +43,18 @@ public final class BowlEmptyingInteractionGuard {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityInteractSpecific(
             PlayerInteractEvent.EntityInteractSpecific event) {
-        if (reserved(event.getEntity())) {
+        if (reservesPress(event.getEntity())) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.CONSUME);
         }
     }
 
-    private static boolean reserved(Player player) {
+    /**
+     * Shared pre-dispatch check used by the game-mode mixins as well as event listeners.
+     * The mixins run before NeoForge posts {@code RightClickBlock}, so an earlier registered
+     * HIGHEST listener cannot mutate the world or inventory for a reserved press.
+     */
+    public static boolean reservesPress(Player player) {
         return reserved(isEmptying(player), BowlEmptyingPressState.holdStartedThisPress(player));
     }
 

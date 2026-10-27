@@ -12,6 +12,7 @@ import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressState;
 import com.seggellion.britannia_mod.bowlpreparation.FilledPreparationBowlItem;
 import com.seggellion.britannia_mod.client.gui.QuestScreenText;
 import com.seggellion.britannia_mod.dye.item.DyeTubStateAccess;
+import com.seggellion.britannia_mod.item.UOMetalToolMaterial;
 import com.seggellion.britannia_mod.farming.FarmingClimate;
 import com.seggellion.britannia_mod.farming.FlowerPersistentState;
 import com.seggellion.britannia_mod.farming.FlowerPlantingContext;
@@ -23,6 +24,7 @@ import com.seggellion.britannia_mod.quest.action.QuestAction;
 import com.seggellion.britannia_mod.registry.BlockRegistry;
 import com.seggellion.britannia_mod.registry.DyeItemRegistry;
 import com.seggellion.britannia_mod.registry.ItemRegistry;
+import com.seggellion.britannia_mod.registry.ToolRegistry;
 import com.seggellion.britannia_mod.util.WaterSourceInteraction;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
@@ -1303,6 +1305,57 @@ public final class BowlEmptyingGameTests {
                 }
                 check(helper.getBlockState(door).getValue(DoorBlock.OPEN),
                         "fresh press after release did not open the door");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 120)
+    public static void cancelledHoldBlocksHighestPriorityDirtGatheringUntilRelease(
+            GameTestHelper helper) {
+        helper.setBlock(PACKET_TARGET, Blocks.DIRT);
+        ServerPlayer player = packetPlayer(
+                helper, "empty-bowl-post-cancel-dirt-gather", PACKET_STAND);
+        player.setNoGravity(true);
+        AtomicInteger sequence = new AtomicInteger(1);
+        ItemStack shovel = ToolRegistry.createShovel(UOMetalToolMaterial.IRON, 3);
+        player.getInventory().selected = 0;
+        player.getInventory().setItem(0, new ItemStack(ItemRegistry.BOWL_OF_DIRT.get()));
+        player.getInventory().setItem(1, shovel);
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+        check(player.isUsingItem(), "dirt-gather reservation control did not start emptying");
+        for (int tick = 1; tick <= 10; tick++) {
+            helper.runAtTickTime(tick, player::doTick);
+        }
+        helper.runAtTickTime(11, () -> player.connection.handleSetCarriedItem(
+                new ServerboundSetCarriedItemPacket(1)));
+        for (int tick = 12; tick <= 84; tick++) {
+            int currentTick = tick;
+            helper.runAtTickTime(tick, () -> {
+                player.doTick();
+                if (currentTick % 4 == 0) {
+                    sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
+                            helper.absolutePos(PACKET_TARGET), sequence);
+                }
+            });
+        }
+        helper.runAtTickTime(88, () -> {
+            try {
+                check(!player.isUsingItem(), "slot change did not cancel the emptying hold");
+                check(player.getInventory().countItem(ItemRegistry.DIRT.get()) == 0,
+                        "reserved press reached the earlier HIGHEST dirt-gather handler");
+                check(shovel.getDamageValue() == 0,
+                        "reserved press damaged the shovel through dirt gathering");
+                releasePress(player, player);
+                sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
+                        helper.absolutePos(PACKET_TARGET), sequence);
+                check(player.getInventory().countItem(ItemRegistry.DIRT.get()) == 1,
+                        "fresh press after release did not gather dirt");
+                check(shovel.getDamageValue() == 1,
+                        "fresh dirt-gather press did not damage the shovel exactly once");
                 helper.succeed();
             } finally {
                 disconnect(player);
