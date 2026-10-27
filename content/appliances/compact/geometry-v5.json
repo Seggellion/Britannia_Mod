@@ -200,9 +200,12 @@
           0.25,
           2
         ],
-        "texture": "arch",
+        "texture": "arch_0",
         "face_textures": {
-          "side_3": "inner"
+          "side_3": "inner",
+          "side_0": "stone",
+          "side_1": "stone",
+          "side_2": "stone"
         }
       },
       {
@@ -229,9 +232,12 @@
           0.25,
           2
         ],
-        "texture": "arch",
+        "texture": "arch_1",
         "face_textures": {
-          "side_3": "inner"
+          "side_3": "inner",
+          "side_0": "stone",
+          "side_1": "stone",
+          "side_2": "stone"
         }
       },
       {
@@ -258,9 +264,12 @@
           0.25,
           2
         ],
-        "texture": "arch",
+        "texture": "arch_2",
         "face_textures": {
-          "side_3": "inner"
+          "side_3": "inner",
+          "side_0": "stone",
+          "side_1": "stone",
+          "side_2": "stone"
         }
       },
       {
@@ -287,9 +296,12 @@
           0.25,
           2
         ],
-        "texture": "arch",
+        "texture": "arch_3",
         "face_textures": {
-          "side_3": "inner"
+          "side_3": "inner",
+          "side_0": "stone",
+          "side_1": "stone",
+          "side_2": "stone"
         }
       },
       {
@@ -316,9 +328,12 @@
           0.25,
           2
         ],
-        "texture": "arch",
+        "texture": "arch_4",
         "face_textures": {
-          "side_3": "inner"
+          "side_3": "inner",
+          "side_0": "stone",
+          "side_1": "stone",
+          "side_2": "stone"
         }
       },
       {
@@ -345,9 +360,12 @@
           0.25,
           2
         ],
-        "texture": "arch",
+        "texture": "arch_5",
         "face_textures": {
-          "side_3": "inner"
+          "side_3": "inner",
+          "side_0": "stone",
+          "side_1": "stone",
+          "side_2": "stone"
         }
       },
       {
@@ -374,9 +392,12 @@
           0.25,
           2
         ],
-        "texture": "arch",
+        "texture": "arch_6",
         "face_textures": {
-          "side_3": "inner"
+          "side_3": "inner",
+          "side_0": "stone",
+          "side_1": "stone",
+          "side_2": "stone"
         }
       },
       {
@@ -403,9 +424,12 @@
           0.25,
           2
         ],
-        "texture": "arch",
+        "texture": "arch_7",
         "face_textures": {
-          "side_3": "inner"
+          "side_3": "inner",
+          "side_0": "stone",
+          "side_1": "stone",
+          "side_2": "stone"
         }
       },
       {
@@ -432,9 +456,12 @@
           0.25,
           2
         ],
-        "texture": "arch",
+        "texture": "arch_8",
         "face_textures": {
-          "side_3": "inner"
+          "side_3": "inner",
+          "side_0": "stone",
+          "side_1": "stone",
+          "side_2": "stone"
         }
       },
       {
@@ -461,9 +488,12 @@
           0.25,
           2
         ],
-        "texture": "arch",
+        "texture": "arch_9",
         "face_textures": {
-          "side_3": "inner"
+          "side_3": "inner",
+          "side_0": "stone",
+          "side_1": "stone",
+          "side_2": "stone"
         }
       },
       {

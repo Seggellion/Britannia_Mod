@@ -12,5 +12,5 @@
   "chimney_and_fireplace_layouts_unchanged": true,
   "content_and_access_cells_clear": true,
   "native_acceptance": "Requires review of the new packaged runtime; old oversized oven is not accepted.",
-  "output_sha256": "1af159ed97093607da161655e7025be52863e1b914378f090708a2e05161ab2e"
+  "output_sha256": "869bac285a87fd189dde15bcc63fdbd829a08b0f73bff97040a45b99417704f0"
 }

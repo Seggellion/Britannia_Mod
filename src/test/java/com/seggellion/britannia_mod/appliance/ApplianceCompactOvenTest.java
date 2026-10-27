@@ -67,4 +67,19 @@ class ApplianceCompactOvenTest {
         assertEquals(ApplianceCorrectedGeometry.shaft(true,4),ApplianceCorrectedGeometry.shaft(true,5));
         assertEquals(ApplianceCorrectedGeometry.body(ApplianceKind.FIREPLACE,4),ApplianceCorrectedGeometry.body(ApplianceKind.FIREPLACE,5));
     }
+    @Test void cutStoneUvsHaveAreaAndApplyOnlyToTheFrontArchRing(){
+        int checked=0;
+        for(String id:ApplianceCorrectedGeometry.pieceIds())if(id.startsWith("p5_"))
+            for(var face:ApplianceCorrectedGeometry.piece(id).faces())if(face.texture().equals("polish_arch")){
+                var vs=face.vertices();double area=0;
+                for(int i=0;i<4;i++){
+                    var a=vs.get(i);var b=vs.get((i+1)%4);
+                    assertEquals(vs.getFirst().z(),a.z(),1e-7,"Extruded roof face used flat arch UVs");
+                    area+=a.u()*b.v()-b.u()*a.v();
+                }
+                assertTrue(Math.abs(area)>2e-8,"Positive-area masonry sampled a single atlas edge: "+id);
+                checked++;
+            }
+        assertTrue(checked>0);
+    }
 }

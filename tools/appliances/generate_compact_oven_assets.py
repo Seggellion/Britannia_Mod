@@ -36,7 +36,7 @@ def initial_source():
     outer.insert(5, [.5, 2.25])
     for i in range(len(inner) - 1):
         oven.append(legacy.prism([inner[i], outer[i], outer[i+1], inner[i+1]],
-                                 .25, 2, 'arch', side_3='inner'))
+                                 .25, 2, 'arch_'+str(i), side_0='stone', side_1='stone', side_2='stone', side_3='inner'))
     oven.append(legacy.prism([[-.5, 1], [1.5, 1]] + outer, 2, 2.25, north='inner'))
     # This is the unchanged 1.5-square chimney cross-section, extended down to
     # meet the shorter vault. Its existing y=4 shaft/roof route stays unchanged.
@@ -88,20 +88,21 @@ def build(source):
     for rows in [library['body']['oven'], *library['low_roof']['oven'].values()]:
         for row in rows:
             offsets[row['piece']] = row['offset']
+    arch_quads={solid['texture']:solid['polygon_xy'] for solid in oven
+                if solid['type']=='prism' and solid['texture'].startswith('arch_')}
     for name, piece in pieces.items():
         offset = offsets[name]
         for face in piece['faces']:
-            if face['texture'] == 'arch':
-                # Ten quiet cut-stone wedges, with dimensions of this smaller vault.
-                a = sum(math.atan2((v[1]+offset[1]-1.5)/.75,
-                                  v[0]+offset[0]-.5) for v in face['vertices'])/4
-                stone = max(0, min(9, int(a/math.pi*10)))
+            if face['texture'].startswith('arch_'):
+                # Map the original entire wedge, not each clipped cell. A polar
+                # projection collapses extruded roof UVs onto an atlas edge.
+                stone=int(face['texture'].split('_')[1])
+                quad=arch_quads[face['texture']]
                 for v in face['vertices']:
-                    x, y = v[0]+offset[0]-.5, (v[1]+offset[1]-1.5)/.75
-                    angle = max(0, min(math.pi, math.atan2(y, x)))
-                    local = max(0, min(1, angle/math.pi*10-stone))
-                    v[3] = round((local if stone%2 == 0 else 1-local)*16, 7)
-                    v[4] = round(max(0, min(1, (math.hypot(x,y)-.66)/.34))*16, 7)
+                    u,w=inverse_wedge(quad,v[0]+offset[0],v[1]+offset[1])
+                    v[3]=round((u if stone%2==0 else 1-u)*16,7)
+                    v[4]=round(w*16,7)
+                face['texture']='arch'
             face['texture'] = 'polish_'+face['texture']
     library['metadata'].update({key: value for key, value in source.items() if key not in ('body','schema','units','geometry_contract')})
     library['metadata']['source_sha256'] = hashlib.sha256(SOURCE.read_bytes()).hexdigest()
@@ -110,6 +111,25 @@ def build(source):
     report['output_sha256'] = hashlib.sha256(data).hexdigest()
     return {GEOMETRY: data, 'content/appliances/compact/validation.json': legacy.json_bytes(report),
             'content/appliances/compact/generated-manifest.json': legacy.json_bytes({GEOMETRY:report['output_sha256']})}, report
+
+
+def inverse_wedge(quad,x,y):
+    a,d,c,b=quad
+    cross=[a[i]-b[i]+c[i]-d[i] for i in range(2)]
+    u,w=.5,.5
+    for _ in range(20):
+        delta=[target-(a[i]+(b[i]-a[i])*u+(d[i]-a[i])*w+cross[i]*u*w)
+               for i,target in enumerate((x,y))]
+        ju=[b[i]-a[i]+cross[i]*w for i in range(2)]
+        jw=[d[i]-a[i]+cross[i]*u for i in range(2)]
+        det=ju[0]*jw[1]-ju[1]*jw[0]
+        assert abs(det)>1e-12,'Degenerate source wedge'
+        du=(delta[0]*jw[1]-delta[1]*jw[0])/det
+        dw=(ju[0]*delta[1]-ju[1]*delta[0])/det
+        u+=du;w+=dw
+        if abs(du)+abs(dw)<1e-12:break
+    assert -.00001<=u<=1.00001 and -.00001<=w<=1.00001,(x,y,u,w)
+    return max(0,min(1,u)),max(0,min(1,w))
 
 
 def verify(library, previous, source):
@@ -127,6 +147,13 @@ def verify(library, previous, source):
         assert library[section] == previous[section], section
     assert library['body']['fireplace'] == previous['body']['fireplace']
     assert library['low_roof']['fireplace'] == previous['low_roof']['fireplace']
+    for piece in library['pieces'].values():
+        for face in piece['faces']:
+            if face['texture']!='polish_arch':continue
+            vs=face['vertices']
+            assert max(v[2] for v in vs)-min(v[2] for v in vs)<1e-7,'Cut-stone UV on an extruded roof face'
+            area=abs(sum(vs[i][3]*vs[(i+1)%4][4]-vs[(i+1)%4][3]*vs[i][4] for i in range(4)))/2
+            assert area>1e-8,'Collapsed cut-stone UV'
     return {'geometry_contract':5, 'body_width':2, 'body_depth':2, 'dome_crown_y':2.25,
             'baking_floor_y':1, 'upper_opening_width':1.25, 'lower_opening_width':1.25,
             'body_cells':len(library['body']['oven']), 'pieces':len(library['pieces']),
