@@ -134,7 +134,7 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
     }
 
     private List<BakedQuad> pieceQuads(String id, Direction facing,BlockPos origin) {
-        boolean physicalUV=id.startsWith("p4_")||id.startsWith("p5_");
+        boolean physicalUV=id.startsWith("p4_")||id.startsWith("p5_")||id.startsWith("p6_");
         PieceKey key = new PieceKey(id, facing,physicalUV?origin:BlockPos.ZERO);
         synchronized (cache) {
             List<BakedQuad> found = cache.get(key);

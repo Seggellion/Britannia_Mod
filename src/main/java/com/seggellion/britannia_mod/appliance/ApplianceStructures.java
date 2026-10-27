@@ -106,7 +106,7 @@ public final class ApplianceStructures extends SavedData {
                 ListTag rows=e.getList("Cells",Tag.TAG_COMPOUND);
                 if(e.contains("Geometry")&&!e.contains("Geometry",Tag.TAG_INT))throw new IllegalArgumentException("geometry type");
                 int geometry=e.contains("Geometry",Tag.TAG_INT)?e.getInt("Geometry"):2;
-                if(geometry!=2&&geometry!=3&&geometry!=4&&geometry!=5)throw new IllegalArgumentException("geometry version");
+                if(geometry!=2&&geometry!=3&&geometry!=4&&geometry!=5&&geometry!=6)throw new IllegalArgumentException("geometry version");
                 if(rows.isEmpty()||rows.size()>(geometry>=3?1024:128)) throw new IllegalArgumentException("cell count");
                 for(int j=0;j<rows.size();j++) {
                     CompoundTag c=rows.getCompound(j);BlockPos pos=BlockPos.of(c.getLong("Pos"));

@@ -1,0 +1,23 @@
+# Oven vault and chimney join correction — 2026-10-27
+
+Baseline: clean `patch-19` at `ba6aa941`, in the existing Patch 19 checkout. The authoritative [request and screenshots](evidence/oven-dome-join/REQUEST_20261027.txt) reopen the geometry5 appearance acceptance. The user clarified that the approved **2-block exterior and 1.25-block clear opening** govern; the request's historical two-block clear-width wording does not enlarge the oven.
+
+## Cause and geometry
+
+The old vault left 1.125 blocks between the floor and inner crown, with only .125 blocks of crown masonry. A flat-bottomed chimney neck began at y=2.125 while the curved roof beneath its outer edge was approximately y=1.993: a real .132-block daylight slit. The HUD-hidden original native view confirms that black selection outlines were not the cause. Meshes and conservative 1/16 collision came from the same source, but that conservative raster concealed part of the rendered slit in collision measurements.
+
+Geometry6 lowers and broadens the full-depth inner vault. Its inner crown is y=2.015625, clear height **1.015625**, and crown masonry **.234375**. The exterior crown remains **2.25** blocks high; baking floor remains **y=1**, body remains **2×2**, opening/firebox width remains **1.25**, and clear depth remains **1.75**. Clear height decreases 9.72% and crown thickness increases 87.5%. A first 20% reduction would leave only .9 blocks, so the initial target was refined to preserve the required full ordinary-block content space and slight mesh clearance. No thermal behavior is implied.
+
+The inner roof continues from the front ring through the entire cavity depth, with rounded faceted shoulders. The outer silhouette is preserved. The existing 1.5-square chimney neck now follows the exact outer roof facets, with a hidden 1/256-block union overlap. Union surface extraction removes internal/coplanar faces before per-cell clipping. No flange, shelf, cap, stack shift or roof-block change was added. The existing world-aligned material/course mapping also covers the new pieces.
+
+Editable source: `content/appliances/dome-join/geometry-v6.json`; generator: `tools/appliances/generate_oven_dome_join_assets.py`; runtime asset: `assets/britannia_mod/appliance/geometry_v6.json`. The geometry5 generator's shared build routine accepts a version/source path, and verifies byte-identical geometry5 output. Runtime selection loads versions3–6 and p6 pieces; serialized version6 is recognized. Mesh, collision, outline, ownership and bounds still derive from clipped physical pieces. Existing render bounds already enclose the change.
+
+## Compatibility and verification
+
+Versions2–5 remain byte-identical and load with their original voids, collisions, content and saved membership. No automatic resize or infill occurs on load. Remove content normally, request and confirm owner re-deeding, then replace the deed to obtain geometry6. The new exterior occupied-cell footprint, shaft route, roof adapters, fireplace geometry and restoration contracts are unchanged. Fuel remains 2,400 active ticks per tinder, ten equivalents/stages and 24,000 total; lower fire and smoke are unchanged.
+
+Focused checks passed: **115 unit tests**, including all-facing full-block clearance, full-depth roof thickness, join collision, identical lower pieces/footprint/shared layouts, arch UVs and geometry6 fire-shell bounds. All **34 required appliance GameTests passed**, including both oven materials/all facings with real cake, pot, full wool block and carpet placement/removal, conflict refusal against the solid roof, legacy geometry4/5 journal roundtrip and owner-confirmed restoration/replacement. The initial unit attempt had two misplaced probes in the old conservative collision margin; corrected probes passed. Source/mesh generator checks pass with 448 solid join samples and 6,521 coplanar pairs without positive-area overlays.
+
+Exact measurements and unchanged-asset hashes are retained in [measurements.json](evidence/oven-dome-join/measurements.json). Normal clean-source package identity and native comparison results remain pending at this implementation checkpoint. The focused native capture mode records real Minecraft framebuffers, per-frame geometry/facing/content state and camera coordinates; capture success alone does not establish visual acceptance. Its disposable server fixture exercises the production session consume/revalidation/restoration transaction without claiming client warning or deed-packet coverage. Production confirmation behavior is unchanged and covered by the appliance GameTests.
+
+No push, deployment, live-world modification, version bump, cooking change or next feature is part of this correction.

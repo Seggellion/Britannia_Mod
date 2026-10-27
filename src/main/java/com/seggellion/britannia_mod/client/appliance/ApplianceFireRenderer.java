@@ -47,7 +47,7 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
             MultiBufferSource buffers, int packedLight, int packedOverlay) {
         if (entity.isRemoved() || entity.getLevel() == null
                 || !(entity.getBlockState().getBlock() instanceof AppliancePartBlock part)
-                || entity.geometryVersion != 2 && entity.geometryVersion != 3 && entity.geometryVersion != 4 && entity.geometryVersion != 5) return;
+                || entity.geometryVersion != 2 && entity.geometryVersion != 3 && entity.geometryVersion != 4 && entity.geometryVersion != 5 && entity.geometryVersion != 6) return;
         double units = entity.predictedFuelUnits(partialTick);
         boolean burning = entity.effectsBurning() && Double.isFinite(units) && units > 0;
         long tick = entity.getLevel().getGameTime();

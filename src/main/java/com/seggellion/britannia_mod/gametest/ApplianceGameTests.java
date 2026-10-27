@@ -242,8 +242,9 @@ public final class ApplianceGameTests {
 
     @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true, batch="appliance-lit-content")
     public static void realOvenCavityKeepsDistinctPlayerPlacedBlocksAndRefusesOccupiedTeardown(GameTestHelper helper) {
-        try (Fixture f = new Fixture(helper)) {
-            var e = f.install(ApplianceVariant.SANDSTONE_OVEN, Direction.NORTH);
+        for(var variant:List.of(ApplianceVariant.COBBLESTONE_OVEN,ApplianceVariant.SANDSTONE_OVEN))
+            for(Direction facing:FACINGS)try (Fixture f = new Fixture(helper)) {
+            var e = f.install(variant, facing);
             BlockPos cavity = ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion);
             BlockPos access = ApplianceCorrectedGeometry.access(e.root,e.facing,e.geometryVersion);
             check(f.data().at(cavity) == null && f.level.getBlockState(cavity).isAir(),
@@ -260,6 +261,14 @@ public final class ApplianceGameTests {
                 clickFace(f, f.owner, cavity.below(), Direction.UP, held);
                 check(f.level.getBlockState(cavity).is(content) && held.isEmpty(),
                         "normal content block did not place with its own registered state: " + content);
+                if(content==Blocks.RED_WOOL){
+                    var roofState=f.level.getBlockState(cavity.above());
+                    check(!roofState.isAir(),"Thickened vault has no real owned roof cell");
+                    ItemStack conflict=new ItemStack(Items.STONE);
+                    clickFace(f,f.owner,cavity,Direction.UP,conflict);
+                    check(conflict.getCount()==1&&f.level.getBlockState(cavity.above()).equals(roofState),
+                            "Ordinary placement replaced solid vault masonry");
+                }
                 check(controller(f,e).fuel.ignited()&&!e.dirty
                                 &&ApplianceService.smoking(f.level.getBlockState(e.terminal)),
                         "Ordinary oven content was incorrectly treated as a flue obstruction");
@@ -1155,47 +1164,47 @@ public final class ApplianceGameTests {
     }
 
     @GameTest(template=TEMPLATE,timeoutTicks=200,skyAccess=true,batch="appliance-compact-compatibility")
-    public static void savedGeometryFourOvensKeepTheirOldFloorAndRedeedIntoCompactOvens(GameTestHelper helper) throws ReflectiveOperationException {
+    public static void savedGeometryFourAndFiveOvensKeepTheirVoidAndRedeedIntoCurrentOvens(GameTestHelper helper) throws ReflectiveOperationException {
         var apply=ApplianceService.class.getDeclaredMethod("applyPlacement",ServerLevel.class,ServerPlayer.class,
                 ItemStack.class,ApplianceStructures.Installation.class,ApplianceStructures.class,StructureRecord.class);
         var mutation=ApplianceService.class.getDeclaredMethod("mutation",java.util.function.Supplier.class);
         apply.setAccessible(true);mutation.setAccessible(true);
-        for(var variant:List.of(ApplianceVariant.COBBLESTONE_OVEN,ApplianceVariant.SANDSTONE_OVEN))
+        for(int legacyVersion:new int[]{4,5})for(var variant:List.of(ApplianceVariant.COBBLESTONE_OVEN,ApplianceVariant.SANDSTONE_OVEN))
             for(Direction facing:Direction.Plane.HORIZONTAL)try(Fixture f=new Fixture(helper)){
                 f.prepareDeed(variant,facing);
                 BlockPos shaft=f.shaft(facing),terminal=shaft.above();
                 var pieces=new java.util.LinkedHashMap<BlockPos,String>();
-                for(var row:ApplianceCorrectedGeometry.body(ApplianceKind.OVEN,4))pieces.put(ApplianceGeometry.world(f.root,facing,row.offset()),row.piece());
-                for(int y=shaft.getY();y<=terminal.getY();y++)for(var row:ApplianceCorrectedGeometry.shaft(y==terminal.getY(),4))
+                for(var row:ApplianceCorrectedGeometry.body(ApplianceKind.OVEN,legacyVersion))pieces.put(ApplianceGeometry.world(f.root,facing,row.offset()),row.piece());
+                for(int y=shaft.getY();y<=terminal.getY();y++)for(var row:ApplianceCorrectedGeometry.shaft(y==terminal.getY(),legacyVersion))
                     pieces.put(ApplianceGeometry.world(new BlockPos(shaft.getX(),y,shaft.getZ()),facing,row.offset()),row.piece());
                 var cells=new java.util.LinkedHashMap<BlockPos,ApplianceStructures.Cell>();
                 for(var row:pieces.entrySet()){
                     BlockPos p=row.getKey();var original=f.level.getBlockState(p);check(original.isAir(),"Legacy compatibility fixture not empty");
                     var placed=p.equals(f.root)?ApplianceRegistry.ROOTS.get(variant).get().defaultBlockState()
                             .setValue(AppliancePartBlock.FACING,facing).setValue(AppliancePartBlock.PART,1)
-                            :(p.equals(ApplianceCorrectedGeometry.bakingSupport(f.root,facing,4))?ApplianceRegistry.BAKING_FLOORS:ApplianceRegistry.FRAGMENTS)
+                            :(p.equals(ApplianceCorrectedGeometry.bakingSupport(f.root,facing,legacyVersion))?ApplianceRegistry.BAKING_FLOORS:ApplianceRegistry.FRAGMENTS)
                             .get(variant.material()).get().defaultBlockState()
                             .setValue(com.seggellion.britannia_mod.appliance.ApplianceFragmentBlock.TERMINAL,p.equals(terminal));
                     cells.put(p,new ApplianceStructures.Cell(original,new CompoundTag(),placed,
                             com.seggellion.britannia_mod.appliance.ApplianceFragmentBlockEntity.descriptor(row.getValue(),facing)));
                 }
                 var old=new ApplianceStructures.Installation(UUID.randomUUID(),f.owner.getUUID(),f.house.getHouseUuid(),variant,f.root,facing,terminal,cells,
-                        ApplianceStructures.Status.PREPARING,4,java.util.Map.of(),Integer.MIN_VALUE,null);
+                        ApplianceStructures.Status.PREPARING,legacyVersion,java.util.Map.of(),Integer.MIN_VALUE,null);
                 check((boolean)mutation.invoke(null,(java.util.function.Supplier<Boolean>)()->{
                     try{return (boolean)apply.invoke(null,f.level,f.owner,f.owner.getMainHandItem(),old,f.data(),f.house);}
                     catch(ReflectiveOperationException ex){throw new RuntimeException(ex);}
-                }),"Legacy geometry4 transaction failed");
+                }),"Legacy legacy geometry transaction failed");
                 var saved=ApplianceStructures.load(f.data().save(new CompoundTag(),f.level.registryAccess()),f.level.registryAccess());
-                check(!saved.quarantined()&&saved.byId(old.id).geometryVersion==4,"Old journal rejected or silently resized");
-                BlockPos oldContent=ApplianceCorrectedGeometry.cavity(old.root,facing,4);
+                check(!saved.quarantined()&&saved.byId(old.id).geometryVersion==legacyVersion,"Old journal rejected or silently resized");
+                BlockPos oldContent=ApplianceCorrectedGeometry.cavity(old.root,facing,legacyVersion);
                 f.level.setBlock(oldContent,Blocks.CAKE.defaultBlockState(),Block.UPDATE_ALL);
                 check(ApplianceService.redeedRefusal(f.level,f.owner,old).isPresent(),"Old raised content was ignored during removal");
                 f.level.setBlock(oldContent,Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);
                 f.stand(f.owner,facing,0);f.click(f.owner,old.root,new ItemStack(Items.IRON_AXE));assertRestored(f,old);
                 var compact=f.install(variant,facing);
-                check(compact.geometryVersion==5&&ApplianceCorrectedGeometry.cavity(compact.root,facing,5).getY()==compact.root.getY()+1,"Replacement did not lower the baking floor");
+                check(compact.geometryVersion==ApplianceCorrectedGeometry.VERSION&&ApplianceCorrectedGeometry.cavity(compact.root,facing,5).getY()==compact.root.getY()+1,"Replacement did not lower the baking floor");
                 var copy=ApplianceStructures.load(f.data().save(new CompoundTag(),f.level.registryAccess()),f.level.registryAccess());
-                check(!copy.quarantined()&&copy.byId(compact.id).geometryVersion==5,"Compact journal did not roundtrip");
+                check(!copy.quarantined()&&copy.byId(compact.id).geometryVersion==ApplianceCorrectedGeometry.VERSION,"Compact journal did not roundtrip");
             }
         helper.succeed();
     }

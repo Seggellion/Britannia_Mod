@@ -1,0 +1,17 @@
+{
+  "geometry_contract": 6,
+  "body_width": 2,
+  "body_depth": 2,
+  "dome_crown_y": 2.25,
+  "baking_floor_y": 1,
+  "upper_opening_width": 1.25,
+  "lower_opening_width": 1.25,
+  "body_cells": 34,
+  "pieces": 294,
+  "coplanar_pairs_without_positive_area_overlap": 6521,
+  "chimney_and_fireplace_layouts_unchanged": true,
+  "content_and_access_cells_clear": true,
+  "native_acceptance": "Requires review of the new packaged runtime; old oversized oven is not accepted.",
+  "output_sha256": "292f3429a587fef2f35260897531974a68e5a841450b9a7307f5d2ab13ef68e3",
+  "solid_join_samples": 448
+}

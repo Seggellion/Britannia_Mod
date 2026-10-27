@@ -66,15 +66,16 @@ def initial_source():
             'body': {'oven': oven}}
 
 
-def build(source):
+def build(source, *, source_path=SOURCE):
+    version = source['geometry_contract']
     previous = json.loads((ROOT/'src/main/resources/assets/britannia_mod/appliance/geometry_v4.json').read_text())
     # Shared layouts deliberately keep p4 IDs. Only new oven pieces get p5 IDs.
     library = copy.deepcopy(previous)
     library['pieces'] = {}
-    library['geometry_contract'] = 5
+    library['geometry_contract'] = version
     pieces = library['pieces']
     oven = source['body']['oven']
-    library['body']['oven'] = legacy.split_library(oven, 'p5_oven', pieces)
+    library['body']['oven'] = legacy.split_library(oven, f'p{version}_oven', pieces)
     old_source = json.loads((ROOT/'content/appliances/polish/geometry-v4.json').read_text())
     profiles = {'flat': old_source['flat'], **{
         facing: legacy.rotate_solids(old_source['slope_north'], turns)
@@ -83,7 +84,7 @@ def build(source):
     for facing, profile in profiles.items():
         joined = oven + legacy.translate_solids(profile, old_source['low_roof']['profile_anchor'])
         library['low_roof']['oven'][facing] = legacy.split_library(
-            joined, 'p5_low_oven_'+facing, pieces, (old_source['low_roof']['top_continuation_y'],))
+            joined, f'p{version}_low_oven_'+facing, pieces, (old_source['low_roof']['top_continuation_y'],))
     offsets = {}
     for rows in [library['body']['oven'], *library['low_roof']['oven'].values()]:
         for row in rows:
@@ -105,12 +106,14 @@ def build(source):
                 face['texture']='arch'
             face['texture'] = 'polish_'+face['texture']
     library['metadata'].update({key: value for key, value in source.items() if key not in ('body','schema','units','geometry_contract')})
-    library['metadata']['source_sha256'] = hashlib.sha256(SOURCE.read_bytes()).hexdigest()
+    library['metadata']['source_sha256'] = hashlib.sha256(source_path.read_bytes()).hexdigest()
     report = verify(library, previous, source)
     data = legacy.json_bytes(library)
     report['output_sha256'] = hashlib.sha256(data).hexdigest()
-    return {GEOMETRY: data, 'content/appliances/compact/validation.json': legacy.json_bytes(report),
-            'content/appliances/compact/generated-manifest.json': legacy.json_bytes({GEOMETRY:report['output_sha256']})}, report
+    geometry = GEOMETRY.replace('_v5.json', f'_v{version}.json')
+    directory = source_path.parent.relative_to(ROOT).as_posix()
+    return {geometry: data, directory+'/validation.json': legacy.json_bytes(report),
+            directory+'/generated-manifest.json': legacy.json_bytes({geometry:report['output_sha256']})}, report
 
 
 def inverse_wedge(quad,x,y):
@@ -154,7 +157,7 @@ def verify(library, previous, source):
             assert max(v[2] for v in vs)-min(v[2] for v in vs)<1e-7,'Cut-stone UV on an extruded roof face'
             area=abs(sum(vs[i][3]*vs[(i+1)%4][4]-vs[(i+1)%4][3]*vs[i][4] for i in range(4)))/2
             assert area>1e-8,'Collapsed cut-stone UV'
-    return {'geometry_contract':5, 'body_width':2, 'body_depth':2, 'dome_crown_y':2.25,
+    return {'geometry_contract':source['geometry_contract'], 'body_width':2, 'body_depth':2, 'dome_crown_y':2.25,
             'baking_floor_y':1, 'upper_opening_width':1.25, 'lower_opening_width':1.25,
             'body_cells':len(library['body']['oven']), 'pieces':len(library['pieces']),
             'coplanar_pairs_without_positive_area_overlap':legacy.coplanar_overlap_check(library['pieces']),

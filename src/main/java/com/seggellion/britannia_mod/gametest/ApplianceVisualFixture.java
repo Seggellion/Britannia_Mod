@@ -129,6 +129,10 @@ public final class ApplianceVisualFixture {
                                 .then(Commands.argument("family", StringArgumentType.word())
                                         .suggests((c, b) -> { SLOPE_FAMILIES.forEach(b::suggest); return b.buildFuture(); })
                                         .executes(c -> run(c.getSource(), "roof", IntegerArgumentType.getInteger(c, "slot"), StringArgumentType.getString(c, "family"))))))
+                .then(Commands.literal("domefacing")
+                        .then(Commands.argument("slot",IntegerArgumentType.integer(2,3))
+                                .then(Commands.argument("direction",StringArgumentType.word())
+                                        .executes(c->run(c.getSource(),"domefacing",IntegerArgumentType.getInteger(c,"slot"),StringArgumentType.getString(c,"direction"))))))
                 .then(Commands.literal("facing")
                         .then(Commands.argument("slot", IntegerArgumentType.integer(0, 3))
                                 .then(Commands.argument("direction", StringArgumentType.word())
@@ -137,7 +141,7 @@ public final class ApplianceVisualFixture {
                 .then(Commands.literal("content")
                         .then(Commands.argument("slot", IntegerArgumentType.integer(2, 3))
                                 .then(Commands.argument("block", StringArgumentType.word())
-                                        .suggests((c, b) -> { List.of("cake", "pot", "clear").forEach(b::suggest); return b.buildFuture(); })
+                                        .suggests((c, b) -> { List.of("cake", "pot", "wool", "clear").forEach(b::suggest); return b.buildFuture(); })
                                         .executes(c -> run(c.getSource(), "content", IntegerArgumentType.getInteger(c, "slot"), StringArgumentType.getString(c, "block")))))));
     }
 
@@ -176,6 +180,7 @@ public final class ApplianceVisualFixture {
                     case "content" -> content(player, data, slot, argument);
                     case "roof" -> replaceRoof(player, data, slot, argument);
                     case "facing" -> replaceFacing(player, data, slot, argument);
+                    case "domefacing" -> replaceDomeFacing(player,data,slot,argument);
                     case "wall" -> wall(player, data, slot, argument);
                     case "redeed" -> {
                         redeed(player, data, slot);
@@ -410,6 +415,26 @@ public final class ApplianceVisualFixture {
         view(player, data, slot, "front");
     }
 
+    /** Focused geometry capture setup, not client warning/packet qualification. */
+    private static void replaceDomeFacing(ServerPlayer player,FixtureData data,int slot,String direction){
+        require(slot>=2&&!data.walls.containsKey(slot),"Only free oven capture slots may be replaced");
+        Direction selected=horizontalFacing(direction);
+        var e=requiredEntry(player,data,slot);
+        standForUse(player,e.root,e.facing,0);
+        player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.STONE_AXE));
+        require(ApplianceService.redeedRefusal(player.serverLevel(),player,e).isEmpty(),"Capture replacement refused by normal owner/content policy");
+        // Issue one exact fixture session and pass it through the production consume and
+        // revalidation transaction. No client prompt is fabricated or dismissed here.
+        var target=new com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSession.ApplianceTarget(player.level().dimension(),e.id,e.root);
+        var session=com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSessions.issueAppliance(player.getUUID(),e.root,
+                player.serverLevel().getBlockState(e.root),player.getMainHandItem(),target,System.currentTimeMillis());
+        com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionService.confirm(player,session.sessionId());
+        require(ApplianceStructures.get(player.serverLevel()).byId(e.id)==null,"Confirmed capture restoration failed");
+        for(var row:e.cells.entrySet())require(player.serverLevel().getBlockState(row.getKey()).equals(row.getValue().original())
+                &&ApplianceRoofAdapter.capture(player.serverLevel().getBlockEntity(row.getKey())).equals(row.getValue().roofData()),"Capture restoration mismatch");
+        data.facings[slot]=selected.getName();data.setDirty();install(player,data,slot);view(player,data,slot,"front");
+    }
+
     private static Direction horizontalFacing(String value) {
         require(FACINGS.contains(value), "Facing must be north, east, south or west: " + value);
         return Direction.byName(value);
@@ -514,7 +539,7 @@ public final class ApplianceVisualFixture {
     private static void content(ServerPlayer player, FixtureData data, int slot, String content) {
         var e = requiredEntry(player, data, slot);
         require(e.variant.kind() == ApplianceKind.OVEN, "Only oven slots have content chambers.");
-        require(List.of("cake", "pot", "clear").contains(content), "Content must be cake, pot or clear.");
+        require(List.of("cake", "pot", "wool", "clear").contains(content), "Content must be cake, pot or clear.");
         ServerLevel level = player.serverLevel();
         BlockPos cavity = ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion);
         standForUse(player, e.root, e.facing, 1);
@@ -522,19 +547,19 @@ public final class ApplianceVisualFixture {
                 "Fixture content cell or its support is not loaded.");
         BlockState existing = level.getBlockState(cavity);
         if (!existing.isAir()) {
-            require(existing.is(Blocks.CAKE) || existing.is(Blocks.FLOWER_POT),
+            require(existing.is(Blocks.CAKE) || existing.is(Blocks.FLOWER_POT) || existing.is(Blocks.RED_WOOL),
                     "Cavity holds an unrelated block; remove it normally. Fixture will not erase it.");
             // House rules intentionally refuse bare-handed removal even for its owner.
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_PICKAXE));
             require(player.gameMode.destroyBlock(cavity), "Native content-block removal was refused.");
         }
         if (!"clear".equals(content)) {
-            ItemStack stack = new ItemStack("cake".equals(content) ? Items.CAKE : Items.FLOWER_POT);
+            ItemStack stack = new ItemStack("cake".equals(content) ? Items.CAKE : "wool".equals(content) ? Items.RED_WOOL : Items.FLOWER_POT);
             player.setItemInHand(InteractionHand.MAIN_HAND, stack);
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
             player.gameMode.useItemOn(player, level, stack, InteractionHand.MAIN_HAND,
                     new BlockHitResult(Vec3.atCenterOf(cavity.below()).relative(Direction.UP, .5), Direction.UP, cavity.below(), false));
-            require(level.getBlockState(cavity).is("cake".equals(content) ? Blocks.CAKE : Blocks.FLOWER_POT),
+            require(level.getBlockState(cavity).is("cake".equals(content) ? Blocks.CAKE : "wool".equals(content) ? Blocks.RED_WOOL : Blocks.FLOWER_POT),
                     "Native content placement refused; cavity is not being substituted by a debug model.");
             require(ApplianceStructures.get(level).at(cavity) == null, "Content cell unexpectedly belongs to appliance membership.");
         }
