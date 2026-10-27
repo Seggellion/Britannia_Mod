@@ -1,5 +1,7 @@
 # Implementation decisions
 
+Current corrective results: **C0–C5 complete within the recorded qualified scope**. See [C5_HANDOFF.md](C5_HANDOFF.md) and [CORRECTIVE_ACCEPTANCE.md](CORRECTIVE_ACCEPTANCE.md). The checkpoint and one-block-shaft statements below remain historical; new placement uses geometry3. All qualification clients and the disposable dedicated server saved and exited normally. No push/deployment/live-world/version change.
+
 The approved playbook adopts the previously unresolved fresh-air/fuel/removal/location defaults. Follow it over the historical discovery report.
 
 ## Dimension/cavity contract v1
@@ -39,3 +41,12 @@ Native cake placement also exposed an invalidation error: the watched sky column
 ## Corrective project C0–C5 (2026-10-26)
 The user's corrective request is preserved byte-for-byte in CORRECTIVE_REQUEST_20261026.txt. CORRECTIVE_CONTRACT.md defines geometry3, generated material provenance, fuel levels and legacy compatibility. Earlier results below are historical baseline evidence. New C1–C5 native/integration checks remain open until recorded explicitly; old wire, late-join, exposed upslope and native boundary gaps remain open.
 
+## Final corrective qualification, runtime 46206daa
+
+Both materials/kinds have mapped generated masonry, quiet baking floors and equal two-block oven openings; fireplaces have real half-block projecting hearths. New shafts are physical1.5-square with negative quarter-block bounds, retained approved wall contacts and exact composites. Legacy membership stays unchanged until owner removal/replacement.
+
+All96 native facing/wall/boundary views and12 exposed roof/interior/exterior joins were reviewed. All320 native loop frames were inspected in order: actual fireplace band4 spans329ticks and oven10 spans347ticks, with64 distinct source frames in each resolved strip. All/Decreased/Minimal samples passed bounded production counters. The same live dedicated fireplace has native1→5→10 stoking images; the independent15-action client packet sequence passes.
+
+Actual owner removal restored all four legacy installations, followed by validated geometry3 replacement and a real DedicatedServer stop/new-JVM restart. Four UUIDs/memberships, nine queued tinder each and paused5917/5935/5932/5908ticks were preserved exactly. A separate fresh guest identity joined after owner departure and observed all four sustained exterior plumes; server root/terminal identities match. This is spectator observation, not guest-use qualification.
+
+Full normal build at5916270e:4,577tests,0failures/errors,23skips. Qualified package at46206daa:37,414,366bytes, SHA256998b04c03bfe98e5df7eccc13e44aedc2093f42b4bd62b31df32fa1d09bebd3f; production sources/resources unchanged. Evidence summaries are in evidence/corrective-final/. The final handoff distinguishes automated/native claims and retains the tight-villa refusal, partly occluded west interior views, sampled boundary coverage, whole-scene performance scope and ordered-frame rather than continuous-playback review. Cooking remains deferred.

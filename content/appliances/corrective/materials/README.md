@@ -1,5 +1,7 @@
 # Corrective appliance material authoring
 
+Final runtime material selection and native empty/occupied review are complete; see `docs/fireplace-oven/C5_HANDOFF.md` and `CORRECTIVE_ACCEPTANCE.md`. The generation-time pending statements below and authoring.json remain unchanged as stage provenance.
+
 Four original 1254x1254 material images were generated with the built-in image_gen tool, one call per distinct asset. These are actual reference-guided texture sources, not appliance concept renders or recolors of the old world textures. Originals are preserved unchanged in source/. Runtime integration and native approval remain pending.
 
 | Source | Intended material and scale |

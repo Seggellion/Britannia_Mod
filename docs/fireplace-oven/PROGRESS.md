@@ -1,5 +1,7 @@
 # Fireplace/oven progress
 
+Current corrective results: **C0–C5 complete within the recorded qualified scope**. See [C5_HANDOFF.md](C5_HANDOFF.md) and [CORRECTIVE_ACCEPTANCE.md](CORRECTIVE_ACCEPTANCE.md). The checkpoint and one-block-shaft statements below remain historical; new placement uses geometry3. All qualification clients and the disposable dedicated server saved and exited normally. No push/deployment/live-world/version change.
+
 Authoritative playbook: `docs/ULTIMACRAFT_PATCH19_FIREPLACE_OVEN_PROJECT_PLAYBOOK.md`, v1.0, 2026-10-26, SHA256 `9b203fe4ca059ea39cef7a865263e0ad1e21739f23f5b2d749515a1ae344d902`.
 Starting branch/HEAD: `patch-19` / `0efa39ea70b2c0071c4c9aaf1a32c79d7ba35b2a`. Initial worktree clean; approved project docs copied from active Patch 18 context without overwrites. Work uses explicit Patch 19 paths; app attachment is unavailable because checkout is not app-managed.
 
@@ -28,3 +30,13 @@ The user's corrective request is preserved byte-for-byte in CORRECTIVE_REQUEST_2
 Corrective pre-native checkpoint: integrated94focusedJUnit/0failures,22requiredGameTests/22pass; build-appliance-corrective-gametest.log. Both deterministic asset generators and26material preparations verify with no differences. See CORRECTIVE_CONTRACT.md for resolved defects and the safe tight-villa-bay refusal. C1native appearance, client wire, late joins, boundaries, loop recordings and final C4/C5 remain unverified.
 
 Corrective continuation checkpoint, runtime `5916270e`: C1 representative native slice reviewed, followed by the 58-frame all-material gallery on `23ff2f5d`. All fifteen actual client packet-path uses now pass, including stoking through levels 1–10 and exact 390-cell client restoration. Corrected four-variant two-JVM persistence and 100-loaded/25-lit performance checks pass. Full normal build: 4,577 tests, zero failures/errors, 23 skips; package/resource checks pass. Actual dedicated legacy load preserves four recorded footprints and 2,100 sampled surrounding block states. C4 all-facing wall/boundary capture is in progress; exposed roof joins, final native loops/settings/guest observer and legacy removal remain open. See C4_NATIVE_REVIEW.md and CORRECTIVE_ACCEPTANCE.md for scoped details; earlier open statements above describe their historical checkpoints.
+
+## Final corrective qualification, runtime 46206daa
+
+Both materials/kinds have mapped generated masonry, quiet baking floors and equal two-block oven openings; fireplaces have real half-block projecting hearths. New shafts are physical1.5-square with negative quarter-block bounds, retained approved wall contacts and exact composites. Legacy membership stays unchanged until owner removal/replacement.
+
+All96 native facing/wall/boundary views and12 exposed roof/interior/exterior joins were reviewed. All320 native loop frames were inspected in order: actual fireplace band4 spans329ticks and oven10 spans347ticks, with64 distinct source frames in each resolved strip. All/Decreased/Minimal samples passed bounded production counters. The same live dedicated fireplace has native1→5→10 stoking images; the independent15-action client packet sequence passes.
+
+Actual owner removal restored all four legacy installations, followed by validated geometry3 replacement and a real DedicatedServer stop/new-JVM restart. Four UUIDs/memberships, nine queued tinder each and paused5917/5935/5932/5908ticks were preserved exactly. A separate fresh guest identity joined after owner departure and observed all four sustained exterior plumes; server root/terminal identities match. This is spectator observation, not guest-use qualification.
+
+Full normal build at5916270e:4,577tests,0failures/errors,23skips. Qualified package at46206daa:37,414,366bytes, SHA256998b04c03bfe98e5df7eccc13e44aedc2093f42b4bd62b31df32fa1d09bebd3f; production sources/resources unchanged. Evidence summaries are in evidence/corrective-final/. The final handoff distinguishes automated/native claims and retains the tight-villa refusal, partly occluded west interior views, sampled boundary coverage, whole-scene performance scope and ordered-frame rather than continuous-playback review. Cooking remains deferred.

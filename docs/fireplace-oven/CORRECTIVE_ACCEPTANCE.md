@@ -1,36 +1,32 @@
 # Corrective acceptance
 
-Historical M0–M8 results remain historical. Corrective checkpoint:23ff2f5d. No push, deployment, release-version change or cooking implementation.
+C0–C5 completed for the qualified local scope on 2026-10-26/27. Runtime source `46206daa`; production source/resources unchanged from `5916270e`. Historical M0–M8 passes and blockers remain historical. [C5_HANDOFF.md](C5_HANDOFF.md) records exact source/package identities, dimensions, controls, tuning, evidence and limitations. Nothing was pushed/deployed; version remains0.1.8c.
 
-| Requirement | Automated/source evidence | Native status |
-|---|---|---|
-| Equal2block oven openings; real upper cavity/access |94focused tests +22GameTests pass | Cobble empty/cake/pot reviewed; sandstone pending |
-| Real separating baking floor and ordinary content | ThinY1.875..2collision, dedicated cake-support block | Cobble actual cake/pot/floor reviewed |
-| Reference-generated materials, distinct sandstone and floor |4image_gen sources/provenance;26preparations deterministic | Cobble mapped treatment reviewed; sandstone pending |
-| Faceted arch and correct UV/mesh closure |735pieces/6629quads; duplicate-face/UV/cell tests pass | Cobble vault reviewed; remaining variants pending |
-| Projecting3wide/.5deep/.25thick hearth | Physical/support/refusal/removal allfacing checks pass | CobbleNorth reviewed; native matrix pending |
-|6000ticks/unit,64capacity, fractional fire1–10 | Fuel/heat/envelope/exact-exhaustion checks pass | Server-fixture stoking observed; client-wire retest pending |
-| Cold wood/live embers/kind-specific fire |44isolated actual emitter cases pass | Refined cobble1/5/10 reviewed; sandstone pending |
-|64distinct original frames and two native loops | Source frames retained/verified | Native loop recording pending |
-| Compact sync and future heat query | Authoritative fuel/time, heatOutput01; no cooking | Actual client controls pending |
-| Exact outlet stronger smoke1/5/10 |4096terminal/64attempt bounds; no per-tick server particles | Representative fireplace/oven progression reviewed |
-| Settings/distance/neighbors/particle cost | Sampler compiled | Multiple/settings samples pending |
-| Late join and exterior observer | Terminal-local sync, no root lookup | Dedicated guest native pending |
-| Open straight terminal, no flange/crown | Hollow1.5square/same-height annulus tests pass | Cobble outlet reviewed; sandstone pending |
-| Negative−.25..1.25 bounds/allfacings | Real clipped mesh/collision tests pass | Native boundary/facing views pending |
-| Retained approved walls and restored composites | Allfacing wall/composite/journal/protection tests pass | Native wall matrix pending |
-| Unsupported/foreign/protected neighbors refused | Every-footprint authorization and tight-villa refusal pass | Native demonstration pending |
-| Flat/slope/upslope/overhang/boundary joins | Low-roof unions and actual unload/reload checks pass | Exposed upslope/boundary gallery pending |
-| Legacy recorded footprints/no expansion on load | Geometry2path, actual4-record baseline inspected | Older scene loaded2legacy records unchanged; removal/restart pending |
-| Current owner, payout/full inventory/repeated axe/later edit |22registered cases pass | Actual client axe pending |
-| Four-variant restart and100loaded/25lit performance | Historical results retained | Corrected reruns pending |
-| Final package/source/resource identities | Source/material manifests retained | Full package and final reconciliation pending |
+| Requirement | Automated/source evidence | Native observation and limits |
+| --- | --- | --- |
+| Equal oven widths and independent content | Both clear widths2blocks,3×3×4body; geometry/collision/occupancy tests | Both materials: actual cake, flower pot, empty floor and live lower fire reviewed in58-view gallery |
+| Dedicated real baking surface | ThinY1.875…2support, dedicated material/UV and cake-support block | Empty and occupied floors reviewed individually; food remains above fire |
+| Reference-generated materials | Four actual image_gen sources; both originals+native051 each call; sandstone palette input;26 reproducible preparations | All mapped materials reviewed; shared world textures unchanged. Authoring records retain generation-time pending wording as history |
+| Arch UV/mesh closure |735known pieces/6,629quads, no positive coplanar overlap; UV/cell tests pass | Both mapped arches reviewed, no former repeated terrace bands |
+| Projecting fireplace hearth |3wide×0.5forward×0.25thick; real occupied/collision/support cells; all-facing refusals/restoration | Both materials and all facings reviewed in96-view wall/boundary gallery |
+| Fuel-derived levels/capacity/timers |6,000active ticks/unit,64capacity, reserve clamps target10; exact timer/fraction/exhaustion tests | Actual client packet stoking1→10; dedicated same-UUID native1/5/10 sequence records added tinder |
+| Cold wood/embers/kind-specific flame |44actual emitter recording cases pass, active-only glow and bounded UV/geometry | All variants cold/1/5/10 reviewed; refined irregular coals and native maximum oven flame below floor |
+|64distinct frames and≥2native cycles | Both native-resolved strips contain64distinct RGBA frames;178resources verified | Two160-frame recordings span329/347world ticks; all320ordered images reviewed. Actual fireplace band4/oven10; VFR videos retain native timing. Continuous playback not claimed |
+| Compact sync/future heat query | Server fuel/time authority; heatOutput01/fireLevel; no cooking; zero steady owned state/BE updates in performance test | Client controls and separate late-join render state verified |
+| Stronger exact-terminal smoke | Tuned1…10table;4096terminal/64attempt bounds; local emission/no root lookup | Native1/5/10progression for both kinds/materials; open straight outlets reviewed |
+| Settings/neighbors/measured cost | Sampler observes production counters | All/Decreased/Minimal:200ticks each;81/40/6attempts, max2/2/1per tick;2burning/2cold;4checks maximum; no invariant failures. Whole-scene reported FPS≈59.3at60limit, no isolated CPU claim |
+| Late join/exterior observer | Independent authoritative root/terminal UUID/kind/burning audit | New separate ApplianceGuest profile/UUID joined after real restart and owner departure. Two native exterior PNGs show4sustained plumes. Spectator observation, no guest-use claim |
+| Open constant-section terminal | Hollow1.5square, walls same height; no shelf/flange/crown | Both materials/kinds, roof families and guest exterior reviewed |
+| Negative physical bounds/all facings |−0.25…1.25square, clipped mesh/collision; exact membership tests | All16variant/facing combinations reviewed; horizontal chunk corners and Y112section crossing sampled |
+| Retained masonry/exact composites | All-facing wall/composite/journal/veto/restoration tests pass |20wall cells per fixture unchanged, positive retained contacts and0owned wall contacts; wall/removal/replacement matrix reviewed |
+| Unsupported/foreign/protected neighbors | Every-footprint authorization and finite-adapter refusal tests pass, including tight villa slope | Established by registered server tests; no separate native protected-wall interaction demonstration claimed |
+| Roof joins/overhang/boundaries | Low-roof unions/composite payloads and actual unload/load tests pass |12cedar/thatch/tile/slate exposed-upslope/inside/outside images reviewed, no sky gaps in these views. Some west wall interiors partly roof-occluded; arbitrary frustum/distance coverage not claimed |
+| Legacy no expansion/fuel/removal | Actual dedicated4-record audit preserves31/31/41/41memberships, partial fuel and2,100surrounding states with32canonical zero-property defaults | Native legacy shafts observed. Owner removal validates every original state/recognized payload; normal replacement adopts3 |
+| Current owner/payout/full inventory/repeated axe/later edit | Integration cases and separate-JVM current-owner lifecycle pass; no duplicate payout/later-edit overwrite | Actual client supported-axe teardown passes,0differences over390cells. Full-inventory/adversarial cases are automated claims |
+| Four-variant actual dedicated restart | New DedicatedServer JVM retains4UUIDs, Geometry3/membership,9queue each and exact paused5917/5935/5932/5908ticks | Owner reconnect and separate guest observe corrected geometry/fire/smoke |
+|100loaded/25lit performance | Required GameTest passes;7,850owned cells, whole-level active p9514.5073ms, actual validation max718reads | Native settings sample is separate; no universal client-capacity claim |
+| Normal build/package/resource closure |4,577tests,0failures/errors,23skips,556suites;94focused/22requiredGameTests; package/resources pass | JAR37,414,366bytes SHA998b04c0…bebd3f, clean embedded46206daa; full normal tests at5916270e, production unchanged |
 
-Latest integrated checks: build-appliance-corrective-adventure-fix.log,94focused/0failures and22requiredGameTests/22pass. They do not establish native completion.
+Evidence summaries are retained in `evidence/corrective-final/`; raw logs/captures remain at their recorded paths. `C4_NATIVE_REVIEW.md` preserves discovery/failure chronology. The decode-stack crash,91-frame quota attempt and dusk-aborted roof attempt are retained and excluded from successful counts. All qualification clients and the disposable server exited normally after saving.
 
-Native galleries under run/appliance-visual-acceptance/screenshots:
-
-- appliance-corrective1-20261026T231926Z-ce218558:29frames854x480, runtimeaed1d849; discovery exposed ember/alpha defects.
-- appliance-corrective1-20261026T234619Z-384af5ed:29frames1920x1080, runtime61c520d5; refined embers/high-fire reviewed. See C1_REVIEW.md.
-
-Some shots contain ordinary dropped fixture items; initial empty-floor shots establish empty floor art. The client deed test is being isolated from old dropped-item pickups before diagnosing its item-consumption assertion.
+Supported-scope limits: finite roof/floor adapters, loaded conventional Overworld routes; no automatic chunk loading, cooking, temperature, survival vendor/craft economy, arbitrary-distance renderer certification or continuous video-playback claim. The tight legacy sloped villa bay safely refuses the enlarged footprint. These are explicit limits, not unfinished requested asset/control/restoration work.

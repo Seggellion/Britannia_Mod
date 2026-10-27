@@ -1,6 +1,8 @@
 # Evidence index
 
-Corrective continuation evidence is recorded in `C4_NATIVE_REVIEW.md` and `CORRECTIVE_ACCEPTANCE.md`. Runtime/package source `5916270e15b2081e9b77b64982648abd8999bebf`, clean at build: `build-appliance-corrective-full-build.log` passed 4,577 tests/0 failures/0 errors/23 skipped. Deployable jar SHA256 `281e8f9e2acd41df534e19003254259560fcb3a1261e2a0393e0703a7473cf76`, 37,414,367 bytes. `build/appliance-corrective-package-summary.json` verifies 178 unique manifest runtime entries and no gametest/authoring/documentation entries. Scoped resource validation: zero errors/warnings, 14,217 unrelated findings suppressed.
+Current corrective results: **C0–C5 complete within the recorded qualified scope**. See [C5_HANDOFF.md](C5_HANDOFF.md) and [CORRECTIVE_ACCEPTANCE.md](CORRECTIVE_ACCEPTANCE.md). The checkpoint and one-block-shaft statements below remain historical; new placement uses geometry3. All qualification clients and the disposable dedicated server saved and exited normally. No push/deployment/live-world/version change.
+
+Historical earlier corrective package checkpoint (superseded by the final identity above and below): Runtime/package source `5916270e15b2081e9b77b64982648abd8999bebf`, clean at build: `build-appliance-corrective-full-build.log` passed 4,577 tests/0 failures/0 errors/23 skipped. Deployable jar SHA256 `281e8f9e2acd41df534e19003254259560fcb3a1261e2a0393e0703a7473cf76`, 37,414,367 bytes. The earlier package check verified 178 unique manifest runtime entries and no gametest/authoring/documentation entries. Scoped resource validation: zero errors/warnings, 14,217 unrelated findings suppressed.
 
 `run/appliance-boundary-native/appliance-wire-485ecf2b-14f2-4465-a7c4-9a86e8cda12e.json` passes all fifteen actual local client uses on this source, with no differences in 390 client construction samples. This closes the local client wire row, not the dedicated observer row. `build/appliance-corrective-legacy-loaded.json` compares the actual corrected dedicated load/save against its closed legacy source: four identical recorded memberships, unchanged paused fuel, 2,100 block states unchanged apart from 32 missing zero-level defaults; no expansion. Source journal hash remains `9b4eba2da89a97e5ded2a0410d2f181ecd6c952b28b57057f3cf59ddb01c0087`.
 
@@ -58,3 +60,13 @@ The user's corrective request is preserved byte-for-byte in CORRECTIVE_REQUEST_2
 
 
 Corrective pre-native checkpoint: integrated94focusedJUnit/0failures,22requiredGameTests/22pass; build-appliance-corrective-gametest.log. Both deterministic asset generators and26material preparations verify with no differences. See CORRECTIVE_CONTRACT.md for resolved defects and the safe tight-villa-bay refusal. C1native appearance, client wire, late joins, boundaries, loop recordings and final C4/C5 remain unverified.
+
+## Final corrective qualification, runtime 46206daa
+
+Both materials/kinds have mapped generated masonry, quiet baking floors and equal two-block oven openings; fireplaces have real half-block projecting hearths. New shafts are physical1.5-square with negative quarter-block bounds, retained approved wall contacts and exact composites. Legacy membership stays unchanged until owner removal/replacement.
+
+All96 native facing/wall/boundary views and12 exposed roof/interior/exterior joins were reviewed. All320 native loop frames were inspected in order: actual fireplace band4 spans329ticks and oven10 spans347ticks, with64 distinct source frames in each resolved strip. All/Decreased/Minimal samples passed bounded production counters. The same live dedicated fireplace has native1→5→10 stoking images; the independent15-action client packet sequence passes.
+
+Actual owner removal restored all four legacy installations, followed by validated geometry3 replacement and a real DedicatedServer stop/new-JVM restart. Four UUIDs/memberships, nine queued tinder each and paused5917/5935/5932/5908ticks were preserved exactly. A separate fresh guest identity joined after owner departure and observed all four sustained exterior plumes; server root/terminal identities match. This is spectator observation, not guest-use qualification.
+
+Full normal build at5916270e:4,577tests,0failures/errors,23skips. Qualified package at46206daa:37,414,366bytes, SHA256998b04c03bfe98e5df7eccc13e44aedc2093f42b4bd62b31df32fa1d09bebd3f; production sources/resources unchanged. Evidence summaries are in evidence/corrective-final/. The final handoff distinguishes automated/native claims and retains the tight-villa refusal, partly occluded west interior views, sampled boundary coverage, whole-scene performance scope and ordered-frame rather than continuous-playback review. Cooking remains deferred.
