@@ -8,4 +8,8 @@ The clean-source packaging check remains in force. Build from a clean local comm
 
 The appliance fuel correction and historical artifacts remain accurately recorded under [the fuel handoff](fireplace-oven/FUEL_CORRECTION_HANDOFF.md). Their original `0.1.8c` JAR identities are historical evidence, not the current Patch 19 packaging target.
 
-Version guard and package verification results will be recorded after the clean version-policy commit.
+Validated on `patch-19`: correct-version `help` passed, an attempted `-Pmod_version=0.1.8c` was rejected with the Patch 19 policy error, and the correct configuration-cache entry was successfully reused. The version/policy source commit is `cc794c0d918d61d210b938dd1843a99c638474a3`.
+
+The clean-source packaging command above completed **BUILD SUCCESSFUL**, including `verifyDeployableJar` and `artifactIdentity`. The new `britannia_mod-0.1.9-all.jar` is **37,625,839 bytes**, SHA256 **`e0324cc0fee9d282bd6942c140dda438f2e58b96714a795fbcbd6bf1003984ce`**. Embedded build properties identify that source commit, `patch-19`, `mod.version=0.1.9` and `git.dirty=false`; NeoForge metadata also declares `0.1.9`. GeckoLib4.6.6 and nanohttpd2.2.0 remain bundled.
+
+An exhaustive comparison with the previously qualified `0.1.8c` JAR found exactly two changed entries: `META-INF/neoforge.mods.toml` and `britannia_mod_build.properties`. Every other entry is identical, including all64 qualified production appliance classes and179 appliance resources. Gameplay/native tests were not repeated for this version-only change. Historical artifacts and their identities remain preserved; no push or deployment occurred. The subsequent local record commit changes documentation only. [Exact package and validation record](PATCH19_VERSION_PACKAGE.json).
