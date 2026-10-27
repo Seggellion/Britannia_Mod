@@ -74,3 +74,6 @@ docs/hotfixes/plaster-corner-0.1.8d/implementation/acceptance-resume/** -text wh
 docs/hotfixes/plaster-corner-0.1.8d/implementation/acceptance-resume/*.log -diff
 docs/hotfixes/combined-0.1.8d/evidence/** -text whitespace=cr-at-eol
 docs/hotfixes/combined-0.1.8d/evidence/*.log -diff
+
+# Appliance qualification summaries pin exact captured/recorded byte hashes.
+docs/fireplace-oven/evidence/corrective-final/*.json -text whitespace=cr-at-eol
