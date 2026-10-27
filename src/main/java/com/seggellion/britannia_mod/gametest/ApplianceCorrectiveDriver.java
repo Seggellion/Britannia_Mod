@@ -65,6 +65,16 @@ public final class ApplianceCorrectiveDriver {
     private ApplianceCorrectiveDriver() {}
 
     @SubscribeEvent
+    public static void register(net.neoforged.neoforge.client.event.RegisterClientCommandsEvent event){
+        event.getDispatcher().register(net.minecraft.commands.Commands.literal("appliancewire").executes(c->{
+            Minecraft mc=Minecraft.getInstance();
+            if(!MODE.equals("wire")||!allowed(mc)||active!=null&&!active.finished)return 0;
+            try{started=true;active=new Run(mc);return 1;}
+            catch(Exception ex){LOG.error("APPLIANCE_CORRECTIVE_DRIVER manual restart refused",ex);return 0;}
+        }));
+    }
+
+    @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         if (!List.of("corrective", "correctiveall", "wire").contains(MODE)) return;
         Minecraft mc = Minecraft.getInstance();

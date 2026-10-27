@@ -201,6 +201,23 @@ public final class ApplianceCaptureClient {
             provenance.add("graphics_at_start", graphics());
             provenance.add("source_asset_provenance", assetProvenance());
             provenance.addProperty("initial_fixture_sha256", sha(initial.raw));
+            provenance.addProperty("fixture_boundary_scene", initial.json.has("boundary_scene") && initial.json.get("boundary_scene").getAsBoolean());
+            provenance.addProperty("fixture_stride", initial.json.has("stride") ? initial.json.get("stride").getAsInt() : 8);
+            JsonArray boundaryCoordinates = new JsonArray();
+            for (int slot = 0; slot < roots.length; slot++) {
+                BlockPos root = roots[slot];
+                JsonObject coordinates = new JsonObject();
+                coordinates.addProperty("slot", slot); coordinates.addProperty("root", root.toShortString());
+                coordinates.addProperty("root_x_mod16", Math.floorMod(root.getX(), 16));
+                coordinates.addProperty("root_z_mod16", Math.floorMod(root.getZ(), 16));
+                coordinates.addProperty("root_section_y", root.getY() >> 4);
+                coordinates.addProperty("shaft_start_y", root.getY() + 4);
+                coordinates.addProperty("shaft_start_section_y", (root.getY() + 4) >> 4);
+                coordinates.addProperty("initial_terminal", row(initial.json, slot).get("terminal").getAsString());
+                boundaryCoordinates.add(coordinates);
+            }
+            provenance.add("fixture_boundary_coordinates", boundaryCoordinates);
+            provenance.addProperty("boundary_scope", "Declared fixture mode and measured coordinates only; native boundary visibility/frustum acceptance requires inspecting the actual captured images.");
             provenance.addProperty("capture_mode", facings ? "all-placement-facings" : repairs ? "targeted-repairs" : "full-suite");
             provenance.addProperty("screenshot_api", "Minecraft1.21.1 Screenshot.grab(gameDirectory,relativeName,mainRenderTarget,callback)");
             provenance.addProperty("native_settle_ticks_per_command", SETTLE_TICKS);

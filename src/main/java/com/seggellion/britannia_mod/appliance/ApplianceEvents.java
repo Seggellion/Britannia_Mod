@@ -19,6 +19,15 @@ import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 
 public final class ApplianceEvents {
+    /** Adventure clients skip ItemStack.useOn before Item.useOn. Send only the intent at the
+     * native gesture boundary; the server still validates ray/hand/rights and owns every write. */
+    @SubscribeEvent(priority=EventPriority.HIGH)
+    public void clientDeed(PlayerInteractEvent.RightClickBlock event){
+        if(!event.getLevel().isClientSide||!(event.getEntity().getItemInHand(event.getHand()).getItem() instanceof ApplianceDeedItem))return;
+        boolean valid=!event.getEntity().isSpectator()&&event.getHand()==InteractionHand.MAIN_HAND&&event.getFace()==net.minecraft.core.Direction.UP;
+        event.setCanceled(true);event.setCancellationResult(valid?InteractionResult.CONSUME:InteractionResult.FAIL);
+        if(valid)net.neoforged.neoforge.network.PacketDistributor.sendToServer(new AppliancePlacePayload(event.getPos()));
+    }
     public static final TagKey<Item> TINDER_WOOD=TagKey.create(Registries.ITEM,ResourceLocation.fromNamespaceAndPath("britannia_mod","tinder_wood"));
     public static boolean eligibleWood(ItemStack wood){
         if(!wood.is(TINDER_WOOD))return false;

@@ -27,6 +27,9 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
@@ -37,7 +40,11 @@ import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -74,7 +81,7 @@ public final class ApplianceVisualFixture {
             Blocks.AIR, Blocks.CAVE_AIR, Blocks.STONE, Blocks.DIRT, Blocks.GRASS_BLOCK,
             Blocks.GRANITE, Blocks.ANDESITE, Blocks.DIORITE, Blocks.DEEPSLATE);
     private static final List<String> VIEWS = List.of(
-            "front", "side", "back", "oblique", "inside", "outside", "cap");
+            "front", "side", "back", "oblique", "inside", "outside", "cap", "upslope");
     private static final List<String> STATES = List.of(
             "empty", "loaded", "lit", "extinguished", "exhausted", "level1", "level5", "level10");
     private static final List<String> SLOPE_FAMILIES = List.of("cedar", "thatch", "tile", "slate");
@@ -87,10 +94,17 @@ public final class ApplianceVisualFixture {
         event.getDispatcher().register(Commands.literal("appliancefixture")
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("prepare").executes(c -> run(c.getSource(), "prepare", -1, "")))
+                .then(Commands.literal("prepareboundary").executes(c -> run(c.getSource(), "prepareboundary", -1, "")))
                 .then(Commands.literal("install").executes(c -> run(c.getSource(), "install", -1, "")))
                 .then(Commands.literal("status").executes(c -> run(c.getSource(), "status", -1, "")))
                 .then(Commands.literal("arm").then(Commands.argument("slot",IntegerArgumentType.integer(0,3))
                         .then(Commands.argument("gesture",StringArgumentType.word()).executes(c->run(c.getSource(),"arm",IntegerArgumentType.getInteger(c,"slot"),StringArgumentType.getString(c,"gesture"))))))
+                .then(Commands.literal("wall")
+                        .then(Commands.argument("slot", IntegerArgumentType.integer(0, 3))
+                                .then(Commands.argument("mode", StringArgumentType.word())
+                                        .suggests((c, b) -> { List.of("on", "off").forEach(b::suggest); return b.buildFuture(); })
+                                        .executes(c -> run(c.getSource(), "wall", IntegerArgumentType.getInteger(c, "slot"),
+                                                StringArgumentType.getString(c, "mode"))))))
                 .then(Commands.literal("redeed")
                         .then(Commands.argument("slot", IntegerArgumentType.integer(0, 3))
                                 .executes(c -> run(c.getSource(), "redeed", IntegerArgumentType.getInteger(c, "slot"), ""))))
@@ -136,7 +150,10 @@ public final class ApplianceVisualFixture {
         }
         FixtureData data = data(level);
         try {
-            if ("prepare".equals(action)) prepare(source, player, data);
+            require(data.wallFailureRaw == null || "status".equals(action),
+                    "Malformed wall fixture data is quarantined; original NBT and world blocks are preserved.");
+            if ("prepare".equals(action) || "prepareboundary".equals(action))
+                prepare(source, player, data, "prepareboundary".equals(action));
             else {
                 require(data.origin != null, "Run /appliancefixture prepare in this disposable world first.");
                 require(data.owner.equals(player.getUUID()), "Only the player who prepared this fixture can mutate or view it.");
@@ -152,6 +169,7 @@ public final class ApplianceVisualFixture {
                     case "content" -> content(player, data, slot, argument);
                     case "roof" -> replaceRoof(player, data, slot, argument);
                     case "facing" -> replaceFacing(player, data, slot, argument);
+                    case "wall" -> wall(player, data, slot, argument);
                     case "redeed" -> {
                         redeed(player, data, slot);
                         view(player, data, slot, "outside");
@@ -173,7 +191,9 @@ public final class ApplianceVisualFixture {
         }
     }
 
-    private static void prepare(CommandSourceStack source, ServerPlayer player, FixtureData data) {
+    private static void prepare(CommandSourceStack source, ServerPlayer player, FixtureData data, boolean boundary) {
+        require(!boundary || data.origin == null, "Boundary preparation requires a fresh fixture; existing scene positions are never relocated.");
+        data.stride(); // Reject malformed persisted stride before any scene write.
         if (data.origin != null) {
             require(data.owner.equals(player.getUUID()), "Fixture already belongs to another preparing player.");
             source.sendSuccess(() -> Component.literal("Retaining existing scene at " + data.origin.toShortString()
@@ -184,10 +204,11 @@ public final class ApplianceVisualFixture {
         ServerLevel level = player.serverLevel();
         require(ApplianceStructures.get(level).all().isEmpty() && !ApplianceStructures.get(level).quarantined(),
                 "Prepare requires a fresh appliance journal; it never erases installations/recovery data.");
-        BlockPos origin = new BlockPos((player.blockPosition().getX() >> 4) * 16, 100,
-                (player.blockPosition().getZ() >> 4) * 16);
+        BlockPos origin = new BlockPos((player.blockPosition().getX() >> 4) * 16 + (boundary ? 11 : 0), boundary ? 108 : 100,
+                (player.blockPosition().getZ() >> 4) * 16 + (boundary ? 13 : 0));
+        int width = boundary ? 64 : 32;
         require(origin.getY() + 24 < level.getMaxBuildHeight(), "Dimension is too short for this fixture.");
-        BlockPos min = origin.offset(0, -1, -6), max = origin.offset(32, 13, 11);
+        BlockPos min = origin.offset(0, -1, -6), max = origin.offset(width, 13, 11);
         for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
             require(ApplianceService.available(level, pos), "Scene chunks are not loaded; wait near the player, then retry prepare.");
             require(level.getBlockEntity(pos) == null && CLEARABLE.contains(level.getBlockState(pos).getBlock()),
@@ -196,10 +217,11 @@ public final class ApplianceVisualFixture {
         source.sendSuccess(() -> Component.literal("Preparing disposable box " + min.toShortString() + " through "
                 + max.toShortString() + " inclusive; originals are only air/natural terrain. This is not a live-world command."), false);
         for (BlockPos pos : BlockPos.betweenClosed(min, max)) level.setBlock(pos, Blocks.AIR.defaultBlockState(), FLAGS);
-        for (int x = 0; x <= 32; x++) for (int z = -6; z <= 11; z++) {
+        for (int x = 0; x <= width; x++) for (int z = -6; z <= 11; z++) {
             level.setBlock(origin.offset(x, -1, z), Blocks.STONE_BRICKS.defaultBlockState(), FLAGS);
         }
         data.origin = origin;
+        data.stride = boundary ? 16 : 8;
         data.owner = player.getUUID();
         data.house = UUID.randomUUID();
         data.setDirty();
@@ -236,13 +258,14 @@ public final class ApplianceVisualFixture {
     private static void registerHouse(ServerLevel level, FixtureData data) {
         BlockPos p = data.origin;
         AABB box = new AABB(p.getX(), p.getY() - 1, p.getZ() - 6,
-                p.getX() + 33, p.getY() + 9, p.getZ() + 12);
+                p.getX() + data.sceneWidth() + 1, p.getY() + 9, p.getZ() + 12);
         StructureRegionManager.registerStructure(new StructureRecord(data.owner, box, box, data.house,
                 "visual", "APPLIANCE_VISUAL_FIXTURE", null, 0, level.dimension()));
     }
 
     /** Change only this fixture's verified panel, never a player's later construction. */
     private static void replaceRoof(ServerPlayer player, FixtureData data, int slot, String family) {
+        require(!data.walls.containsKey(slot), "Turn the fixture wall off before changing its roof panel.");
         require(slot >= 2 && slot <= 3 && SLOPE_FAMILIES.contains(family),
                 "Roof requires oven slot 2 or 3 and cedar, thatch, tile or slate.");
         ServerLevel level = player.serverLevel();
@@ -338,6 +361,12 @@ public final class ApplianceVisualFixture {
         ServerLevel level = player.serverLevel();
         BlockPos root = root(data, slot);
         if (ApplianceStructures.get(level).at(root) != null) return;
+        WallFixture wall = data.walls.get(slot);
+        if (wall != null) {
+            require("ACTIVE".equals(wall.phase) && wall.facing == data.facing(slot),
+                    "Wall fixture is incomplete or its saved facing changed; installation refused.");
+            verifyAuthoredWall(level, wall, true);
+        }
         ApplianceVariant variant = ApplianceVariant.values()[slot];
         Direction facing = data.facing(slot);
         standForUse(player, root, facing, 0);
@@ -358,6 +387,7 @@ public final class ApplianceVisualFixture {
     }
 
     private static void replaceFacing(ServerPlayer player, FixtureData data, int slot, String direction) {
+        require(!data.walls.containsKey(slot), "Turn the fixture wall off before changing its facing.");
         Direction selected = horizontalFacing(direction);
         var installed = requiredEntry(player, data, slot);
         require(installed.variant == ApplianceVariant.values()[slot],
@@ -449,6 +479,8 @@ public final class ApplianceVisualFixture {
                     && ApplianceRoofAdapter.capture(player.serverLevel().getBlockEntity(row.getKey())).equals(row.getValue().roofData()),
                     "Teardown did not restore original state/BottomTexture at " + row.getKey().toShortString());
         }
+        WallFixture wall = data.walls.get(slot);
+        if (wall != null) verifyAuthoredWall(player.serverLevel(), wall, true);
         data.lastTeardown = slot;
         data.restoredCells = e.cells.size();
         data.setDirty();
@@ -537,6 +569,13 @@ public final class ApplianceVisualFixture {
                 camera = new Vec3(root.getX() + 4.8, root.getY() + 10.5, root.getZ() - 4.5);
                 target = new Vec3(root.getX() + .5, root.getY() + 8.8, root.getZ() + 1.5);
             }
+            case "upslope" -> {
+                require(slot >= 2 && facing == Direction.NORTH, "Upslope camera requires a north-facing fixture oven; roof panels retain their actual north slope.");
+                // Geometry3 north collar lies ahead of the shaft outer wall at z=.75.
+                // Approach alongside/above the panel and target the exposed z=.625 apron.
+                camera = new Vec3(root.getX() + 4.8, root.getY() + 12, root.getZ() + .125);
+                target = new Vec3(root.getX() + .5, root.getY() + 9.5, root.getZ() + .625);
+            }
             case "cap" -> {
                 camera = new Vec3(cap.getX() + 3.7, cap.getY() + 1.3, cap.getZ() - 3.2);
                 target = Vec3.atCenterOf(cap).add(0, .4, 0);
@@ -565,11 +604,174 @@ public final class ApplianceVisualFixture {
                 northPoint.y, centerZ + right.getStepZ() * localX + back.getStepZ() * localZ);
     }
 
+    /** Dev fixture construction only; never substitutes for a production placement policy. */
+    private static void wall(ServerPlayer player, FixtureData data, int slot, String mode) {
+        require(slot >= 0 && slot < 4 && List.of("on", "off").contains(mode),
+                "Wall requires slot 0 through 3 and on or off.");
+        ServerLevel level = player.serverLevel();
+        require(!ApplianceStructures.get(level).quarantined(), "Appliance journal is quarantined.");
+        require(entry(player, data, slot) == null
+                        && ApplianceStructures.get(level).all().stream().noneMatch(e -> e.root.equals(root(data, slot))),
+                "Normally owner-redeed this slot before changing its fixture wall.");
+        if ("off".equals(mode)) {
+            WallFixture saved = data.walls.get(slot);
+            require(saved != null && "ACTIVE".equals(saved.phase),
+                    "No complete authored wall is available; incomplete records are preserved for recovery.");
+            require(saved.facing == data.facing(slot), "Saved wall facing differs from fixture selection.");
+            verifyAuthoredWall(level, saved, true);
+            saved.phase = "REMOVING";
+            data.setDirty();
+            try {
+                for (var row : saved.originals.entrySet()) {
+                    requireUnclaimedWallCell(level, row.getKey());
+                    require(authoredWallCell(level, row.getKey()), "Wall changed immediately before restoration.");
+                    require(ApplianceRoofAdapter.restore(level, row.getKey(), row.getValue().original(),
+                                    row.getValue().recognizedRoofData()),
+                            "Wall original state/BottomTexture restoration refused at " + row.getKey().toShortString());
+                }
+                for (var row : saved.originals.entrySet()) {
+                    level.updateNeighborsAt(row.getKey(), row.getValue().original().getBlock());
+                }
+                require(saved.originals.entrySet().stream().allMatch(row -> wallOriginalMatches(level, row.getKey(), row.getValue())),
+                        "Wall restoration changed during neighbor callbacks; recovery originals retained.");
+                data.walls.remove(slot);
+                data.setDirty();
+            } catch (RuntimeException failure) {
+                saved.phase = "DAMAGED";
+                data.setDirty();
+                throw new IllegalStateException("Wall removal incomplete; originals and later edits are preserved. "
+                        + failure.getMessage(), failure);
+            }
+            return;
+        }
+
+        require(!data.walls.containsKey(slot), "Wall already has an authored or recovery record; no overwrite.");
+        require(data.lastTeardown == slot, "Use /appliancefixture redeed for this slot before wall on.");
+        LinkedHashMap<BlockPos, WallOriginal> originals = new LinkedHashMap<>();
+        for (BlockPos pos : wallPositions(root(data, slot), data.facing(slot))) {
+            requireUnclaimedWallCell(level, pos);
+            require(data.walls.values().stream().noneMatch(wall -> wall.originals.containsKey(pos)),
+                    "Wall overlaps another fixture wall record.");
+            originals.put(pos, captureWallOriginal(level, pos));
+        }
+        require(originals.size() == 20 && data.walls.size() < 4, "Wall record exceeds its bounded fixture envelope.");
+        WallFixture created = new WallFixture(data.facing(slot), "PREPARING", originals);
+        data.walls.put(slot, created);
+        data.setDirty();
+        try {
+            for (var row : originals.entrySet()) {
+                requireUnclaimedWallCell(level, row.getKey());
+                require(wallOriginalMatches(level, row.getKey(), row.getValue()),
+                        "Wall original changed before construction at " + row.getKey().toShortString());
+                boolean set = level.setBlock(row.getKey(), Blocks.COBBLESTONE.defaultBlockState(),
+                        Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS);
+                require(set || authoredWallCell(level, row.getKey()),
+                        "Fixture wall write refused at " + row.getKey().toShortString());
+                require(authoredWallCell(level, row.getKey()), "Unexpected fixture wall block entity or state.");
+            }
+            for (BlockPos pos : originals.keySet()) level.updateNeighborsAt(pos, Blocks.COBBLESTONE);
+            verifyAuthoredWall(level, created, true);
+            created.phase = "ACTIVE";
+            data.setDirty();
+        } catch (RuntimeException failure) {
+            created.phase = "DAMAGED";
+            // Roll back only exact fixture cobblestone or already-matching originals.
+            // A callback edit or another installation is never erased to finish setup.
+            for (var row : originals.entrySet()) {
+                if (wallOriginalMatches(level, row.getKey(), row.getValue())) continue;
+                if (wallUnclaimed(level, row.getKey()) && authoredWallCell(level, row.getKey())) {
+                    ApplianceRoofAdapter.restore(level, row.getKey(), row.getValue().original(),
+                            row.getValue().recognizedRoofData());
+                }
+            }
+            if (originals.entrySet().stream().allMatch(row -> wallOriginalMatches(level, row.getKey(), row.getValue()))) {
+                data.walls.remove(slot);
+            }
+            data.setDirty();
+            throw new IllegalStateException("Wall setup incomplete; exact writes rolled back where safe, later edits preserved. "
+                    + failure.getMessage(), failure);
+        }
+    }
+
+    private static List<BlockPos> wallPositions(BlockPos root, Direction facing) {
+        List<BlockPos> positions = new ArrayList<>(20);
+        for (int x = -2; x <= 2; x++) for (int y = 4; y <= 7; y++) {
+            positions.add(ApplianceGeometry.world(root, facing, new BlockPos(x, y, 2)).immutable());
+        }
+        return positions;
+    }
+
+    private static boolean wallUnclaimed(ServerLevel level, BlockPos pos) {
+        return ApplianceService.available(level, pos) && level.isInWorldBounds(pos)
+                && level.getWorldBorder().isWithinBounds(pos)
+                && !ApplianceStructures.get(level).quarantined()
+                && ApplianceStructures.get(level).all().stream()
+                        .noneMatch(e -> e.cells.containsKey(pos) || e.retained.containsKey(pos));
+    }
+
+    private static void requireUnclaimedWallCell(ServerLevel level, BlockPos pos) {
+        require(wallUnclaimed(level, pos),
+                "Wall cell is unloaded, outside the world or claimed by an installation: " + pos.toShortString());
+    }
+
+    private static WallOriginal captureWallOriginal(ServerLevel level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        var entity = level.getBlockEntity(pos);
+        require(state.getFluidState().isEmpty()
+                        && (state.isAir() ? entity == null : ApplianceRoofAdapter.supports(state, entity)),
+                "Wall original is not air or a recognized dry floor/roof at " + pos.toShortString());
+        CompoundTag recognizedRoofData = ApplianceRoofAdapter.capture(entity);
+        require(ApplianceRoofAdapter.validPayload(state, recognizedRoofData), "Invalid wall original payload.");
+        return new WallOriginal(state, recognizedRoofData);
+    }
+
+    private static boolean wallOriginalMatches(ServerLevel level, BlockPos pos, WallOriginal original) {
+        if (!ApplianceService.available(level, pos) || !level.getBlockState(pos).equals(original.original())) return false;
+        try {
+            return ApplianceRoofAdapter.capture(level.getBlockEntity(pos)).equals(original.recognizedRoofData())
+                    && (original.original().isAir() ? level.getBlockEntity(pos) == null
+                        : ApplianceRoofAdapter.supports(original.original(), level.getBlockEntity(pos)));
+        } catch (RuntimeException unsupportedEntity) {
+            return false;
+        }
+    }
+
+    private static boolean authoredWallCell(ServerLevel level, BlockPos pos) {
+        return ApplianceService.available(level, pos)
+                && level.getBlockState(pos).equals(Blocks.COBBLESTONE.defaultBlockState())
+                && level.getBlockEntity(pos) == null;
+    }
+
+    private static void verifyAuthoredWall(ServerLevel level, WallFixture wall, boolean requireUnclaimed) {
+        require(wall.originals.size() == 20, "Invalid authored wall cell count.");
+        for (BlockPos pos : wall.originals.keySet()) {
+            if (requireUnclaimed) requireUnclaimedWallCell(level, pos);
+            require(authoredWallCell(level, pos), "Wall contains a later edit or block entity at " + pos.toShortString());
+        }
+    }
+
+    private record WallOriginal(BlockState original, CompoundTag recognizedRoofData) {
+        WallOriginal { recognizedRoofData = recognizedRoofData.copy(); }
+        @Override public CompoundTag recognizedRoofData() { return recognizedRoofData.copy(); }
+    }
+
+    private static final class WallFixture {
+        final Direction facing;
+        final LinkedHashMap<BlockPos, WallOriginal> originals;
+        String phase;
+
+        WallFixture(Direction facing, String phase, Map<BlockPos, WallOriginal> originals) {
+            this.facing = facing;
+            this.phase = phase;
+            this.originals = new LinkedHashMap<>(originals);
+        }
+    }
+
     private static BlockPos actionPart(ApplianceStructures.Installation e) {
         return ApplianceGeometry.world(e.root, e.facing, new BlockPos(-1, 1, 0));
     }
 
-    private static BlockPos root(FixtureData data, int slot) { return data.origin.offset(4 + slot * 8, 0, 2); }
+    private static BlockPos root(FixtureData data, int slot) { return data.origin.offset(4 + slot * data.stride(), 0, 2); }
     private static ApplianceStructures.Installation entry(ServerPlayer player, FixtureData data, int slot) {
         return ApplianceStructures.get(player.serverLevel()).at(root(data, slot));
     }
@@ -597,8 +799,11 @@ public final class ApplianceVisualFixture {
         result.addProperty("fixture_owner", data.owner.toString());
         result.addProperty("fixture_house", data.house.toString());
         result.addProperty("origin", data.origin.toShortString());
+        result.addProperty("stride", data.stride());
+        result.addProperty("boundary_scene", data.stride() == 16);
         result.addProperty("last_successful_redeed_slot", data.lastTeardown);
         result.addProperty("last_restored_cell_count", data.restoredCells);
+        result.addProperty("wall_data_quarantined", data.wallFailureRaw != null);
         if(data.armedPos!=null){result.addProperty("armed_pos",data.armedPos.toShortString());result.addProperty("armed_face",data.armedFace.getSerializedName());result.addProperty("armed_gesture",data.armedGesture);JsonArray armedHit=new JsonArray();armedHit.add(data.armedHit.x);armedHit.add(data.armedHit.y);armedHit.add(data.armedHit.z);result.add("armed_hit",armedHit);}
         Properties build = new Properties();
         try (InputStream in = ApplianceVisualFixture.class.getResourceAsStream("/britannia_mod_build.properties")) {
@@ -624,6 +829,20 @@ public final class ApplianceVisualFixture {
             var e = entry(player, data, i);
             row.addProperty("facing", (e == null ? data.facing(i) : e.facing).getName());
             row.addProperty("installed", e != null);
+            WallFixture wall = data.walls.get(i);
+            row.addProperty("wall_mode", wall == null ? "off" : "ACTIVE".equals(wall.phase) ? "on" : wall.phase.toLowerCase(java.util.Locale.ROOT));
+            row.addProperty("wall_original_cells", wall == null ? 0 : wall.originals.size());
+            if (wall != null) {
+                row.addProperty("wall_facing", wall.facing.getName());
+                row.addProperty("wall_loaded_cells", wall.originals.keySet().stream()
+                        .filter(pos -> ApplianceService.available(player.serverLevel(), pos)).count());
+                row.addProperty("wall_exact_authored_cells", wall.originals.keySet().stream()
+                        .filter(pos -> authoredWallCell(player.serverLevel(), pos)).count());
+                row.addProperty("wall_retained_contacts", e == null ? 0 : wall.originals.keySet().stream()
+                        .filter(e.retained::containsKey).count());
+                row.addProperty("wall_owned_contacts", e == null ? 0 : wall.originals.keySet().stream()
+                        .filter(e.cells::containsKey).count());
+            }
             if (e != null) {
                 row.addProperty("installation_uuid", e.id.toString()); row.addProperty("terminal", e.terminal.toShortString());
                 row.addProperty("status", e.status.name()); row.addProperty("dirty", e.dirty);
@@ -650,12 +869,22 @@ public final class ApplianceVisualFixture {
 
     public static final class FixtureData extends SavedData {
         BlockPos origin;
+        int stride = 8;
+        Tag malformedStride;
         UUID owner, house;
         String lastView = "unviewed";
         final String[] slopeFamilies = {"cedar", "thatch"};
         final String[] facings = {"north", "north", "north", "north"};
         int lastTeardown = -1, restoredCells;
         BlockPos armedPos;Direction armedFace;Vec3 armedHit;String armedGesture;
+        final Map<Integer, WallFixture> walls = new LinkedHashMap<>();
+        CompoundTag wallFailureRaw;
+
+        int stride() {
+            require(malformedStride == null && (stride == 8 || stride == 16), "Malformed fixture stride; refusing spatial operations instead of guessing scene positions.");
+            return stride;
+        }
+        int sceneWidth() { return stride() == 16 ? 64 : 32; }
 
         String slopeFamily(int slot) {
             require(slot == 2 || slot == 3, "Only slots 2 and 3 have switchable slope roofs.");
@@ -667,8 +896,91 @@ public final class ApplianceVisualFixture {
             return horizontalFacing(facings[slot]);
         }
 
+        private void readWalls(CompoundTag tag, HolderLookup.Provider provider) {
+            if (!tag.contains("Walls") && !tag.contains("WallSchema")) return;
+            try {
+                stride(); // A wall record must never be interpreted with a guessed scene layout.
+                require(origin != null && owner != null && house != null, "Wall journal has no fixture identity.");
+                require(tag.contains("WallSchema", Tag.TAG_INT) && tag.getInt("WallSchema") == 1
+                                && tag.get("Walls") instanceof ListTag,
+                        "Unknown wall journal schema or list type.");
+                ListTag rows = (ListTag) tag.get("Walls");
+                require(rows.size() <= 4 && (rows.isEmpty() || rows.getElementType() == Tag.TAG_COMPOUND),
+                        "Wall journal exceeds four slots or has an invalid row type.");
+                Set<BlockPos> all = new HashSet<>();
+                for (int i = 0; i < rows.size(); i++) {
+                    CompoundTag row = rows.getCompound(i);
+                    require(row.getAllKeys().equals(Set.of("Slot", "Facing", "Phase", "Originals"))
+                                    && row.contains("Slot", Tag.TAG_INT) && row.contains("Facing", Tag.TAG_STRING)
+                                    && row.contains("Phase", Tag.TAG_STRING) && row.get("Originals") instanceof ListTag,
+                            "Malformed wall journal fields.");
+                    int slot = row.getInt("Slot");
+                    require(slot >= 0 && slot < 4 && !walls.containsKey(slot), "Invalid or duplicate wall slot.");
+                    Direction facing = horizontalFacing(row.getString("Facing"));
+                    require(facing == facing(slot), "Saved wall facing differs from its fixture slot.");
+                    String phase = row.getString("Phase");
+                    require(Set.of("PREPARING", "ACTIVE", "REMOVING", "DAMAGED").contains(phase), "Invalid wall phase.");
+                    ListTag originals = (ListTag) row.get("Originals");
+                    require(originals.size() == 20 && originals.getElementType() == Tag.TAG_COMPOUND,
+                            "Wall must retain exactly twenty original cells.");
+                    LinkedHashMap<BlockPos, WallOriginal> decoded = new LinkedHashMap<>();
+                    Set<BlockPos> expected = new HashSet<>(wallPositions(root(this, slot), facing));
+                    for (int j = 0; j < originals.size(); j++) {
+                        CompoundTag cell = originals.getCompound(j);
+                        require(cell.getAllKeys().equals(Set.of("Pos", "Original", "Roof"))
+                                        && cell.contains("Pos", Tag.TAG_LONG)
+                                        && cell.contains("Original", Tag.TAG_COMPOUND) && cell.contains("Roof", Tag.TAG_COMPOUND),
+                                "Malformed wall original cell.");
+                        BlockPos pos = BlockPos.of(cell.getLong("Pos"));
+                        require(expected.contains(pos) && all.add(pos), "Wall position is outside its bounded plane or duplicated.");
+                        CompoundTag encoded = cell.getCompound("Original");
+                        BlockState original = NbtUtils.readBlockState(provider.lookupOrThrow(Registries.BLOCK), encoded);
+                        require(NbtUtils.writeBlockState(original).equals(encoded)
+                                        && ApplianceRoofAdapter.validPayload(original, cell.getCompound("Roof")),
+                                "Unknown wall original state or invalid recognized roof payload.");
+                        decoded.put(pos, new WallOriginal(original, cell.getCompound("Roof")));
+                    }
+                    require(decoded.keySet().equals(expected), "Wall originals do not cover the exact twenty-cell plane.");
+                    walls.put(slot, new WallFixture(facing, phase, decoded));
+                }
+            } catch (RuntimeException malformed) {
+                walls.clear();
+                wallFailureRaw = tag.copy();
+                // Preserve the complete raw fixture compound, including malformed or unknown
+                // wall payload. Commands refuse mutations and save returns this raw copy.
+            }
+        }
+
+        private void saveWalls(CompoundTag tag) {
+            tag.putInt("WallSchema", 1);
+            ListTag rows = new ListTag();
+            for (var entry : walls.entrySet()) {
+                CompoundTag row = new CompoundTag();
+                row.putInt("Slot", entry.getKey());
+                row.putString("Facing", entry.getValue().facing.getName());
+                row.putString("Phase", entry.getValue().phase);
+                ListTag originals = new ListTag();
+                for (var cell : entry.getValue().originals.entrySet()) {
+                    CompoundTag encoded = new CompoundTag();
+                    encoded.putLong("Pos", cell.getKey().asLong());
+                    encoded.put("Original", NbtUtils.writeBlockState(cell.getValue().original()));
+                    encoded.put("Roof", cell.getValue().recognizedRoofData());
+                    originals.add(encoded);
+                }
+                row.put("Originals", originals);
+                rows.add(row);
+            }
+            tag.put("Walls", rows);
+        }
+
         static FixtureData load(CompoundTag tag, HolderLookup.Provider provider) {
             FixtureData data = new FixtureData();
+            // Missing stride means the original eight-block layout. Preserve malformed
+            // present payloads verbatim and make every spatial accessor refuse them.
+            if (tag.contains("Stride")) {
+                if (tag.contains("Stride", Tag.TAG_INT) && (tag.getInt("Stride") == 8 || tag.getInt("Stride") == 16)) data.stride = tag.getInt("Stride");
+                else data.malformedStride = tag.get("Stride").copy();
+            }
             if (tag.contains("Origin") && tag.hasUUID("Owner") && tag.hasUUID("House")) {
                 data.origin = BlockPos.of(tag.getLong("Origin")); data.owner = tag.getUUID("Owner"); data.house = tag.getUUID("House");
                 data.lastView = tag.getString("View"); data.lastTeardown = tag.getInt("LastTeardown"); data.restoredCells = tag.getInt("RestoredCells");
@@ -682,14 +994,19 @@ public final class ApplianceVisualFixture {
                     if (tag.contains("Facing" + slot)) data.facings[slot] = tag.getString("Facing" + slot);
                 }
             }
+            data.readWalls(tag, provider);
             return data;
         }
         @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
+            if (wallFailureRaw != null) return wallFailureRaw.copy();
             if (origin != null) {
                 tag.putLong("Origin", origin.asLong()); tag.putUUID("Owner", owner); tag.putUUID("House", house);
+                if (malformedStride == null) tag.putInt("Stride", stride);
+                else tag.put("Stride", malformedStride.copy());
                 tag.putString("View", lastView); tag.putInt("LastTeardown", lastTeardown); tag.putInt("RestoredCells", restoredCells);
                 tag.putString("Roof2", slopeFamilies[0]); tag.putString("Roof3", slopeFamilies[1]);
                 for (int slot = 0; slot < facings.length; slot++) tag.putString("Facing" + slot, facings[slot]);
+                saveWalls(tag);
             }
             return tag;
         }
