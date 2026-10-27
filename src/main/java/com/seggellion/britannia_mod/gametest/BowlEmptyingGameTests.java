@@ -189,11 +189,13 @@ public final class BowlEmptyingGameTests {
         player.getInventory().setItem(0, original);
         player.getInventory().setItem(1, replacement);
         BowlEmptyingPressRelease.markUseClickSeen(player);
+        checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "slot-change control did not start its hold");
         helper.runAtTickTime(20, () -> player.connection.handleSetCarriedItem(
                 new ServerboundSetCarriedItemPacket(1)));
-        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 94);
+        heldUseItemRetries(helper, player, helper.absolutePos(PACKET_TARGET),
+                InteractionHand.MAIN_HAND, sequence, 1, 94);
         helper.runAtTickTime(96, () -> {
             check(!player.isUsingItem(), "held retries restarted a hold after a slot change");
             check(player.getInventory().getItem(0) == original && original.getCount() == 1,
@@ -203,10 +205,11 @@ public final class BowlEmptyingGameTests {
             check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
                     "slot-change held retries returned an empty bowl");
             releasePress(player, player);
+            checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
             sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
             check(player.isUsingItem(), "fresh press did not start after slot-change cancellation");
         });
-        tickPlayer(helper, player, 97, 160);
+        tickPlayer(helper, player, helper.absolutePos(PACKET_TARGET), 97, 160);
         helper.runAtTickTime(162, () -> {
             try {
                 check(player.getInventory().getItem(0) == original && original.getCount() == 1,
@@ -232,6 +235,7 @@ public final class BowlEmptyingGameTests {
         player.getInventory().selected = 0;
         player.getInventory().setItem(0, original);
         BowlEmptyingPressRelease.markUseClickSeen(player);
+        checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "moved-slot control did not start its hold");
         helper.runAtTickTime(20, () -> {
@@ -244,7 +248,8 @@ public final class BowlEmptyingGameTests {
             player.getInventory().setItem(0, original);
             player.connection.handleSetCarriedItem(new ServerboundSetCarriedItemPacket(0));
         });
-        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 99);
+        heldUseItemRetries(helper, player, helper.absolutePos(PACKET_TARGET),
+                InteractionHand.MAIN_HAND, sequence, 1, 99);
         helper.runAtTickTime(101, () -> {
             check(!player.isUsingItem(), "held retries resumed a hold after moving the bowl");
             check(player.getInventory().getItem(0) == original && original.getCount() == 1,
@@ -252,10 +257,11 @@ public final class BowlEmptyingGameTests {
             check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
                     "moving-bowl held retries returned an empty bowl");
             releasePress(player, player);
+            checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
             sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
             check(player.isUsingItem(), "fresh press did not start after moving-bowl cancellation");
         });
-        tickPlayer(helper, player, 102, 165);
+        tickPlayer(helper, player, helper.absolutePos(PACKET_TARGET), 102, 165);
         helper.runAtTickTime(167, () -> {
             try {
                 check(player.getInventory().getItem(0).is(ItemRegistry.EMPTY_BOWL.get())
@@ -278,10 +284,12 @@ public final class BowlEmptyingGameTests {
         ItemStack replacement = new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get());
         player.setItemInHand(InteractionHand.MAIN_HAND, original);
         BowlEmptyingPressRelease.markUseClickSeen(player);
+        checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "replacement control did not start its hold");
         helper.runAtTickTime(20, () -> player.setItemInHand(InteractionHand.MAIN_HAND, replacement));
-        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 94);
+        heldUseItemRetries(helper, player, helper.absolutePos(PACKET_TARGET),
+                InteractionHand.MAIN_HAND, sequence, 1, 94);
         helper.runAtTickTime(96, () -> {
             check(!player.isUsingItem(), "held retries restarted a hold on the replacement stack");
             check(player.getMainHandItem() == replacement && replacement.getCount() == 1,
@@ -289,10 +297,11 @@ public final class BowlEmptyingGameTests {
             check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
                     "replacement held retries produced an empty bowl");
             releasePress(player, player);
+            checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
             sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
             check(player.isUsingItem(), "fresh press did not start on the replacement stack");
         });
-        tickPlayer(helper, player, 97, 160);
+        tickPlayer(helper, player, helper.absolutePos(PACKET_TARGET), 97, 160);
         helper.runAtTickTime(162, () -> {
             try {
                 check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
@@ -317,6 +326,7 @@ public final class BowlEmptyingGameTests {
         ItemEntity[] dropped = new ItemEntity[1];
         player.setItemInHand(InteractionHand.MAIN_HAND, original);
         BowlEmptyingPressRelease.markUseClickSeen(player);
+        checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "drop control did not start its hold");
         helper.runAtTickTime(20, () -> {
@@ -324,7 +334,8 @@ public final class BowlEmptyingGameTests {
             dropped[0] = player.drop(original, false);
             player.setItemInHand(InteractionHand.MAIN_HAND, replacement);
         });
-        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 94);
+        heldUseItemRetries(helper, player, helper.absolutePos(PACKET_TARGET),
+                InteractionHand.MAIN_HAND, sequence, 1, 94);
         helper.runAtTickTime(96, () -> {
             check(!player.isUsingItem(), "held retries restarted a hold after dropping the bowl");
             check(dropped[0] != null
@@ -336,10 +347,11 @@ public final class BowlEmptyingGameTests {
             check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
                     "drop held retries produced an empty bowl");
             releasePress(player, player);
+            checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
             sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
             check(player.isUsingItem(), "fresh press did not start after drop cancellation");
         });
-        tickPlayer(helper, player, 97, 160);
+        tickPlayer(helper, player, helper.absolutePos(PACKET_TARGET), 97, 160);
         helper.runAtTickTime(162, () -> {
             try {
                 check(dropped[0] != null
@@ -366,10 +378,12 @@ public final class BowlEmptyingGameTests {
         ItemStack original = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get(), 3);
         player.setItemInHand(InteractionHand.MAIN_HAND, original);
         BowlEmptyingPressRelease.markUseClickSeen(player);
+        checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "in-place-consumption control did not start its hold");
         helper.runAtTickTime(20, () -> original.shrink(1));
-        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 94);
+        heldUseItemRetries(helper, player, helper.absolutePos(PACKET_TARGET),
+                InteractionHand.MAIN_HAND, sequence, 1, 94);
         helper.runAtTickTime(96, () -> {
             check(!player.isUsingItem(), "held retries restarted after in-place consumption");
             check(player.getMainHandItem() == original && original.getCount() == 2,
@@ -377,10 +391,11 @@ public final class BowlEmptyingGameTests {
             check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
                     "in-place-consumption held retries produced an empty bowl");
             releasePress(player, player);
+            checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
             sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
             check(player.isUsingItem(), "fresh press did not start after in-place consumption");
         });
-        tickPlayer(helper, player, 97, 160);
+        tickPlayer(helper, player, helper.absolutePos(PACKET_TARGET), 97, 160);
         helper.runAtTickTime(162, () -> {
             try {
                 check(player.getMainHandItem() == original && original.getCount() == 1,
@@ -403,13 +418,15 @@ public final class BowlEmptyingGameTests {
         ItemStack replacement = new ItemStack(ItemRegistry.BOWL_OF_DIRT.get());
         player.setItemInHand(InteractionHand.MAIN_HAND, original);
         BowlEmptyingPressRelease.markUseClickSeen(player);
+        checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "zero-consumption control did not start its hold");
         helper.runAtTickTime(20, () -> {
             original.shrink(1);
             player.setItemInHand(InteractionHand.MAIN_HAND, replacement);
         });
-        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 94);
+        heldUseItemRetries(helper, player, helper.absolutePos(PACKET_TARGET),
+                InteractionHand.MAIN_HAND, sequence, 1, 94);
         helper.runAtTickTime(96, () -> {
             check(!player.isUsingItem(), "held retries restarted after consuming the active stack to zero");
             check(original.isEmpty(), "external zero-count consumption did not consume the original bowl");
@@ -418,10 +435,11 @@ public final class BowlEmptyingGameTests {
             check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 0,
                     "zero-count-consumption held retries produced an empty bowl");
             releasePress(player, player);
+            checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
             sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
             check(player.isUsingItem(), "fresh press did not start after zero-count consumption");
         });
-        tickPlayer(helper, player, 97, 160);
+        tickPlayer(helper, player, helper.absolutePos(PACKET_TARGET), 97, 160);
         helper.runAtTickTime(162, () -> {
             try {
                 check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
@@ -891,11 +909,13 @@ public final class BowlEmptyingGameTests {
         player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ItemRegistry.DIRT.get()));
         BowlEmptyingPressRelease.markUseClickSeen(player);
 
+        checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_DIRT.get())
                         && player.getOffhandItem().isEmpty(),
                 "packet-path dry preparation did not create exactly one bowl_of_dirt");
-        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 72);
+        heldUseItemRetries(helper, player, helper.absolutePos(PACKET_TARGET),
+                InteractionHand.MAIN_HAND, sequence, 1, 72);
 
         helper.runAtTickTime(76, () -> {
             check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_DIRT.get())
@@ -907,11 +927,12 @@ public final class BowlEmptyingGameTests {
                     "held dry-preparation press returned an empty bowl");
 
             releasePress(player, player);
+            checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
             sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
             check(player.isUsingItem(),
                     "fresh press after dry preparation did not start emptying");
         });
-        tickPlayer(helper, player, 77, 142);
+        tickPlayer(helper, player, helper.absolutePos(PACKET_TARGET), 77, 142);
         helper.runAtTickTime(147, () -> {
             try {
                 check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
@@ -936,10 +957,12 @@ public final class BowlEmptyingGameTests {
         player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(source));
         BowlEmptyingPressRelease.markUseClickSeen(player);
 
+        checkPacketSetup(helper, player, source);
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get()),
                 "packet-path source-water fill did not create bowl_of_water");
-        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 72);
+        heldUseItemRetries(helper, player, source,
+                InteractionHand.MAIN_HAND, sequence, 1, 72);
 
         helper.runAtTickTime(76, () -> {
             check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get())
@@ -951,11 +974,12 @@ public final class BowlEmptyingGameTests {
 
             releasePress(player, player);
             player.setXRot(-90.0F);
+            checkPacketSetup(helper, player, source);
             sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
             check(player.isUsingItem(),
                     "fresh air press after source-water fill did not start emptying");
         });
-        tickPlayer(helper, player, 77, 142);
+        tickPlayer(helper, player, source, 77, 142);
         helper.runAtTickTime(147, () -> {
             try {
                 check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
@@ -989,6 +1013,7 @@ public final class BowlEmptyingGameTests {
                 new ItemStack(ItemRegistry.EMPTY_BOWL.get()));
         BowlEmptyingPressRelease.onUseClick(clientPlayer);
 
+        checkPacketSetup(helper, serverPlayer, wellPart);
         sendUseItemOnPacket(serverPlayer, InteractionHand.MAIN_HAND, wellPart, sequence);
         check(serverPlayer.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get()),
                 "packet-path Water Well fill did not create bowl_of_water");
@@ -1016,11 +1041,12 @@ public final class BowlEmptyingGameTests {
                     "normal release after an empty-bowl Water Well click did not send exactly one payload");
             check(!BowlEmptyingPressState.isRejected(serverPlayer),
                     "normal Water Well release left the server press latch set");
+            checkPacketSetup(helper, serverPlayer, wellPart);
             sendUseItemPacket(serverPlayer, InteractionHand.MAIN_HAND, sequence);
             check(serverPlayer.isUsingItem(),
                     "very next press after Water Well release did not start emptying");
         });
-        tickPlayer(helper, serverPlayer, 77, 142);
+        tickPlayer(helper, serverPlayer, wellPart, 77, 142);
         helper.runAtTickTime(147, () -> {
             try {
                 check(serverPlayer.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
@@ -1610,9 +1636,11 @@ public final class BowlEmptyingGameTests {
                 new ItemStack(ItemRegistry.BOWL_OF_WATER.get(), 2));
         BowlEmptyingPressRelease.markUseClickSeen(player);
 
+        checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "stack control did not start its first emptying hold");
-        heldUseItemRetries(helper, player, InteractionHand.MAIN_HAND, sequence, 1, 140);
+        heldUseItemRetries(helper, player, helper.absolutePos(PACKET_TARGET),
+                InteractionHand.MAIN_HAND, sequence, 1, 140);
 
         helper.runAtTickTime(145, () -> {
             check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get())
@@ -1629,11 +1657,12 @@ public final class BowlEmptyingGameTests {
             if (!player.getOffhandItem().isEmpty()) {
                 player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
             }
+            checkPacketSetup(helper, player, helper.absolutePos(PACKET_TARGET));
             sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
             check(player.isUsingItem(),
                     "fresh press did not start the second stacked-bowl hold");
         });
-        tickPlayer(helper, player, 146, 211);
+        tickPlayer(helper, player, helper.absolutePos(PACKET_TARGET), 146, 211);
         helper.runAtTickTime(216, () -> {
             try {
                 check(player.getInventory().countItem(ItemRegistry.BOWL_OF_WATER.get()) == 0,
@@ -2048,6 +2077,11 @@ public final class BowlEmptyingGameTests {
                 "TEST SETUP: world policy rejects the packet target");
     }
 
+    private static void checkPacketSetup(
+            GameTestHelper helper, ServerPlayer player, BlockPos target) {
+        checkPacketSetup(player, packetStand(helper, PACKET_STAND), target);
+    }
+
     private static TrackedPlayer trackedPlayer(GameTestHelper helper, String name) {
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(
                 new GameProfile(UUID.randomUUID(), name), false);
@@ -2091,14 +2125,17 @@ public final class BowlEmptyingGameTests {
     private static void heldUseItemRetries(
             GameTestHelper helper,
             ServerPlayer player,
+            BlockPos target,
             InteractionHand hand,
             AtomicInteger sequence,
             int firstTick,
             int lastTick) {
+        Vec3 stand = packetStand(helper, PACKET_STAND);
         for (int tick = firstTick; tick <= lastTick; tick++) {
             int currentTick = tick;
             helper.runAtTickTime(tick, () -> {
-                player.doTick();
+                tickPacketPlayer(player, stand);
+                checkPacketSetup(player, stand, target);
                 if (currentTick % 4 == 0 && !player.isUsingItem()) {
                     sendUseItemPacket(player, hand, sequence);
                 }
@@ -2113,10 +2150,12 @@ public final class BowlEmptyingGameTests {
             AtomicInteger sequence,
             int firstTick,
             int lastTick) {
+        Vec3 stand = packetStand(helper, PACKET_STAND);
         for (int tick = firstTick; tick <= lastTick; tick++) {
             int currentTick = tick;
             helper.runAtTickTime(tick, () -> {
-                player.doTick();
+                tickPacketPlayer(player, stand);
+                checkPacketSetup(player, stand, wellPart);
                 if (currentTick % 4 == 0 && !player.isUsingItem()) {
                     sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, wellPart, sequence);
                     if (!player.isUsingItem()) {
@@ -2128,9 +2167,17 @@ public final class BowlEmptyingGameTests {
     }
 
     private static void tickPlayer(
-            GameTestHelper helper, ServerPlayer player, int firstTick, int lastTick) {
+            GameTestHelper helper,
+            ServerPlayer player,
+            BlockPos target,
+            int firstTick,
+            int lastTick) {
+        Vec3 stand = packetStand(helper, PACKET_STAND);
         for (int tick = firstTick; tick <= lastTick; tick++) {
-            helper.runAtTickTime(tick, player::doTick);
+            helper.runAtTickTime(tick, () -> {
+                tickPacketPlayer(player, stand);
+                checkPacketSetup(player, stand, target);
+            });
         }
     }
 
