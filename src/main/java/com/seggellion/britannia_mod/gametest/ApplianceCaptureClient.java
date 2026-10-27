@@ -224,7 +224,7 @@ public final class ApplianceCaptureClient {
             provenance.addProperty("capture_mode", corrective == 5 ? "focused-oven-dome-join" : corrective == 3 ? "boundary-wall-matrix" : corrective == 4 ? "exposed-roof-joins" : corrective > 0 ? "corrective-variants" : facings ? "all-placement-facings" : repairs ? "targeted-repairs" : "full-suite");
             provenance.addProperty("screenshot_api", "Minecraft1.21.1 Screenshot.grab(gameDirectory,relativeName,mainRenderTarget,callback)");
             provenance.addProperty("native_settle_ticks_per_command", SETTLE_TICKS);
-            provenance.addProperty("orientation_scope", facings || corrective == 3 ? "All four placement facings per variant; each is reinstalled through the fixture native intent and recorded in frame metadata."
+            provenance.addProperty("orientation_scope", corrective==5 ? "Both oven materials: matched north-facing geometry5/6 cameras, then east/south/west boundary side views; server fixture setup is not client deed-packet qualification." : facings || corrective == 3 ? "All four placement facings per variant; each is reinstalled through the fixture native intent and recorded in frame metadata."
                     : "Prepared fixture is north-facing. Side/back camera views do not establish other placement facings.");
             provenance.addProperty("interaction_scope", "Fixture actions traverse server native interaction APIs; this suite sends fixture/TP commands, not a client deed-use packet.");
             provenance.addProperty("review_status", "Captured pixels require visual inspection; capture success alone is not visual acceptance.");
@@ -331,13 +331,13 @@ public final class ApplianceCaptureClient {
                 setup.add(new Action("weather clear 600s",null,null,null,null,null));
                 setup.add(fixture("content "+slot+" clear"));
                 if(phase.equals("after"))setup.add(fixture("domefacing "+slot+" north"));
-                setup.add(fixture("state "+slot+" empty"));setup.add(fixture("view "+slot+" front"));
+                setup.add(fixture("view "+slot+" front"));
                 domeView(phase+"-front-empty",slot,"clear",new Vec3(.5,0,-2.5),new Vec3(.5,1.55,1),setup);
                 for(String content:List.of("cake","pot","wool"))
                     domeView(phase+"-front-"+content,slot,content,new Vec3(.5,0,-2.5),new Vec3(.5,1.55,1),List.of(fixture("content "+slot+" "+content)));
-                domeView(phase+"-low-internal-vault",slot,"clear",new Vec3(.5,-.35,-1.1),new Vec3(.5,2.02,1.25),List.of(fixture("content "+slot+" clear")));
+                domeView(phase+"-low-internal-vault",slot,"clear",new Vec3(.5,0,-1.1),new Vec3(.5,2.02,1.25),List.of(fixture("content "+slot+" clear")));
                 domeView(phase+"-oblique-underside",slot,"clear",new Vec3(2.1,0,-.55),new Vec3(.7,2.1,1.1),List.of());
-                domeView(phase+"-rear-underside",slot,"clear",new Vec3(2.1,-.25,3.5),new Vec3(.7,2.1,1.6),List.of());
+                domeView(phase+"-rear-underside",slot,"clear",new Vec3(2.1,0,3.5),new Vec3(.7,2.1,1.6),List.of());
                 domeView(phase+"-side-normal",slot,"clear",new Vec3(4.2,.1,1.5),new Vec3(.5,1.7,1.5),List.of());
                 domeView(phase+"-rear-normal",slot,"clear",new Vec3(.5,.1,6),new Vec3(.5,1.7,1.5),List.of());
             }
