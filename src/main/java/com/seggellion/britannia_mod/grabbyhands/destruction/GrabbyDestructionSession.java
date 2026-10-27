@@ -24,8 +24,27 @@ public record GrabbyDestructionSession(
         BlockState expectedState,
         ItemStack expectedTool,
         long createdAtMillis,
-        long expiresAtMillis
+        long expiresAtMillis,
+        ApplianceTarget appliance
 ) {
+    public record ApplianceTarget(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension,
+                                  UUID installationId, BlockPos root) {
+        public ApplianceTarget {
+            Objects.requireNonNull(dimension);
+            Objects.requireNonNull(installationId);
+            root = Objects.requireNonNull(root).immutable();
+        }
+    }
+
+    public GrabbyDestructionSession(UUID sessionId, UUID playerId, BlockPos position,
+            BlockState expectedState, ItemStack expectedTool, long createdAtMillis, long expiresAtMillis) {
+        this(sessionId, playerId, position, expectedState, expectedTool, createdAtMillis, expiresAtMillis, null);
+    }
+
+    public GrabbyDestructionAction action() {
+        return appliance == null ? GrabbyDestructionAction.FURNITURE : GrabbyDestructionAction.APPLIANCE;
+    }
+
     public GrabbyDestructionSession {
         Objects.requireNonNull(sessionId, "sessionId");
         Objects.requireNonNull(playerId, "playerId");

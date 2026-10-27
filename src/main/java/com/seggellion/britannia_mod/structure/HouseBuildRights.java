@@ -98,10 +98,15 @@ public final class HouseBuildRights {
      * so the caller can leave the world's own protection alone instead of overriding it.
      */
     public static Decision evaluateBreak(Level level, BlockPos pos, Player player) {
+        return evaluateBreak(level, pos, player, false);
+    }
+
+    /** A caller-authorized geographic exception still checks permanent house infrastructure. */
+    public static Decision evaluateBreak(Level level, BlockPos pos, Player player, boolean geographicOverride) {
         StructureRecord house = HouseUtil.enclosingStructure(level, pos);
         if (house == null) return Decision.OUTSIDE_ANY_HOUSE;
 
-        if (!owns(house, player.getUUID())) return Decision.DENIED_NOT_OWNER;
+        if (!geographicOverride && !owns(house, player.getUUID())) return Decision.DENIED_NOT_OWNER;
 
         BlockState state = level.getBlockState(pos);
         if (isHouseInfrastructure(state)) return Decision.DENIED_HOUSE_INFRASTRUCTURE;

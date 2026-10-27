@@ -35,6 +35,19 @@ class GrabbyPayloadCodecTest {
         return new FriendlyByteBuf(Unpooled.buffer());
     }
 
+    @Test void applianceActionAndModeSurviveTheVersionTwoWire() {
+        FriendlyByteBuf buffer=buffer();
+        var expected=new S2COpenGrabbyDestructionPromptPayload(SESSION,"Sandstone Oven",0,
+                com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.APPLIANCE,true);
+        S2COpenGrabbyDestructionPromptPayload.STREAM_CODEC.encode(buffer,expected);
+        assertEquals(expected,S2COpenGrabbyDestructionPromptPayload.STREAM_CODEC.decode(buffer));
+        assertEquals(0,buffer.readableBytes());
+        var cancel=new com.seggellion.britannia_mod.network.payload.grabby.C2SCancelGrabbyDestructionPayload(SESSION);
+        com.seggellion.britannia_mod.network.payload.grabby.C2SCancelGrabbyDestructionPayload.STREAM_CODEC.encode(buffer,cancel);
+        assertEquals(cancel,com.seggellion.britannia_mod.network.payload.grabby.C2SCancelGrabbyDestructionPayload.STREAM_CODEC.decode(buffer));
+        assertEquals(0,buffer.readableBytes());
+    }
+
     @Test
     void theConfirmationPayloadRoundTrips() {
         FriendlyByteBuf buffer = buffer();

@@ -54,8 +54,29 @@ public final class GrabbyDestructionSessions {
         if (session == null || !session.sessionId().equals(sessionId) || !session.belongsTo(playerId)) {
             return Optional.empty();
         }
-        BY_PLAYER.remove(playerId);
+        if (!BY_PLAYER.remove(playerId, session)) return Optional.empty();
         return session.expired(nowMillis) ? Optional.empty() : Optional.of(session);
+    }
+
+    public static GrabbyDestructionSession issueAppliance(UUID playerId, BlockPos member,
+            BlockState state, ItemStack tool, GrabbyDestructionSession.ApplianceTarget target, long nowMillis) {
+        GrabbyDestructionSession session = new GrabbyDestructionSession(UUID.randomUUID(), playerId,
+                member, state, tool, nowMillis, nowMillis + TTL_MILLIS, java.util.Objects.requireNonNull(target));
+        BY_PLAYER.put(playerId, session);
+        return session;
+    }
+
+    /** Server diagnostic access; never accepts client target data. */
+    public static Optional<GrabbyDestructionSession> pending(UUID playerId) {
+        return Optional.ofNullable(BY_PLAYER.get(playerId));
+    }
+
+    /** A stale view cannot dismiss a newer question. Furniture retains its historical dismissal. */
+    public static boolean cancelAppliance(UUID playerId, UUID sessionId) {
+        if (playerId == null || sessionId == null) return false;
+        GrabbyDestructionSession session = BY_PLAYER.get(playerId);
+        return session != null && session.action() == GrabbyDestructionAction.APPLIANCE
+                && session.sessionId().equals(sessionId) && BY_PLAYER.remove(playerId, session);
     }
 
     /** Drops a player's outstanding question. Used on logout, dimension change and death. */

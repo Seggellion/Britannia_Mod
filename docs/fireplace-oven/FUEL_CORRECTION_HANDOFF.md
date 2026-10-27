@@ -1,5 +1,7 @@
 # Appliance fuel correction — 2026-10-27
 
+Subsequent confirmation/authority behavior is recorded in [CONFIRMATION_PERMISSIONS_HANDOFF.md](CONFIRMATION_PERMISSIONS_HANDOFF.md). Its local correction preserves the fuel math/migration qualified here; older creative/owner interaction observations are historical, not the new authority policy.
+
 > **Current Patch 19 packaging version: 0.1.9.** The user's subsequent version instruction supersedes the version-retention statements below. Use `mod_version=0.1.9` and `britannia_mod-0.1.9-all.jar` for all future Patch 19 changes; see [the current version record](../PATCH19_VERSION.md). The original fuel qualification and artifact identities below remain historical.
 
 Current authoritative scope: [user request](FUEL_CORRECTION_REQUEST_20261027.txt). Work started on clean `patch-19` at `cc615f94ea1b8af35b601b566d7e737476b2decd`, in `tmp/medallion-patch19-port`; no reset or branch substitution.

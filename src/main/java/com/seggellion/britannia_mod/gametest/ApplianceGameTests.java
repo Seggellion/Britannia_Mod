@@ -1,6 +1,9 @@
 package com.seggellion.britannia_mod.gametest;
 
 import com.seggellion.britannia_mod.appliance.ApplianceBlockEntity;
+import com.seggellion.britannia_mod.appliance.ApplianceAuthorization;
+import com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSessions;
+import com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionService;
 import com.seggellion.britannia_mod.appliance.ApplianceChimneyBlock;
 import com.seggellion.britannia_mod.appliance.ApplianceFuel;
 import com.seggellion.britannia_mod.appliance.ApplianceGeometry;
@@ -887,6 +890,269 @@ public final class ApplianceGameTests {
     }
 
     /** A disposable owner-house fixture inside this test's seven-by-seven horizontal template. */
+    private static void confirmPending(ServerPlayer player) {
+        GrabbyDestructionSessions.pending(player.getUUID()).ifPresent(session -> {
+            check(ApplianceStructures.get(player.serverLevel()).byId(session.appliance().installationId())!=null,
+                    "Axe request removed installation before confirmation");
+            GrabbyDestructionService.confirm(player,session.sessionId());
+        });
+    }
+
+    @GameTest(template=TEMPLATE,timeoutTicks=300,skyAccess=true,batch="appliance-confirmation")
+    public static void everyMemberRequestsSharedWarningAndCancelIsReadOnly(GameTestHelper helper) {
+        try(Fixture f=new Fixture(helper)) {
+            for(var variant:ApplianceVariant.values())for(Direction facing:Direction.Plane.HORIZONTAL) {
+                BlockPos profileRoof=f.shaft(facing).above(2);
+                f.level.setBlock(profileRoof,BlockRegistry.SLATE_ROOF_FLAT.get().defaultBlockState(),Block.UPDATE_ALL);
+                var e=f.install(variant,facing);
+                ItemStack axe=new ItemStack(Items.IRON_AXE);
+                int before=count(f.owner,ApplianceRegistry.DEEDS.get(variant).get());
+                for(BlockPos member:e.cells.keySet()) {
+                    f.owner.setPos(member.getX()+.5,member.getY(),member.getZ()-2);
+                    clickFace(f,f.owner,member,Direction.NORTH,axe);
+                    var session=GrabbyDestructionSessions.pending(f.owner.getUUID()).orElseThrow();
+                    check(session.appliance()!=null&&session.appliance().installationId().equals(e.id)
+                            &&session.position().equals(member),"Member did not request typed whole-installation warning");
+                    check(e.status==ApplianceStructures.Status.COMMITTED&&ApplianceService.matchesAll(f.level,e)
+                            &&axe.getDamageValue()==0&&count(f.owner,ApplianceRegistry.DEEDS.get(variant).get())==before,
+                            "Request mutated installation/economy/tool");
+                    check(GrabbyDestructionSessions.cancelAppliance(f.owner.getUUID(),session.sessionId()),"Cancel not accepted");
+                    GrabbyDestructionService.confirm(f.owner,session.sessionId());
+                    check(f.data().byId(e.id)==e,"Canceled action still removed installation");
+                }
+                f.stand(f.owner,facing,0);
+                clickFace(f,f.owner,e.root,facing,axe);
+                var first=GrabbyDestructionSessions.pending(f.owner.getUUID()).orElseThrow();
+                clickFace(f,f.owner,e.root,facing,axe);
+                var current=GrabbyDestructionSessions.pending(f.owner.getUUID()).orElseThrow();
+                check(!GrabbyDestructionSessions.cancelAppliance(f.owner.getUUID(),first.sessionId()),"Old close revoked new session");
+                var root=controller(f,e);root.fuel.addTinder();root.fuel.ignite();root.serverTick();
+                check(f.data().byId(e.id)==e,"Ordinary fire progression triggered teardown");
+                GrabbyDestructionService.confirm(f.owner,current.sessionId());
+                assertRestored(f,e);
+                GrabbyDestructionService.confirm(f.owner,current.sessionId());
+                check(count(f.owner,ApplianceRegistry.DEEDS.get(variant).get())==before+1&&axe.getDamageValue()==0,
+                        "Confirm/replay paid twice or damaged axe");
+                f.level.setBlock(profileRoof,Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE,timeoutTicks=100,skyAccess=true,batch="appliance-confirmation")
+    public static void pendingConfirmationRevalidatesToolReachCavityAndIncarnation(GameTestHelper helper) {
+        try(Fixture f=new Fixture(helper)) {
+            var e=f.install(ApplianceVariant.COBBLESTONE_OVEN,Direction.NORTH);
+            ItemStack axe=new ItemStack(Items.IRON_AXE);
+            var connection=f.owner.connection.getConnection();
+            var negotiated=net.neoforged.neoforge.network.registration.ChannelAttributes.getPayloadSetup(connection);
+            net.neoforged.neoforge.network.registration.ChannelAttributes.setPayloadSetup(connection,
+                    net.neoforged.neoforge.network.registration.NetworkPayloadSetup.empty());
+            try {
+                clickFace(f,f.owner,e.root,Direction.NORTH,axe);
+                check(GrabbyDestructionSessions.pending(f.owner.getUUID()).isEmpty()&&f.data().byId(e.id)==e,
+                        "Unsupported peer issued a pending action or mutated installation");
+            } finally { net.neoforged.neoforge.network.registration.ChannelAttributes.setPayloadSetup(connection,negotiated); }
+            for(int scenario=0;scenario<5;scenario++) {
+                f.stand(f.owner,Direction.NORTH,0);clickFace(f,f.owner,e.root,Direction.NORTH,axe);
+                var session=GrabbyDestructionSessions.pending(f.owner.getUUID()).orElseThrow();
+                BlockPos cavity=ApplianceGeometry.cavity(e.root,e.facing);
+                if(scenario==0)f.owner.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.DIAMOND_AXE));
+                if(scenario==1)f.owner.setPos(e.root.getX()+30,e.root.getY(),e.root.getZ());
+                if(scenario==2)f.level.setBlock(cavity,Blocks.CAKE.defaultBlockState(),Block.UPDATE_ALL);
+                if(scenario==3)StructureRegionManager.unregisterStructure(f.house);
+                if(scenario==4)session=new com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSession(
+                        session.sessionId(),session.playerId(),session.position(),session.expectedState(),session.expectedTool(),
+                        session.createdAtMillis(),session.expiresAtMillis(),
+                        new com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSession.ApplianceTarget(
+                                f.level.dimension(),UUID.randomUUID(),e.root));
+                if(scenario==4)check(!com.seggellion.britannia_mod.appliance.ApplianceConfirmation.confirm(f.owner,session),"Wrong installation incarnation accepted");
+                else GrabbyDestructionService.confirm(f.owner,session.sessionId());
+                check(f.data().byId(e.id)==e&&count(f.owner,ApplianceRegistry.DEEDS.get(e.variant).get())==0,
+                        "Stale confirmation removed or paid");
+                if(scenario==2)f.level.setBlock(cavity,Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);
+                if(scenario==3)StructureRegionManager.registerStructure(f.house);
+                GrabbyDestructionSessions.invalidate(f.owner.getUUID());
+            }
+            f.stand(f.owner,Direction.NORTH,0);f.click(f.owner,e.root,axe);assertRestored(f,e);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE,timeoutTicks=100,skyAccess=true,batch="appliance-confirmation")
+    public static void permissionTwoAdventureAdminPlacesWorldAndForeignHouseWithoutCreative(GameTestHelper helper) {
+        try(Fixture f=new Fixture(helper)) {
+            StructureRegionManager.unregisterStructure(f.house);
+            for(GameType mode:List.of(GameType.ADVENTURE,GameType.CREATIVE)) {
+                f.owner.setGameMode(mode);f.prepareDeed(ApplianceVariant.SANDSTONE_FIREPLACE,Direction.NORTH);
+                check(!ApplianceAuthorization.isAdmin(f.owner),"Non-admin fixture unexpectedly privileged");
+                check(!ApplianceService.requestPlacement(f.owner,f.root.below())&&f.owner.getMainHandItem().getCount()==1,
+                        "Creative/build abilities authorized wilderness");
+            }
+            var ops=f.level.getServer().getPlayerList().getOps();
+            ops.add(new net.minecraft.server.players.ServerOpListEntry(f.owner.getGameProfile(),2,false));
+            try {
+                f.owner.setGameMode(GameType.ADVENTURE);
+                check(ApplianceAuthorization.isAdmin(f.owner)&&!f.owner.isCreative(),"Actual permission-2 Adventure admin missing");
+                BlockPos blocked=f.shaft(Direction.NORTH).above(2);
+                f.level.setBlock(blocked,Blocks.CHEST.defaultBlockState(),Block.UPDATE_ALL);
+                ((net.minecraft.world.Container)f.level.getBlockEntity(blocked)).setItem(0,new ItemStack(Items.DIAMOND,3));
+                f.prepareDeed(ApplianceVariant.SANDSTONE_FIREPLACE,Direction.NORTH);
+                check(!ApplianceService.requestPlacement(f.owner,f.root.below())&&f.owner.getMainHandItem().getCount()==1
+                        &&((net.minecraft.world.Container)f.level.getBlockEntity(blocked)).getItem(0).getCount()==3,
+                        "Admin replaced inventory or lost deed on technical refusal");
+                f.level.setBlock(blocked,Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);
+                var veto=new PlacementVeto(f.level,f.root);NeoForge.EVENT_BUS.register(veto);
+                try { check(!ApplianceService.requestPlacement(f.owner,f.root.below()),"Admin bypassed aggregate veto"); }
+                finally { NeoForge.EVENT_BUS.unregister(veto); }
+                check(veto.calls==1&&f.data().at(f.root)==null&&f.owner.getMainHandItem().getCount()==1,
+                        "Admin veto did not restore deed/index");
+                var e=f.install(ApplianceVariant.SANDSTONE_FIREPLACE,Direction.NORTH);
+                check(e.house==null&&e.creator.equals(f.owner.getUUID()),"World entry invented house/creator");
+                ops.remove(f.owner.getGameProfile());
+                check(!ApplianceService.canOperate(f.level,f.owner,e),"Demoted world creator remained authorized");
+                ops.add(new net.minecraft.server.players.ServerOpListEntry(f.owner.getGameProfile(),2,false));
+                f.click(f.owner,e.root,new ItemStack(Items.IRON_AXE));assertRestored(f,e);
+                var foreign=new StructureRecord(UUID.randomUUID(),f.house.getStructureBox(),f.house.getFullBox(),
+                        f.house.getHouseUuid(),"small","FOREIGN_TEST",null,0,f.level.dimension());
+                StructureRegionManager.registerStructure(foreign);
+                BlockPos roof=f.root.offset(0,6,1);
+                f.level.setBlock(roof,BlockRegistry.HOUSE_LOT_BLOCK.get().defaultBlockState(),Block.UPDATE_ALL);
+                check(com.seggellion.britannia_mod.structure.HouseBuildRights.evaluateBreak(f.level,roof,f.owner,true)
+                        ==com.seggellion.britannia_mod.structure.HouseBuildRights.Decision.DENIED_HOUSE_INFRASTRUCTURE,
+                        "Admin geographic break exception bypassed house infrastructure");
+                f.level.setBlock(roof,BlockRegistry.COBBLESTONE_FOUNDATION.get().defaultBlockState(),Block.UPDATE_ALL);
+                check(com.seggellion.britannia_mod.structure.HouseBuildRights.evaluateBreak(f.level,roof,f.owner,true)
+                        ==com.seggellion.britannia_mod.structure.HouseBuildRights.Decision.DENIED_PERIMETER_FOUNDATION,
+                        "Admin geographic break exception bypassed foundation");
+                f.level.setBlock(roof,BlockRegistry.SLATE_ROOF_FLAT.get().defaultBlockState(),Block.UPDATE_ALL);
+                e=f.install(ApplianceVariant.COBBLESTONE_OVEN,Direction.NORTH);
+                check(e.house.equals(foreign.getHouseUuid())&&ApplianceService.canOperate(f.level,f.owner,e),"Admin foreign-house creator not operable");
+                f.click(f.owner,e.root,new ItemStack(Items.IRON_AXE));assertRestored(f,e);
+                f.level.setBlock(roof,Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);
+                StructureRegionManager.unregisterStructure(foreign);
+                f.owner.setGameMode(GameType.CREATIVE);
+                int before=count(f.owner,ApplianceRegistry.DEEDS.get(ApplianceVariant.SANDSTONE_OVEN).get());
+                e=f.install(ApplianceVariant.SANDSTONE_OVEN,Direction.NORTH);
+                check(e.house==null&&ApplianceAuthorization.isAdmin(f.owner),"Creative permission-2 admin wilderness placement failed");
+                f.click(f.owner,e.root,new ItemStack(Items.IRON_AXE));assertRestored(f,e);
+                check(count(f.owner,ApplianceRegistry.DEEDS.get(ApplianceVariant.SANDSTONE_OVEN).get())==before,
+                        "Infinite-materials admin minted a world deed refund");
+            } finally { ops.remove(f.owner.getGameProfile()); }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE,timeoutTicks=100,skyAccess=true,batch="appliance-confirmation")
+    public static void bodyCannotBePlacedAboveOwnedHouseHeight(GameTestHelper helper) {
+        try(Fixture f=new Fixture(helper,3)) {
+            f.prepareDeed(ApplianceVariant.COBBLESTONE_FIREPLACE,Direction.NORTH);
+            check(!ApplianceService.requestPlacement(f.owner,f.root.below())&&f.data().at(f.root)==null
+                    &&f.owner.getMainHandItem().getCount()==1,"Body used exterior chimney permission above full box");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE,timeoutTicks=100,skyAccess=true,batch="appliance-confirmation")
+    public static void exactAggregateContextRejectsActorLevelPositionAndClearsAfterVeto(GameTestHelper helper) {
+        try(Fixture f=new Fixture(helper)) {
+            ServerPlayer guest=f.stranger();
+            class Probe {
+                int calls; BlockEvent.EntityPlaceEvent seen;
+                @SubscribeEvent(priority=EventPriority.HIGHEST)
+                public void onPlace(BlockEvent.EntityMultiPlaceEvent event) {
+                    if(event.getEntity()!=f.owner)return;
+                    calls++;seen=event;
+                    check(com.seggellion.britannia_mod.appliance.AppliancePlacementAuthorization.permits(event,f.owner),"Exact plan context not recognized");
+                    check(!com.seggellion.britannia_mod.appliance.AppliancePlacementAuthorization.permits(event,guest),"Actor mismatch inherited authorization");
+                    var snapshots=event.getReplacedBlockSnapshots();
+                    var subset=new BlockEvent.EntityMultiPlaceEvent(snapshots.subList(0,1),Blocks.AIR.defaultBlockState(),f.owner);
+                    check(!com.seggellion.britannia_mod.appliance.AppliancePlacementAuthorization.permits(subset,f.owner),"Subset/unrelated event inherited authority");
+                    var wrongLevel=new BlockEvent.EntityMultiPlaceEvent(snapshots,Blocks.AIR.defaultBlockState(),f.owner) {
+                        @Override public net.minecraft.world.level.LevelAccessor getLevel() { return f.level.getServer().getLevel(net.minecraft.world.level.Level.NETHER); }
+                    };
+                    check(!com.seggellion.britannia_mod.appliance.AppliancePlacementAuthorization.permits(wrongLevel,f.owner),"Level mismatch inherited authority");
+                    var outside=net.neoforged.neoforge.common.util.BlockSnapshot.create(f.level.dimension(),f.level,f.root.offset(6,0,0),Block.UPDATE_ALL);
+                    var displaced=new BlockEvent.EntityMultiPlaceEvent(List.of(outside),Blocks.AIR.defaultBlockState(),f.owner);
+                    check(!com.seggellion.britannia_mod.appliance.AppliancePlacementAuthorization.permits(displaced,f.owner),"Position mismatch inherited authority");
+                    event.setCanceled(true);
+                }
+            }
+            Probe probe=new Probe();NeoForge.EVENT_BUS.register(probe);
+            try {
+                f.prepareDeed(ApplianceVariant.COBBLESTONE_FIREPLACE,Direction.NORTH);
+                check(!ApplianceService.requestPlacement(f.owner,f.root.below()),"External veto was bypassed");
+            } finally { NeoForge.EVENT_BUS.unregister(probe); }
+            check(probe.calls==1&&probe.seen!=null&&!com.seggellion.britannia_mod.appliance.AppliancePlacementAuthorization.permits(probe.seen,f.owner),"Context leaked after event/veto");
+            check(f.data().at(f.root)==null&&f.owner.getMainHandItem().getCount()==1,"Veto lost deed or retained index");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE,timeoutTicks=100,skyAccess=true,batch="appliance-confirmation")
+    public static void incarnationTwoActorsOwnershipAndPendingDemotionCannotDuplicatePayout(GameTestHelper helper) {
+        try(Fixture f=new Fixture(helper)) {
+            var e=f.install(ApplianceVariant.COBBLESTONE_FIREPLACE,Direction.NORTH);
+            ServerPlayer buyer=f.stranger();
+            var ops=f.level.getServer().getPlayerList().getOps();
+            ops.add(new net.minecraft.server.players.ServerOpListEntry(f.owner.getGameProfile(),2,false));
+            try {
+                StructureRegionManager.registerStructure(new StructureRecord(buyer.getUUID(),f.house.getStructureBox(),
+                        f.house.getFullBox(),f.house.getHouseUuid(),"small","TRANSFER_TEST",null,0,f.level.dimension()));
+                ItemStack axe=new ItemStack(Items.IRON_AXE);
+                clickFace(f,f.owner,e.root,Direction.NORTH,axe);
+                var creatorAction=GrabbyDestructionSessions.pending(f.owner.getUUID()).orElseThrow();
+                clickFace(f,buyer,e.root,Direction.NORTH,new ItemStack(Items.IRON_AXE));
+                var buyerAction=GrabbyDestructionSessions.pending(buyer.getUUID()).orElseThrow();
+                GrabbyDestructionService.confirm(f.owner,creatorAction.sessionId());
+                GrabbyDestructionService.confirm(buyer,buyerAction.sessionId());
+                check(f.data().byId(e.id)==null&&count(f.owner,ApplianceRegistry.DEEDS.get(e.variant).get())==1
+                        &&count(buyer,ApplianceRegistry.DEEDS.get(e.variant).get())==0,"Two actors duplicated payout");
+                e=f.install(ApplianceVariant.COBBLESTONE_FIREPLACE,Direction.NORTH);
+                clickFace(f,f.owner,e.root,Direction.NORTH,axe);
+                var obsolete=GrabbyDestructionSessions.pending(f.owner.getUUID()).orElseThrow();
+                check(ApplianceService.redeed(f.level,f.owner,e),"Replacement setup could not remove old installation");
+                var replacement=f.install(ApplianceVariant.COBBLESTONE_FIREPLACE,Direction.NORTH);
+                int deeds=count(f.owner,ApplianceRegistry.DEEDS.get(e.variant).get());
+                check(!e.id.equals(replacement.id),"Replacement reused incarnation UUID");
+                f.owner.setItemInHand(InteractionHand.MAIN_HAND,axe);
+                GrabbyDestructionService.confirm(f.owner,obsolete.sessionId());
+                check(f.data().byId(replacement.id)==replacement&&count(f.owner,ApplianceRegistry.DEEDS.get(e.variant).get())==deeds,
+                        "Old UUID confirmation removed same-state replacement or paid");
+                clickFace(f,f.owner,replacement.root,Direction.NORTH,axe);
+                var demoted=GrabbyDestructionSessions.pending(f.owner.getUUID()).orElseThrow();
+                ops.remove(f.owner.getGameProfile());
+                GrabbyDestructionService.confirm(f.owner,demoted.sessionId());
+                check(f.data().byId(replacement.id)==replacement,"Pending demoted creator removed foreign-house installation");
+                ops.add(new net.minecraft.server.players.ServerOpListEntry(f.owner.getGameProfile(),2,false));
+                f.click(f.owner,replacement.root,axe);assertRestored(f,replacement);
+            } finally { ops.remove(f.owner.getGameProfile()); }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE,timeoutTicks=100,skyAccess=true,batch="appliance-confirmation")
+    public static void legacyBodyShaftAndTerminalForwardToSharedConfirmation(GameTestHelper helper) throws ReflectiveOperationException {
+        var place=ApplianceService.class.getDeclaredMethod("placeLegacy",ServerPlayer.class,BlockPos.class,Direction.class,ApplianceVariant.class);
+        place.setAccessible(true);
+        for(var variant:ApplianceVariant.values())try(Fixture f=new Fixture(helper)) {
+            f.prepareDeed(variant,Direction.NORTH);
+            check((boolean)place.invoke(null,f.owner,f.root.below(),Direction.NORTH,variant),"Legacy fixture placement failed");
+            var e=f.data().at(f.root);check(e.geometryVersion==2,"Legacy fixture did not use actual geometry2 members");
+            ItemStack axe=new ItemStack(Items.IRON_AXE);
+            for(BlockPos member:e.cells.keySet()) {
+                f.owner.setPos(member.getX()+.5,member.getY(),member.getZ()-2);
+                clickFace(f,f.owner,member,Direction.NORTH,axe);
+                var session=GrabbyDestructionSessions.pending(f.owner.getUUID()).orElseThrow();
+                check(session.appliance()!=null&&session.appliance().installationId().equals(e.id)&&f.data().byId(e.id)==e,
+                        "Legacy member bypassed confirmation or resolved wrong installation");
+                check(GrabbyDestructionSessions.cancelAppliance(f.owner.getUUID(),session.sessionId()),"Legacy prompt cancellation failed");
+            }
+            f.stand(f.owner,Direction.NORTH,0);f.click(f.owner,e.root,axe);assertRestored(f,e);
+        }
+        helper.succeed();
+    }
+
     private static final class Fixture implements AutoCloseable {
         private final GameTestHelper helper;
         private final ServerLevel level;
@@ -903,7 +1169,7 @@ public final class ApplianceGameTests {
             this.helper = helper;
             level = helper.getLevel();
             root = helper.absolutePos(new BlockPos(3, 2, 3));
-            owner = ManagedResourceTestPlayers.survival(level, "appliance-owner");
+            owner = ApplianceTestPlayers.survival(level, "appliance-owner");
             check(!owner.isCreative(), "fixture owner incorrectly reports creative despite its game mode");
             AABB box = new AABB(root.getX() - 3, root.getY() - 1, root.getZ() - 3,
                     root.getX() + 4, root.getY() + houseHeight, root.getZ() + 4);
@@ -951,7 +1217,7 @@ public final class ApplianceGameTests {
                     owner.getMainHandItem(), InteractionHand.MAIN_HAND,
                     new BlockHitResult(Vec3.atCenterOf(root.below()).relative(Direction.UP, .5),
                             Direction.UP, root.below(), false));
-            check(nativeDeed.consumesAction() && data().at(root) == null,
+            check(data().at(root) == null,
                     "native server deed action mutated before the explicit outer-veto-safe request");
             if (!ApplianceService.requestPlacement(owner, root.below())) {
                 throw new GameTestAssertException("validated registered intent entry point refused "
@@ -974,10 +1240,11 @@ public final class ApplianceGameTests {
             var installation = data().at(pos);
             Direction face = installation == null ? Direction.NORTH : installation.facing;
             clickFace(this, player, pos, face, stack);
+            if(stack.getItem() instanceof net.minecraft.world.item.AxeItem)confirmPending(player);
         }
 
         ServerPlayer stranger() {
-            ServerPlayer guest = ManagedResourceTestPlayers.survival(level, "appliance-guest");
+            ServerPlayer guest = ApplianceTestPlayers.survival(level, "appliance-guest");
             check(!guest.isCreative(), "fixture guest incorrectly reports creative despite its game mode");
             guest.setGameMode(GameType.ADVENTURE);
             stand(guest, Direction.NORTH, 0);

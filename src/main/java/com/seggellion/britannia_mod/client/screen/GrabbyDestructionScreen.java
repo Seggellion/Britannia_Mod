@@ -23,8 +23,8 @@ import java.util.UUID;
  * {@code DialoguePresentation.renderDialogue} already handles by skipping the portrait — there is no
  * NPC here, only a question.
  *
- * <p>Closing without choosing is the same as answering no: nothing is sent, and the server's session
- * simply expires.
+ * <p>Furniture retains its historical passive dismissal. Appliance dismissal revokes the exact
+ * session token; replacement of a screen cannot cancel a newer server action.
  */
 public class GrabbyDestructionScreen extends Screen {
     private static final String OPTION_YES = "yes";
@@ -33,6 +33,8 @@ public class GrabbyDestructionScreen extends Screen {
     private final UUID sessionId;
     private final String objectName;
     private final int occupiedSlots;
+    private final com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction action;
+    private final boolean infiniteMaterials;
 
     private DialogueViewModel dialogueView;
     private DialogueLayout dialogueLayout;
@@ -40,7 +42,15 @@ public class GrabbyDestructionScreen extends Screen {
     private boolean answered;
 
     public GrabbyDestructionScreen(UUID sessionId, String objectName, int occupiedSlots) {
-        super(Component.translatable("screen.britannia_mod.grabby.destroy.title"));
+        this(sessionId, objectName, occupiedSlots,
+                com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.FURNITURE, false);
+    }
+
+    public GrabbyDestructionScreen(UUID sessionId, String objectName, int occupiedSlots,
+            com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction action, boolean infiniteMaterials) {
+        super(Component.translatable(key(action, "title")));
+        this.action = action;
+        this.infiniteMaterials = infiniteMaterials;
         this.sessionId = sessionId;
         this.objectName = objectName;
         this.occupiedSlots = occupiedSlots;
@@ -54,15 +64,15 @@ public class GrabbyDestructionScreen extends Screen {
         this.bodyComponent = DialoguePresentation.text(body().getString());
         this.dialogueView = new DialogueViewModel(
                 "", "", "",
-                Component.translatable("screen.britannia_mod.grabby.destroy.title").getString(),
+                Component.translatable(key(action, "title")).getString(),
                 bodyComponent.getString(),
                 "confirm",
                 false,
                 List.of(
                         new DialogueOptionViewModel(OPTION_YES,
-                                Component.translatable("screen.britannia_mod.grabby.destroy.yes").getString(), false),
+                                Component.translatable(key(action, "yes")).getString(), false),
                         new DialogueOptionViewModel(OPTION_NO,
-                                Component.translatable("screen.britannia_mod.grabby.destroy.no").getString(), false)));
+                                Component.translatable(key(action, "no")).getString(), false)));
 
         // No quest giver, so no portrait column: the confirmation gets the whole width for its
         // sentence rather than a column reserved for a picture this screen never draws.
@@ -78,7 +88,13 @@ public class GrabbyDestructionScreen extends Screen {
         }
     }
 
+    private static String key(com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction action, String suffix) {
+        return "screen.britannia_mod.grabby." + (action == com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.APPLIANCE ? "redeed." : "destroy.") + suffix;
+    }
+
     private Component body() {
+        if (action == com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.APPLIANCE)
+            return Component.translatable(key(action, infiniteMaterials ? "body_infinite" : "body"), objectName);
         return occupiedSlots > 0
                 ? Component.translatable(
                         "screen.britannia_mod.grabby.destroy.body_with_contents", objectName, occupiedSlots)
@@ -89,13 +105,13 @@ public class GrabbyDestructionScreen extends Screen {
         if (answered) {
             return;
         }
+        if (!OPTION_YES.equals(optionId)) { onClose(); return; }
         answered = true;
         if (OPTION_YES.equals(optionId)) {
             ClientNetworkHandler.sendToServer(
                     new com.seggellion.britannia_mod.network.payload.grabby.C2SConfirmGrabbyDestructionPayload(sessionId));
         }
-        // Answering no sends nothing at all. The server's session expires on its own, so a cancel
-        // cannot be distinguished from walking away - which is exactly right.
+        // An affirmative response is final; onClose/removed must not also revoke it.
         onClose();
     }
 
@@ -105,7 +121,27 @@ public class GrabbyDestructionScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
         DialoguePresentation.renderDialogue(
                 graphics, this.font, dialogueView, dialogueLayout, bodyComponent,
-                Component.translatable("screen.britannia_mod.grabby.destroy.title").getString());
+                Component.translatable(key(action, "title")).getString());
+    }
+
+    @Override
+    public void onClose() {
+        dismiss();
+        super.onClose();
+    }
+
+    @Override
+    public void removed() {
+        dismiss();
+        super.removed();
+    }
+
+    private void dismiss() {
+        if (answered) return;
+        answered = true;
+        if (action == com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.APPLIANCE
+                && minecraft != null && minecraft.getConnection() != null)
+            ClientNetworkHandler.sendToServer(new com.seggellion.britannia_mod.network.payload.grabby.C2SCancelGrabbyDestructionPayload(sessionId));
     }
 
     @Override

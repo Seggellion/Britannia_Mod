@@ -53,6 +53,38 @@ class GrabbyDestructionConfirmationTest {
         return new ItemStack(Items.IRON_AXE);
     }
 
+    private static GrabbyDestructionSession appliance() {
+        return GrabbyDestructionSessions.issueAppliance(PLAYER, POS, state, axe(),
+                new GrabbyDestructionSession.ApplianceTarget(net.minecraft.world.level.Level.OVERWORLD, UUID.randomUUID(), POS), now);
+    }
+
+    @Test void applianceCancellationRevokesOnlyItsExactToken() {
+        var first=appliance(); var second=appliance();
+        assertFalse(GrabbyDestructionSessions.cancelAppliance(PLAYER,first.sessionId()));
+        assertFalse(GrabbyDestructionSessions.cancelAppliance(SOMEBODY_ELSE,second.sessionId()));
+        assertTrue(GrabbyDestructionSessions.cancelAppliance(PLAYER,second.sessionId()));
+        assertTrue(GrabbyDestructionSessions.consume(PLAYER,second.sessionId(),now).isEmpty());
+    }
+
+    @Test void furnitureAndApplianceShareOneSlotWithoutChangingFurnitureCancellation() {
+        var furniture=issue(); var target=appliance();
+        assertTrue(GrabbyDestructionSessions.consume(PLAYER,furniture.sessionId(),now).isEmpty());
+        assertEquals(GrabbyDestructionAction.APPLIANCE,target.action());
+        assertEquals(net.minecraft.world.level.Level.OVERWORLD,target.appliance().dimension());
+        var newer=issue();
+        assertFalse(GrabbyDestructionSessions.cancelAppliance(PLAYER,target.sessionId()));
+        assertFalse(GrabbyDestructionSessions.cancelAppliance(PLAYER,newer.sessionId()));
+        assertTrue(GrabbyDestructionSessions.consume(PLAYER,newer.sessionId(),now).isPresent());
+    }
+
+    @Test void applianceTokenIsConsumedOnceAndExpiresAtTheExistingDeadline() {
+        var target=appliance();
+        assertTrue(GrabbyDestructionSessions.consume(PLAYER,target.sessionId(),now).isPresent());
+        assertTrue(GrabbyDestructionSessions.consume(PLAYER,target.sessionId(),now).isEmpty());
+        target=appliance();
+        assertTrue(GrabbyDestructionSessions.consume(PLAYER,target.sessionId(),now+GrabbyDestructionSessions.TTL_MILLIS).isEmpty());
+    }
+
     private static GrabbyDestructionSession issue() {
         return GrabbyDestructionSessions.issue(PLAYER, POS, state, axe(), now);
     }

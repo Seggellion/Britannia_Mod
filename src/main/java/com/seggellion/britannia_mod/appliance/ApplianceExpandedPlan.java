@@ -44,7 +44,7 @@ final class ApplianceExpandedPlan {
             if(!ApplianceService.available(l,q))return fail(player,"Load the complete chimney and surrounding sky columns.");
             BlockState s=l.getBlockState(q);reads++;
             if(s.isAir()&&s.getFluidState().isEmpty())continue;
-            if(!supports(s,l,q)||!ApplianceService.allowed(l,player,q,house)||!HouseBuildRights.evaluateBreak(l,q,player).permitted()||data.at(q)!=null)return fail(player,"Unsupported or protected chimney neighbor at "+q.toShortString());
+            if(!supports(s,l,q)||!ApplianceService.allowed(l,player,q,house)||!HouseBuildRights.evaluateBreak(l,q,player,ApplianceAuthorization.isAdmin(player)).permitted()||data.at(q)!=null)return fail(player,"Unsupported or protected chimney neighbor at "+q.toShortString());
             highest=Math.max(highest,y);
             if(x==0&&z==0&&!wall(s)){centralProfileY=y;centralSlope=ApplianceRoofAdapter.isSlope(s)?localFacing(facing,ApplianceRoofAdapter.roofFacing(s)):null;}
             if(ApplianceRoofAdapter.isSlope(s)){
@@ -64,9 +64,9 @@ final class ApplianceExpandedPlan {
         LinkedHashMap<BlockPos,Cell> cells=new LinkedHashMap<>(),retained=new LinkedHashMap<>();
         for(var row:layout.entrySet()){
             BlockPos p=row.getKey();LayoutCell def=row.getValue();
-            if(!ApplianceService.available(l,p)||!ApplianceService.allowed(l,player,p,house)||data.at(p)!=null)return fail(player,"Expanded footprint is unloaded, protected or occupied.");
+            if(!ApplianceService.available(l,p)||!ApplianceService.allowed(l,player,p,house,def.body())||data.at(p)!=null)return fail(player,"Expanded footprint is unloaded, protected or occupied.");
             BlockState original=l.getBlockState(p);
-            if(!original.isAir()&&(def.body()&&!bodyContact(root,facing,variant.kind(),profileY,p,original)||!supports(original,l,p)||!HouseBuildRights.evaluateBreak(l,p,player).permitted()))return fail(player,"Clear authorized body/hearth space is required at "+p.toShortString());
+            if(!original.isAir()&&(def.body()&&!bodyContact(root,facing,variant.kind(),profileY,p,original)||!supports(original,l,p)||!HouseBuildRights.evaluateBreak(l,p,player,ApplianceAuthorization.isAdmin(player)).permitted()))return fail(player,"Clear authorized body/hearth space is required at "+p.toShortString());
             if(def.body()&&p.getY()==root.getY()){
                 BlockPos under=p.below();if(!ApplianceService.available(l,under)||!l.getBlockState(under).isFaceSturdy(l,under,Direction.UP))return fail(player,"The entire projected hearth needs a sturdy floor.");
             }
@@ -80,7 +80,7 @@ final class ApplianceExpandedPlan {
             cells.put(p,new Cell(original,roof,placed,fragment));
         }
         if(variant.kind()==ApplianceKind.OVEN)for(BlockPos p:List.of(ApplianceGeometry.cavity(root,facing),ApplianceGeometry.access(root,facing)))
-            if(!ApplianceService.available(l,p)||!l.getBlockState(p).isAir()||l.getBlockEntity(p)!=null||data.at(p)!=null||!ApplianceService.allowed(l,player,p,house))return fail(player,"The oven chamber and entrance must start empty.");
+            if(!ApplianceService.available(l,p)||!l.getBlockState(p).isAir()||l.getBlockEntity(p)!=null||data.at(p)!=null||!ApplianceService.allowed(l,player,p,house,true))return fail(player,"The oven chamber and entrance must start empty.");
         Installation e=new Installation(UUID.randomUUID(),player.getUUID(),house==null?null:house.getHouseUuid(),variant,root,facing,new BlockPos(shaft.getX(),cap,shaft.getZ()),cells,Status.PREPARING,ApplianceCorrectedGeometry.VERSION,retained,profileY,slope);e.planningColumnReads=reads;return e;
     }
     private static Direction localFacing(Direction facing,Direction world){for(Direction d:Direction.Plane.HORIZONTAL){BlockPos q=ApplianceGeometry.world(BlockPos.ZERO,facing,new BlockPos(d.getStepX(),0,d.getStepZ()));if(q.getX()==world.getStepX()&&q.getZ()==world.getStepZ())return d;}throw new IllegalArgumentException();}

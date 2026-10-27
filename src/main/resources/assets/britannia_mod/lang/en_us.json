@@ -1,4 +1,4 @@
-﻿{
+{
   "banner.britannia_mod.ankh_pennon": "Ankh Pennon",
   "banner.britannia_mod.argent_shield": "Argent Shield",
   "banner.britannia_mod.captains_red_crosslets": "Captain's Red Crosslets",
@@ -1882,5 +1882,10 @@
   "item.britannia_mod.sandstone_oven_deed": "Sandstone Oven Deed",
   "block.britannia_mod.sandstone_oven": "Sandstone Oven",
   "block.britannia_mod.sandstone_chimney": "Sandstone Chimney",
-  "item.britannia_mod.appliance_tinder": "Tinder"
+  "item.britannia_mod.appliance_tinder": "Tinder",
+  "screen.britannia_mod.grabby.redeed.title": "Re-deed Appliance",
+  "screen.britannia_mod.grabby.redeed.yes": "Confirm re-deeding",
+  "screen.britannia_mod.grabby.redeed.no": "Cancel",
+  "screen.britannia_mod.grabby.redeed.body": "Remove the whole %s? If validation succeeds, the construction it replaced will be restored. For ovens, empty the chamber and entrance first. You receive its deed and eligible queued or pending tinder; an already-used partial tinder is not returned.",
+  "screen.britannia_mod.grabby.redeed.body_infinite": "Remove the whole %s? If validation succeeds, the construction it replaced will be restored. For ovens, empty the chamber and entrance first. Infinite-materials mode returns only an eligible persisted tinder claim, with no deed or active fuel refund."
 }

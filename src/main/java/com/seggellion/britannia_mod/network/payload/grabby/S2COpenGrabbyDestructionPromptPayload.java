@@ -18,7 +18,9 @@ import java.util.Objects;
 public record S2COpenGrabbyDestructionPromptPayload(
         java.util.UUID sessionId,
         String objectName,
-        int occupiedSlots
+        int occupiedSlots,
+        com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction action,
+        boolean infiniteMaterials
 ) implements CustomPacketPayload {
 
     public static final ResourceLocation TYPE_ID =
@@ -31,12 +33,21 @@ public record S2COpenGrabbyDestructionPromptPayload(
                         buffer.writeUUID(payload.sessionId);
                         buffer.writeUtf(payload.objectName, 128);
                         buffer.writeVarInt(payload.occupiedSlots);
+                        buffer.writeEnum(payload.action);
+                        buffer.writeBoolean(payload.infiniteMaterials);
                     },
                     buffer -> new S2COpenGrabbyDestructionPromptPayload(
-                            buffer.readUUID(), buffer.readUtf(128), buffer.readVarInt()));
+                            buffer.readUUID(), buffer.readUtf(128), buffer.readVarInt(),
+                            buffer.readEnum(com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.class), buffer.readBoolean()));
+
+    public S2COpenGrabbyDestructionPromptPayload(java.util.UUID sessionId, String objectName, int occupiedSlots) {
+        this(sessionId, objectName, occupiedSlots,
+                com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.FURNITURE, false);
+    }
 
     public S2COpenGrabbyDestructionPromptPayload {
         Objects.requireNonNull(sessionId, "sessionId");
+        Objects.requireNonNull(action, "action");
         objectName = objectName == null ? "" : objectName;
         occupiedSlots = Math.max(0, occupiedSlots);
     }

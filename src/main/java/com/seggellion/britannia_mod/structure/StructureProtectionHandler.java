@@ -148,6 +148,7 @@ public class StructureProtectionHandler {
     @SubscribeEvent(priority = EventPriority.HIGH)
     public void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        if (com.seggellion.britannia_mod.appliance.AppliancePlacementAuthorization.permits(event, player)) return;
         if (player.gameMode.getGameModeForPlayer() == GameType.CREATIVE) return;
 
         Level level = event.getLevel() instanceof Level world ? world : player.level();

@@ -1,5 +1,10 @@
 # Patch 19 acceptance matrix
 
+## Confirmation and permissions correction — 2026-10-27
+
+The shared Grabby axe warning now has an appliance action with read-only request, exact installation/dimension identity, server revalidation and exact-token dismissal. Appliance authority uses current server permission level 2 separately from creative economics: regular current owners need house-contained bodies and scoped exterior chimneys; a current admin creator can operate their own null-house or foreign-house installation. Native and package qualification is recorded in [the current handoff](CONFIRMATION_PERMISSIONS_HANDOFF.md), with the [authoritative request](CONFIRMATION_PERMISSIONS_REQUEST_20261027.txt) and [discovery baseline](CONFIRMATION_PERMISSIONS_DISCOVERY.md). Older milestone results below retain their historical scope and identities.
+
+
 > **Fuel rule superseded on 2026-10-27.** The current rule is **2,400 active server ticks per tinder, ten full equivalents, 24,000 ticks total, stages 1–10 with one equivalent per stage**. The older five-minute/6,000-tick, four-unit or 64-unit instructions and results below are historical and do not govern current implementation. See [the fuel correction handoff](FUEL_CORRECTION_HANDOFF.md) and the [authoritative correction request](FUEL_CORRECTION_REQUEST_20261027.txt). This also supersedes the fuel prescriptions in the archived corrective/polish requests; their visual requirements remain applicable.
 
 

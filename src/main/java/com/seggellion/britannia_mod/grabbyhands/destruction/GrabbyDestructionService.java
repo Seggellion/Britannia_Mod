@@ -84,6 +84,10 @@ public final class GrabbyDestructionService {
             return Optional.empty();
         }
         GrabbyDestructionSession session = found.get();
+        if (session.action() == GrabbyDestructionAction.APPLIANCE) {
+            com.seggellion.britannia_mod.appliance.ApplianceConfirmation.confirm(player, session);
+            return Optional.empty();
+        }
         ServerLevel level = player.serverLevel();
         GrabbyWorld world = GrabbyWorld.of(level);
 

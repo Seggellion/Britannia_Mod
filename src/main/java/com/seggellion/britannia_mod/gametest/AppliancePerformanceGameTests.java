@@ -213,7 +213,7 @@ public final class AppliancePerformanceGameTests {
                     }
                 }
             }
-            owner = ManagedResourceTestPlayers.survival(level, "appliance-perf");
+            owner = ApplianceTestPlayers.survival(level, "appliance-perf");
             owner.setGameMode(GameType.ADVENTURE);
             BlockPos first = roots.getFirst(), last = roots.getLast();
             AABB bounds = new AABB(first.getX() - 4, y - 1, first.getZ() - 4,

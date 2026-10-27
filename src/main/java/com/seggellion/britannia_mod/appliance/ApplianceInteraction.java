@@ -25,8 +25,8 @@ public final class ApplianceInteraction {
         if(level.isClientSide)return ItemInteractionResult.SUCCESS;
         if(!(actor instanceof ServerPlayer player)||!(level instanceof ServerLevel server)||!player.canInteractWithBlock(pos,0))return ItemInteractionResult.FAIL;
         ApplianceStructures.Installation e=ApplianceStructures.get(server).at(pos);
-        if(e==null||!ApplianceService.canOperate(server,player,e)){ApplianceService.tell(player,"Only the current owner can operate a reconciled installation.");return ItemInteractionResult.FAIL;}
-        if(axe)return ApplianceService.redeed(server,player,e)?ItemInteractionResult.SUCCESS:ItemInteractionResult.FAIL;
+        if(e==null||!ApplianceService.canOperate(server,player,e)){ApplianceService.tell(player,"Only the house owner or current admin creator may use this.");return ItemInteractionResult.FAIL;}
+        if(axe)return ApplianceConfirmation.request(server,player,pos)?ItemInteractionResult.SUCCESS:ItemInteractionResult.FAIL;
         if(!(server.getBlockEntity(e.root) instanceof ApplianceBlockEntity root)||root.invalidFuel)return ItemInteractionResult.FAIL;
         if(root.fuel.pendingTinder()>0)ApplianceService.tell(player,root.fuel.pendingTinder()+" excess legacy tinder are saved. Shift-use empty-handed to extinguish and claim them, or reclaim them on removal.");
         if(tinder){

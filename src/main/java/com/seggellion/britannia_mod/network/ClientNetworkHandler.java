@@ -150,7 +150,7 @@ public class ClientNetworkHandler {
             IPayloadContext context) {
         context.enqueueWork(() -> Minecraft.getInstance().setScreen(
                 new com.seggellion.britannia_mod.client.screen.GrabbyDestructionScreen(
-                        payload.sessionId(), payload.objectName(), payload.occupiedSlots())));
+                        payload.sessionId(), payload.objectName(), payload.occupiedSlots(), payload.action(), payload.infiniteMaterials())));
     }
 
     /**

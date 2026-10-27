@@ -41,8 +41,12 @@ public final class ManagedResourceTestPlayers {
 
     /** A real, named player in survival: the subject an extraction rule is written about. */
     public static ServerPlayer survival(ServerLevel level, String name) {
+        return survival(level,name,UUID.randomUUID());
+    }
+
+    public static ServerPlayer survival(ServerLevel level, String name, UUID identity) {
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(
-                new GameProfile(UUID.randomUUID(), name), false);
+                new GameProfile(identity, name), false);
         ServerPlayer player = new ServerPlayer(
                 level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
         Connection connection = new Connection(PacketFlow.SERVERBOUND);

@@ -1,0 +1,115 @@
+Implement the appliance confirmation and permissions correction described below directly on patch-19. The discovery is complete; revalidate affected findings against current source, then execute the fix rather than restarting broad discovery. Continue through testing, native confirmation evidence and local commit without routine approval pauses.
+1. Baseline and constraints
+Read applicable AGENTS.md, docs/PATCH19_VERSION.md, the discovery report, and current docs/fireplace-oven/ progress, decisions, acceptance and fuel handoff. Verify worktree, branch, HEAD and status before editing.
+
+Discovery inspected patch-19 at 701d3c00409dcc559cccab7f2fdcc5ee95d17cd1, in C:/projects/britannia/mod/Britannia_Mod/tmp/medallion-patch19-port. The primary checkout was Patch 18. These are historical identifiers, not instructions to reset or assume paths unchanged. Select the actual Patch 19 worktree and preserve subsequent work.
+
+Discovery left its report untracked and made no source changes. Include the relevant report and this corrective prompt in the final project commit when appropriate under repository conventions; do not manufacture a clean tree by deleting them or unrelated work.
+
+Keep mod_version=0.1.9 and the existing Patch 19 version guard/package rules. Fuel is already corrected: schema 3, 2,400 active ticks per tinder, ten equivalents/stages, 24,000 total ticks. Preserve it. Preserve all four kind/material variants, stage-specific visuals and smoke, genuine oven contents, enlarged geometry, restoration journals and payout/rollback behavior. No art redesign, cooking, external role service or new generic confirmation framework is requested.
+2. Source-established defects to fix
+The discovery identified:
+- appliance/ApplianceInteraction.java:29 calls ApplianceService.redeed immediately for a main-hand axe. No confirmation is requested. Change this shared action branch, not merely one event subscriber; block forwarding reaches it too.
+- The registered Grabby axe destruction warning has a real server → client screen → server confirmation path. Reuse its presentation and session machinery with an action adapter, while keeping appliance teardown separate from furniture destruction.
+- Appliance privileges currently depend on creative mode. The evidenced project admin convention is server permission level 2, via ServerPlayer.hasPermissions and the existing constant. GrabbyPolicy.isAdministrator and DecoratorAuthorization combine creative with server permission and therefore cannot be reused unchanged as the appliance admin predicate.
+- Root checks, per-cell geography, HouseBuildRights.evaluateBreak, restoration/operation authority and the house placement-event guard all participate. Replacing only the top-level creative check will not fix Adventure admin placement.
+- Current above-house permission applies to body cells too. Separate body containment from the chimney extension rather than permitting an entire appliance above its owner's house.
+- Existing nullable-house journals already store creator UUID and installation UUID. Use them for admin world installations; do not invent fake houses or rewrite persistence unnecessarily.
+Line references can move. Confirm actual symbols/callers before changing them.
+3. Reuse the existing axe warning correctly
+Inspect and extend the existing grabbyhands/destruction/GrabbyDestructionService, session/session-store/lifecycle classes, client/screen/GrabbyDestructionScreen, warning payloads, client dispatch and network registration. Prefer a small typed action/target adapter for furniture destruction versus appliance re-deeding, one pending prompt per player, existing 30-second TTL and existing lifecycle invalidation.
+
+Do not add appliances to Grabby destruction/enrollment tags, require furniture provenance, call GrabbyDestructionTransaction to remove them, spill oven contents or inherit furniture's axe durability cost. Furniture behavior must retain its current semantics. Appliance confirm must call the established appliance teardown service after fresh validation.
+Request and view
+On real main-hand axe interaction with a genuine root/body/hearth/mantel/baking-floor/shaft/profile/outlet member:
+1. Resolve member → current installation UUID/root, validate current reach/tool/player/authority and read-only prompt eligibility.
+2. Create a typed pending action and send the existing-style warning to that player.
+3. Return an interaction result that prevents fallback/default destruction on both native event and block-use paths. Offhand must not issue another request; sneak+axe still requests confirmation.
+Do not call redeed to test eligibility. Discovery found that its missing-chunk refusal can dirty/extinguish and a mismatch can enter damage recovery. Extract/reuse a read-only eligibility function. Before confirmation, no REMOVING status, restoration, destructive recovery, deed/tinder payout, axe damage or other teardown mutation may occur. Ordinary fuel ticking continues while the non-pausing screen is open.
+
+Only real appliance membership triggers these controls. Retained full walls and true oven chamber/access cells are not appliance parts merely because they are nearby.
+Presentation and cancellation
+Reuse the registered warning layout/style/input behavior with action-specific translated copy: “Re-deed Appliance”, the correct kind/material, clear statement that the whole installation will be removed and replaced construction restored if validation succeeds, and action-appropriate Confirm/Cancel labels. Retain a real warning before destructive execution.
+
+Do not display furniture's irreversible-destruction/container-spill wording for appliances. Explain empty chamber/entrance requirements and mode-dependent returns accurately. Do not freeze a refund amount into the prompt because fuel can tick or be stoked before confirmation. Normal mode returns the matching deed plus eligible queued/pending tinder; no already-used partial-unit refund. Infinite-materials mode preserves its existing legitimate pending-claim-only behavior. Appliance re-deeding does not damage the axe.
+
+Cancel, Escape and closing the appliance prompt must not execute removal. Add a small session-UUID cancel/revoke path for the new appliance action if necessary, using existing cancel-message conventions, so a server-processed cancellation invalidates that exact pending action. Do not let dismissing an old view revoke a newer pending prompt. Preserve existing furniture behavior or improve shared cancellation only with explicit regression coverage; avoid a second independent confirmation system. Maintain one affirmative response per screen and single-use server actions.
+Server-bound identity and confirm
+Bind pending appliance actions server-side to player UUID, action type, dimension key, installation UUID, canonical root, original clicked member, copied main-hand axe item/components and expiry. The client supplies only the opaque session identifier/answer, not authority, root or restoration data.
+
+Installation UUID is incarnation identity. Geometry version or block-state equality alone is insufficient: a new same-state appliance at old coordinates must not match. Conversely, normal fire-level block-state changes must not invalidate an otherwise valid prompt.
+
+On the server thread, consume the action once and resolve fresh current data. Validate dimension/session/TTL/lifecycle, tool, non-spectator status, reach to the original hit member, exact installation membership/root, current owner/admin permission, loaded parts/retained contacts, current restoration state/payload and empty cavity and entrance. Reject stale/replaced/missing/unauthorized targets without removing a different installation or issuing refunds. Revalidate within the existing mutation/claim boundary to prevent reentrant or competing teardown payouts.
+
+Only then invoke the existing appliance re-deed transaction, which snapshots current fuel, restores originals, handles payout rollback and removes the journal after success. Two confirmations or two actors cannot produce two deeds. Confirm-time legitimate refusal/recovery must be explicit; dismissal never invokes recovery.
+
+Keep screen classes on the physical client. If action/display payload codecs change, update registration/protocol compatibility coherently and document matching-peer requirements; do not silently decode old packets as the new action. Retain the mod version required by the repository rather than using a release-version bump to conceal protocol incompatibility.
+4. Correct appliance authority at every layer
+Implement a narrow server-only admin predicate using the existing level-2 constant and live ServerPlayer.hasPermissions(2) semantics. Creative, infinite materials, lent mayBuild, client flags and HTTP shard credentials are not admin authority. Do not change unrelated Grabby/decorator privilege rules globally.
+Regular players
+- Root/body/hearth/mantel and content/access envelopes must be within the player's current owned house full-box policy in the correct dimension, not merely the player's standing position or an XZ column.
+- Exact current house owner UUID is required. Visitors, keys/general build rights, claimed co-ownership and non-admin creative mode do not bypass it.
+- Only classified chimney/transition/outlet cells and corresponding retained contacts receive the scoped above-house extension, within the owned XZ footprint and excluding foreign claims at any height.
+- Open world/town/unclaimed land and missing ownership data deny regular placement without deed loss. Do not enlarge global house boxes or lend broader abilities.
+Classify the actual expanded/legacy geometry, including negative offsets, collar, hearth and retained wall contacts. Do not shrink geometry or ignore occupied columns to make the permission tests pass.
+Admin geographic placement
+A real permission-2 admin can place valid appliances in their house, outside any house, or in another house/claim, independent of Adventure/creative mode and lent abilities. Apply this appliance-specific geographic policy consistently through root checks, changed/retained/envelope/cavity planning, roof/wall break authorization and restoration/operation checks.
+
+Bypass only the house-geography portion of HouseBuildRights.evaluateBreak for this validated admin action. Keep independent infrastructure/foundation restrictions and safe replacement/payload rules. Native ServerLevel.mayInteract, borders, resident loaded chunks, supported route/dimension, height/collision/overlap, unknown inventories and aggregate third-party vetoes remain enforced. Use the server's actual op-list spawn exemption; never hard-code mayInteract=true.
+
+“Anywhere” here removes the house/geographic restriction within the currently supported conventional Overworld sky scope. Do not claim Nether/End/custom-dimension support without separately qualifying it. An actual external protection veto is an integration limitation to report, not permission to suppress arbitrary listeners.
+Narrow integration with the house placement-event guard
+StructureProtectionHandler.onBlockPlace can still reject an Adventure admin or above-house route after planner success. Introduce or reuse a short-lived actor/level/installation/exact-envelope-bound authorization context around the existing aggregate placement event. Honor it only for the house ownership/lent-lease policy proven by the current plan and live server admin/owner checks.
+
+Never use the generic mutation-depth flag as permission, switch the actor to creative, widen global mayBuild, globally exempt operators from every structure event, un-cancel another listener's veto, or skip the aggregate event.
+
+Preserve the already-correct placement sequence: validated plan → tentative PREPARING/root setup → exactly one aggregate EventHooks.onMultiBlockPlace veto boundary → verification/rollback or COMMITTED and deed consumption. Test actor/level/position mismatches and clear context in finally; an unrelated placement must not inherit appliance authority.
+World-installation ownership
+Keep the actual enclosing house UUID when one exists and null House for open-world installation. Retain existing dimension-local installation/creator metadata and house-removal guards. Null house does not make the appliance public.
+
+Authority to operate/confirmed re-deed is the current house owner for house entries, or creator UUID plus current admin permission for an admin's own installation, including no-house and foreign-house placements. Do not silently grant every admin the right to remove every other installation. A demoted world creator loses the creator-admin exception and needs authorized administrative recovery; a later nearby house claim does not automatically acquire an existing no-house appliance.
+
+Re-evaluate current permissions and current registered ownership at request and confirmation. Missing regular ownership fails closed. Do not add a speculative Rails role mapping or claim instant remote ownership freshness that the current region rehydration does not provide.
+5. Implement and validate in focused steps
+1. Verify baseline; record exact change surface and preserve the already-landed fuel/version work.
+2. Extend shared warning/action sessions and read-only appliance request; implement confirmed teardown and cancellation/lifecycle handling.
+3. Unify pure-admin/owner geography, classified body/exterior rules, scoped event authorization and admin-creator world operation.
+4. Run focused and required project checks, dedicated restart, real native request/UI/response tests; fix failures.
+5. Update evidence/handoff, review diff and commit locally on patch-19, ending clean.
+Use existing tests identified in discovery, including GrabbyDestructionConfirmationTest, transaction/payload/policy/spawn regressions, appliance placement/structures/geometry/fuel tests and ApplianceGameTests. Update tests that expect immediate axe removal to request then confirm; preserve direct service tests for restoration/rollback separately.
+
+Minimum behavioral evidence:
+- Four variants; real axe use on representative root/body/hearth/mantel/floor/shaft/outlet hits, facings and legacy parts. Warning appears; no teardown mutation before Yes.
+- Native Cancel, Escape and close; normal fire progresses, no deed/refund/axe damage. Session cancellation/replacement cannot act on a newer target.
+- UI Confirm traverses registered C2S dispatch and performs exactly one restoration and correct mode-dependent payout, including full inventory/refused payout rollback. No partial-unit refund.
+- Unknown/expired/replaced/foreign/replayed action, same-state new-UUID installation, changed axe/components, movement, dimension/logout/death, changed owner/admin privilege, missing chunk, retained edit and cavity/entrance filled after prompt. Fire-level change alone does not make identity stale.
+- Regular Adventure owner succeeds; visitor/non-owner/no-house/lent-ability/non-admin creative fails. Body above the full box fails while a correctly classified chimney may extend above it.
+- Permission-2 Adventure and creative admins succeed in valid open world and foreign claims, including approved non-air roof/wall contacts and the 1.5-wide envelope. Real dedicated spawn permission is observed.
+- Admin still fails technical/protected-content cases and aggregate veto with deed/index/originals restored; mismatched/out-of-scope authorization context does not bypass the guard.
+- Two-JVM no-house admin installation save/reload, creator/current-role authority and confirmed removal; current-house-owner transfer and demotion; no schema churn unless actual data requires it.
+- Existing furniture warning semantics/economics, normal axe stripping, axe+offhand wood tinder creation in air, flint refusal/ignition, distinct oven content and fuel/smoke remain correct.
+Discovery suggested these real commands; verify current tasks/filters before using them:
+.\gradlew.bat test --tests '*GrabbyDestructionConfirmationTest' --tests '*GrabbyDestructionTransactionTest' --tests '*GrabbyPayloadCodecTest' --tests '*AppliancePlacementTransactionTest' --tests '*ApplianceStructuresTest' --no-configuration-cache --console=plain
+.\gradlew.bat runGameTestServer -PgameTestNamespaces=britannia_appliances -PgameTestRunDirectory=build/confirmation-fix-gametest --no-configuration-cache --console=plain
+Include actual new test classes and relevant policy/invalidation regressions. Use a fresh ordinary GameTest path and a separate fresh path reused only by the two lifecycle write/read phases. Run normal build/check/package gates required by the repository; do not invoke broad default GameTest namespaces or the harness unnecessarily. Preserve prior skips/limitations honestly.
+
+For native evidence, use a disposable dedicated server and matching actual client. Capture the request-originated warning, each dismissal type, successful confirmed removal/restoration and representative owner/admin permissions feedback. Directly constructing a screen is not proof of the actual wire path. A headless pass cannot prove the dialog is visible or buttons work. Diagnose launch/capture failures with bounded retries and clean up your own processes; if still blocked, commit verified work but label native qualification incomplete and do not claim next-feature readiness without identifying that limitation.
+6. Clean committed handoff
+Update PROGRESS.md, DECISIONS.md, EVIDENCE.md and the relevant acceptance/handoff, and write docs/fireplace-oven/CONFIRMATION_PERMISSIONS_HANDOFF.md. Record server admin definition, supported geographic/dimension scope, removal authority, cancellation/TTL behavior, protocol implications, exact checks and native observations. Distinguish historical evidence from new passes.
+
+Build the required 0.1.9 artifact under existing provenance rules; verify changed compiled classes/payloads/localization as well as untouched assets where relevant. Record SHA-256, embedded branch/source revision and artifact path. If a final documentation-only commit follows the source-bearing package commit, describe that relationship accurately rather than claiming the JAR embeds a later SHA. Do not create an endless rebuild/doc-commit loop.
+
+Review and stage only intended code/tests/localization/docs. Commit this correction locally on patch-19, for example Fix appliance re-deed confirmation and admin placement. Do not leave the fix only in an uncommitted diff or unmerged feature branch. Preserve unrelated changes; never use reset/stash/clean or include unrelated work just to make status look clean.
+
+At the end verify:
+git branch --show-current
+git log -1 --oneline
+git status --short
+git diff --check
+Include relevant new project docs in the commit and keep only approved temporary/ignored outputs outside it. If the baseline was otherwise clean, the final worktree must be clean. If unrelated pre-existing work prevents that, identify it explicitly instead of erasing it or claiming clean status.
+
+Do not push, merge into another branch, publish/deploy, change live worlds, bump the release version or start another feature. This task authorizes implementation, testing and local corrective commits on patch-19.
+
+Final response: branch and new commit SHA, clean/dirty state, confirmation behavior/reuse, regular/admin/creator rules, exact verification results and artifact identity, native evidence paths and remaining limitations. State whether the next feature can start from this committed local baseline, supported by the final status and qualification. No claims of native success or deployed behavior without corresponding evidence.
+
+Begin by verifying the current Patch 19 state, then carry this correction through to the committed handoff.

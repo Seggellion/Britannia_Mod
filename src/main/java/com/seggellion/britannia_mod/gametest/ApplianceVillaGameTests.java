@@ -53,7 +53,7 @@ public final class ApplianceVillaGameTests {
         for(BlockPos mutable:BlockPos.betweenClosed(origin.offset(-1,-1,-1),origin.offset(14,12,14))){
             BlockPos p=mutable.immutable();check(level.getBlockState(p).isAir()&&level.getBlockEntity(p)==null,"Villa fixture refuses occupied remote space");originals.put(p,level.getBlockState(p));
         }
-        ServerPlayer owner=ManagedResourceTestPlayers.survival(level,"appliance-villa");owner.setGameMode(GameType.ADVENTURE);
+        ServerPlayer owner=ApplianceTestPlayers.survival(level,"appliance-villa");owner.setGameMode(GameType.ADVENTURE);
         var bounds=new AABB(Vec3.atLowerCornerOf(origin),Vec3.atLowerCornerOf(origin.offset(13,10,13)));
         var house=new StructureRecord(owner.getUUID(),bounds,bounds,UUID.randomUUID(),"large","TWO_STORY_VILLA",null,0,level.dimension());
         StructureRegionManager.registerStructure(house);
@@ -87,6 +87,8 @@ public final class ApplianceVillaGameTests {
                 owner.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.IRON_AXE));
                 owner.gameMode.useItemOn(owner,level,owner.getMainHandItem(),InteractionHand.MAIN_HAND,
                         new BlockHitResult(Vec3.atLowerCornerOf(root).add(.5,.125,.5).relative(facing,.5),facing,root,false));
+                com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSessions.pending(owner.getUUID())
+                        .ifPresent(session->com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionService.confirm(owner,session.sessionId()));
                 check(ApplianceStructures.get(level).byId(e.id)==null&&owner.getInventory().countItem(ApplianceRegistry.DEEDS.get(variant).get())==1,"Villa owner axe failed exact deed return");
                 for(var row:before.entrySet())check(level.getBlockState(row.getKey()).equals(row.getValue()),"Villa or neighboring roof state changed at "+row.getKey());
                 for(var row:e.cells.entrySet())check(ApplianceRoofAdapter.capture(level.getBlockEntity(row.getKey())).equals(row.getValue().roofData()),"Villa roof payload changed");

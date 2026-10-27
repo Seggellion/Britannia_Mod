@@ -202,6 +202,8 @@ public static void register(final RegisterPayloadHandlersEvent event) {
     ClientModWhitelist.registerPayloads(event);
 
     final PayloadRegistrar registrar = event.registrar("1");
+    // Axe warning codec v2 requires matching peers; unrelated channels retain their versions.
+    final PayloadRegistrar confirmationRegistrar = event.registrar("2");
     final PayloadRegistrar v2Registrar = event.registrar("2").optional();
     registrar.playToServer(
         com.seggellion.britannia_mod.appliance.AppliancePlacePayload.TYPE,
@@ -209,6 +211,14 @@ public static void register(final RegisterPayloadHandlersEvent event) {
         (payload, context) -> context.enqueueWork(() -> {
             if (context.player() instanceof ServerPlayer player)
                 com.seggellion.britannia_mod.appliance.ApplianceService.requestPlacement(player, payload.support());
+        }));
+
+    confirmationRegistrar.playToServer(
+        com.seggellion.britannia_mod.network.payload.grabby.C2SCancelGrabbyDestructionPayload.TYPE,
+        com.seggellion.britannia_mod.network.payload.grabby.C2SCancelGrabbyDestructionPayload.STREAM_CODEC,
+        (payload, context) -> context.enqueueWork(() -> {
+            if (context.player() instanceof ServerPlayer player)
+                com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSessions.cancelAppliance(player.getUUID(), payload.sessionId());
         }));
 
     /* ---------- packets that exist on BOTH sides or are SERVER-bound ---------- */
@@ -240,7 +250,7 @@ public static void register(final RegisterPayloadHandlersEvent event) {
             : (payload, context) -> {}
     );
 
-    registrar.playToClient(
+    confirmationRegistrar.playToClient(
         com.seggellion.britannia_mod.network.payload.grabby.S2COpenGrabbyDestructionPromptPayload.TYPE,
         com.seggellion.britannia_mod.network.payload.grabby.S2COpenGrabbyDestructionPromptPayload.STREAM_CODEC,
         FMLLoader.getDist().isClient()
@@ -258,7 +268,7 @@ public static void register(final RegisterPayloadHandlersEvent event) {
             : (payload, context) -> {}
     );
 
-    registrar.playToServer(
+    confirmationRegistrar.playToServer(
         com.seggellion.britannia_mod.network.payload.grabby.C2SConfirmGrabbyDestructionPayload.TYPE,
         com.seggellion.britannia_mod.network.payload.grabby.C2SConfirmGrabbyDestructionPayload.STREAM_CODEC,
         (payload, context) -> context.enqueueWork(() -> {

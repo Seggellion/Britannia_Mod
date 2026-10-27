@@ -205,7 +205,7 @@ public final class ApplianceChunkGameTests {
         }
 
         void connectOwner(BlockPos loadedSide) {
-            owner = ManagedResourceTestPlayers.survival(level, "appl-chunk-owner");
+            owner = ApplianceTestPlayers.survival(level, "appl-chunk-owner");
             check(!owner.isCreative(), "chunk fixture owner reports creative");
             // SurvivalZoneHandler inspects the player's current chunk when applying house rights.
             // Stand on the loaded side so fixture authority setup cannot load the missing side.
@@ -308,6 +308,9 @@ public final class ApplianceChunkGameTests {
             owner.gameMode.useItemOn(owner, level, owner.getMainHandItem(), InteractionHand.MAIN_HAND,
                     new BlockHitResult(new Vec3(pos.getX() + .5, pos.getY() + .125, pos.getZ()),
                             Direction.NORTH, pos, false));
+            if(held.getItem() instanceof net.minecraft.world.item.AxeItem)
+                com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSessions.pending(owner.getUUID())
+                        .ifPresent(session->com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionService.confirm(owner,session.sessionId()));
         }
 
         void disconnect() {
