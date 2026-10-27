@@ -336,6 +336,8 @@ public final class ApplianceCaptureClient {
             for (String family : List.of("cedar", "thatch", "tile", "slate")) {
                 int slot = family.equals("cedar") || family.equals("tile") ? 2 : 3;
                 add(family + "-lit-roof-exposed-upslope", slot, "level5", "upslope", null, true,
+                        new Action("time set day", null, null, null, null, 1000L),
+                        new Action("weather clear 600s", null, null, null, null, null),
                         fixture("content " + slot + " clear"), fixture("facing " + slot + " north"),
                         fixture("roof " + slot + " " + family), fixture("state " + slot + " level5"), fixture("view " + slot + " upslope"));
                 add(family + "-lit-roof-inside", slot, "level5", "inside", null, true, fixture("view " + slot + " inside"));

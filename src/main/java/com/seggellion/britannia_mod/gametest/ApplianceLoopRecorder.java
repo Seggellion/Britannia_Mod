@@ -44,6 +44,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import org.slf4j.Logger;
+import org.lwjgl.system.MemoryUtil;
 
 /** Native framebuffer sequence only. Encoding and aesthetic/loop review remain separate work. */
 @EventBusSubscriber(modid = BritanniaMod.MODID, value = Dist.CLIENT)
@@ -299,14 +300,20 @@ public final class ApplianceLoopRecorder {
             require(resource.isPresent(),"Missing fire strip");byte[] bytes;try(InputStream in=resource.get().open()){bytes=in.readAllBytes();}
             JsonObject strip=new JsonObject();strip.addProperty("resource",path);strip.addProperty("png_sha256",hash(bytes));
             JsonArray hashes=new JsonArray();Set<String> distinct=new HashSet<>();
-            try(NativeImage image=NativeImage.read(bytes)){
+            // NativeImage.read(byte[]) copies the entire encoded strip onto LWJGL's
+            // small thread-local stack. These retained strips exceed that stack.
+            ByteBuffer encoded = MemoryUtil.memAlloc(bytes.length);
+            try {
+              encoded.put(bytes).flip();
+              try(NativeImage image=NativeImage.read(encoded)){
                 require(image.getWidth()==64&&image.getHeight()==4096,"Expected original64x64x64 fire strip");
                 for(int frame=0;frame<64;frame++){
                     MessageDigest digest=MessageDigest.getInstance("SHA-256");
                     for(int y=0;y<64;y++)for(int x=0;x<64;x++){int pixel=image.getPixelRGBA(x,frame*64+y);digest.update((byte)pixel);digest.update((byte)(pixel>>8));digest.update((byte)(pixel>>16));digest.update((byte)(pixel>>24));}
                     String hash=HexFormat.of().formatHex(digest.digest());hashes.add(hash);distinct.add(hash);
                 }
-            }
+              }
+            } finally { MemoryUtil.memFree(encoded); }
             require(distinct.size()==64,"Fire source strip does not contain64 distinct frames");
             strip.addProperty("frame_hash_format","SHA256 of row-major top-to-bottom RGBA bytes; NativeImage packed pixel low byte first");strip.addProperty("distinct_source_frames",distinct.size());strip.add("frame_rgba_sha256",hashes);strips.add(strip);
         }

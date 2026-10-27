@@ -54,18 +54,30 @@ public final class ApplianceSmokeSampler {
 
     @SubscribeEvent
     public static void commands(RegisterClientCommandsEvent event) {
-        event.getDispatcher().register(Commands.literal("appliancesmokesample").executes(context -> {
-            if (active != null) { message("A smoke sample is already active: " + active.output); return 0; }
-            try {
-                active = new Sample(Minecraft.getInstance());
-                message("Read-only smoke sample started: 200 client ticks; " + active.output);
-                return 1;
-            } catch (Exception ex) {
-                message("Smoke sample refused: " + ex.getMessage());
-                LOG.error("APPLIANCE_SMOKE_SAMPLE preparation refused", ex);
-                return 0;
-            }
-        }));
+        event.getDispatcher().register(Commands.literal("appliancesmokesample")
+                .executes(context -> start(null))
+                .then(Commands.literal("all").executes(context -> start(ParticleStatus.ALL)))
+                .then(Commands.literal("decreased").executes(context -> start(ParticleStatus.DECREASED)))
+                .then(Commands.literal("minimal").executes(context -> start(ParticleStatus.MINIMAL))));
+    }
+
+    private static int start(ParticleStatus requested) {
+        if (active != null) { message("A smoke sample is already active: " + active.output); return 0; }
+        Minecraft mc = Minecraft.getInstance();
+        ParticleStatus previous = mc.options.particles().get();
+        try {
+            require(allowed(mc), "Use an unpublished local singleplayer Appliance… Overworld");
+            if (requested != null) mc.options.particles().set(requested);
+            active = new Sample(mc);
+            active.restoreSetting = requested == null ? null : previous;
+            message("Smoke sample started: 200 client ticks; temporary particle setting restored afterward; " + active.output);
+            return 1;
+        } catch (Exception ex) {
+            if (requested != null && mc.options.particles().get() == requested) mc.options.particles().set(previous);
+            message("Smoke sample refused: " + ex.getMessage());
+            LOG.error("APPLIANCE_SMOKE_SAMPLE preparation refused", ex);
+            return 0;
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -89,6 +101,7 @@ public final class ApplianceSmokeSampler {
         final UUID owner;
         final String world;
         final ParticleStatus setting;
+        ParticleStatus restoreSetting;
         final Path output;
         final List<Terminal> terminals = new ArrayList<>(4);
         final JsonObject report = new JsonObject();
@@ -249,6 +262,10 @@ public final class ApplianceSmokeSampler {
             JsonArray failures = new JsonArray(); violations.stream().sorted().forEach(failures::add); report.add("invariant_failures", failures);
             JsonArray observed = new JsonArray(); terminals.forEach(t -> observed.add(t.summary())); report.add("observed_terminals", observed);
             if (mc.level == level && mc.player != null) report.add("camera_end", camera());
+            if (restoreSetting != null && mc.options.particles().get() == setting) {
+                mc.options.particles().set(restoreSetting);
+                report.addProperty("restored_particle_setting", restoreSetting.name());
+            }
             try { Files.writeString(output, json(report), StandardOpenOption.TRUNCATE_EXISTING); }
             catch (Exception ex) { LOG.error("APPLIANCE_SMOKE_SAMPLE unable to write {}", output, ex); }
             message("Smoke sample " + (passed ? "measured" : "failed") + ": " + reason + "; " + output);

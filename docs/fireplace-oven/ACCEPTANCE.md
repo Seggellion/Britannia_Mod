@@ -1,5 +1,7 @@
 # Patch 19 acceptance matrix
 
+For the superseding seven-correction request, use `CORRECTIVE_ACCEPTANCE.md` and the scoped continuation evidence in `C4_NATIVE_REVIEW.md`. Historical rows below retain the result and limits of their original runtime. The corrected local client wire row now passes all fifteen actual uses on `5916270e`; dedicated late-join and remaining native rows must still be completed independently.
+
 The two-block oven chamber is implemented and visually verified. Full M0-M8 qualification remains open at the native rows below. This is not deployment authorization.
 
 Implementation: patch-19, deb9ed7534a3522868679894b60124f623f71244. Later changes are documentation only. Clean normal build:4542 tests,0 failures/errors,23 skips,553 suites. Local all jar36905864 bytes, SHA256 6a9cca1fd8455a915c2d9d23e308826371c545e023270e8014f3548e564f7341; version0.1.8c unchanged, required dependencies bundled, no gametest/editor entries. Native scenes used development classes/resources; the packaged jar was inspected, not run separately.

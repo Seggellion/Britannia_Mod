@@ -1,5 +1,9 @@
 # Evidence index
 
+Corrective continuation evidence is recorded in `C4_NATIVE_REVIEW.md` and `CORRECTIVE_ACCEPTANCE.md`. Runtime/package source `5916270e15b2081e9b77b64982648abd8999bebf`, clean at build: `build-appliance-corrective-full-build.log` passed 4,577 tests/0 failures/0 errors/23 skipped. Deployable jar SHA256 `281e8f9e2acd41df534e19003254259560fcb3a1261e2a0393e0703a7473cf76`, 37,414,367 bytes. `build/appliance-corrective-package-summary.json` verifies 178 unique manifest runtime entries and no gametest/authoring/documentation entries. Scoped resource validation: zero errors/warnings, 14,217 unrelated findings suppressed.
+
+`run/appliance-boundary-native/appliance-wire-485ecf2b-14f2-4465-a7c4-9a86e8cda12e.json` passes all fifteen actual local client uses on this source, with no differences in 390 client construction samples. This closes the local client wire row, not the dedicated observer row. `build/appliance-corrective-legacy-loaded.json` compares the actual corrected dedicated load/save against its closed legacy source: four identical recorded memberships, unchanged paused fuel, 2,100 block states unchanged apart from 32 missing zero-level defaults; no expansion. Source journal hash remains `9b4eba2da89a97e5ded2a0410d2f181ecd6c952b28b57057f3cf59ddb01c0087`.
+
 ## Latest qualification snapshot
 
 - **Current clean implementation commit:** `deb9ed7534a3522868679894b60124f623f71244` on `patch-19`. Normal `gradlew.bat build --no-configuration-cache --console=plain` PASS in3m07s:4542 tests/0failures/0errors/23skips/553suites; verifyDeployableJar PASS with GeckoLib4.6.6 and nanohttpd bundled. Log `build-appliance-final-package.log`, summary `build/appliance-final-package-summary.json`. Final local all jar36905864bytes, SHA256 `6a9cca1fd8455a915c2d9d23e308826371c545e023270e8014f3548e564f7341`; no gametest classes/data or editor entries. Version remains0.1.8c. Later documentation-only commit does not replace this recorded artifact identity.

@@ -22,3 +22,13 @@ The older-scene deed consumption assertion was isolated successfully: the fresh 
 - Material preparation verified all 26 outputs unchanged. Corrected geometry generation verified unchanged outputs and equal two-block upper/lower widths. The refined actual renderer emitter probe passed 44 bounded, active-only glow and UV cases using recording consumers, not a native renderer.
 
 Remaining native work: supported-axe wire completion, refined coal/loop recordings, all-facing wall/free boundary views, exposed roof joins, multiple-chimney particle settings/cost, dedicated late join/exterior observer, legacy removal and final package reconciliation.
+
+## Continuation results on 5916270e
+
+The supported-axe wire rerun `appliance-wire-485ecf2b-14f2-4465-a7c4-9a86e8cda12e.json` passes all fifteen client uses and reports zero restoration differences across its 390-cell sample.
+
+`appliance-corrective3-20261027T004240Z-ec07f709` completed all 96 native 1920×1080 images. All eight contact sheets were inspected. Every variant/facing includes freestanding, retained-wall outside/inside, owner removal, original fixture restoration and replacement views. Metadata checks confirm twenty authored wall cells unchanged, positive retained contact counts and zero owned wall contacts. No cell/section holes or missing materials were observed. Some west-facing inside views are partly occluded by the existing sloped roof; the other views and retained-cell checks establish their narrower claims. This is sampled corner/section visibility, not arbitrary-distance or every-frustum-transition coverage.
+
+`appliance-corrective4-20261027T005420Z-a1e7b5dc` completed twelve native roof views, all inspected in a contact sheet; all four exposed upslope views and the slate inside/outside were also inspected individually. Cedar, thatch, tile and slate show the masonry meeting the stepped roof profile without visible sky holes in the exposed joins. The initial attempt `...005219Z-76f6042c` stopped before capture because the world clock had reached dusk. Daylight was reset before the successful attempt; the fixture now resets day/weather for each roof family.
+
+The first final-loop attempt crashed before creating frames: `crash-2026-10-26_18.07.42-client.txt` identifies `NativeImage.read(byte[])` exhausting LWJGL's small native stack while decoding the retained animated PNG strip. The recorder now uses an explicitly allocated/freed native byte buffer. This is a qualification-tool correction; the production renderer and saved galleries are unchanged. Native loop evidence remains open until the retry completes. The particle sampler gains explicit all/decreased/minimal fixture runs with restoration of the prior particle option after each sample.
