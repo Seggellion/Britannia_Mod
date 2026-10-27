@@ -415,6 +415,21 @@ def gitOutput = { List<String> command ->
 
 def gitHeadProvider = gitOutput(['git', 'rev-parse', 'HEAD'])
 def gitBranchProvider = gitOutput(['git', 'rev-parse', '--abbrev-ref', 'HEAD'])
+// These provider reads make branch/properties changes configuration-cache inputs.
+// Preserve the user's release version across every subsequent Patch 19 change.
+if (gitBranchProvider.getOrElse('').trim() == 'patch-19') {
+    def patch19Version = '0.1.9'
+    def declaredProperties = new Properties()
+    declaredProperties.load(new StringReader(providers.fileContents(
+            layout.projectDirectory.file('gradle.properties')).asText.get()))
+    if (declaredProperties.getProperty('mod_version') != patch19Version
+            || version.toString() != patch19Version) {
+        throw new GradleException("patch-19 requires gradle.properties mod_version=${patch19Version} "
+                + "and effective project version ${patch19Version}; the deployable artifact must be "
+                + "britannia_mod-${patch19Version}-all.jar. Change this policy only when the user requests it.")
+    }
+}
+
 def gitStatusProvider = gitOutput(['git', 'status', '--porcelain'])
 
 tasks.register('generateBuildInfo') {
