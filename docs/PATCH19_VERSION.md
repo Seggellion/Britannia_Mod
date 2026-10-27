@@ -1,6 +1,6 @@
 # Patch 19 version policy
 
-Latest local 0.1.9 package: compact oven correction, clean source `216cce47c33745b0d392b291820bbafd26f93faa`, 37,739,750 bytes, SHA256 `98a8914595b2bedfd4c0ab385050e2704af1f5a3f47bb0446a375d5b55a04fb3`. Normal unit/build/package checks passed; final native appearance review is pending an unlocked desktop. See [compact oven handoff](fireplace-oven/COMPACT_OVEN_HANDOFF.md) and [exact package record](fireplace-oven/evidence/compact-oven/package.json). Earlier package qualifications remain historical; the release/version policy is unchanged.
+Latest local 0.1.9 package: compact oven correction, clean source `216cce47c33745b0d392b291820bbafd26f93faa`, 37,739,750 bytes, SHA256 `98a8914595b2bedfd4c0ab385050e2704af1f5a3f47bb0446a375d5b55a04fb3`. Normal unit/build/package checks and representative native appearance/content/restart checks passed; the exact packaged client is running with normal right-click controls for the pending human recheck. See [compact oven handoff](fireplace-oven/COMPACT_OVEN_HANDOFF.md) and [exact package record](fireplace-oven/evidence/compact-oven/package.json). Earlier package qualifications remain historical; the release/version policy is unchanged.
 
 The user's 2026-10-27 instruction supersedes earlier Patch 19 records that retained `0.1.8c`: **Patch 19 is version `0.1.9`**. Keep `mod_version=0.1.9` in `gradle.properties` for subsequent Patch 19 changes unless the user explicitly requests another version. [Repository instructions](../AGENTS.md) retain this policy for future work.
 

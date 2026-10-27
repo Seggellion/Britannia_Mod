@@ -2,7 +2,7 @@
 
 ## Compact oven correction — 2026-10-27
 
-The user's packaged gameplay check found oversized oven geometry. Oven appearance acceptance is reopened. Geometry5 targets both materials at 2×2 blocks, baking floor y=1, dome crown y=2.25, matching 1.25-block cavity/firebox openings, unchanged chimney/fireplace layouts and immutable old installations. See [correction handoff](COMPACT_OVEN_HANDOFF.md); verification is in progress.
+The user's packaged gameplay check found oversized oven geometry. Oven appearance acceptance is reopened. Geometry5 targets both materials at 2×2 blocks, baking floor y=1, dome crown y=2.25, matching 1.25-block cavity/firebox openings, unchanged chimney/fireplace layouts and immutable old installations. Completed: 4,599 units (0 failures/errors, 23 existing skips), 34/34 appliance GameTests, 2/2 write + 2/2 read lifecycle, final clean 0.1.9 JAR and representative native appearance/content/restart checks. The native vault UV defect was fixed and both material side views now pass. The exact packaged client is running with normal right-click controls for the pending human recheck. See [correction handoff](COMPACT_OVEN_HANDOFF.md) for exact identities and scope.
 
 ## Packaged gameplay handoff — 2026-10-27
 

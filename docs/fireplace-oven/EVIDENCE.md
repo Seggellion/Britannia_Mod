@@ -1,5 +1,9 @@
 # Evidence index
 
+## Compact oven correction — 2026-10-27
+
+The clean final `98a89145...` 0.1.9 package passed 4,599 units, build/package verification and representative native vault, player-scale, pot and saved-content restart checks. Physical geometry passed 34/34 GameTests and separate lifecycle phases; the later material-only correction preserves those physical contracts. See [the final handoff](COMPACT_OVEN_HANDOFF.md), [native record and original screenshots](evidence/compact-oven/native/final-client-checkpoint.json), [closed journal](evidence/compact-oven/native-after.json), and [lossless log index](evidence/compact-oven/log-index.json). Human recheck remains pending; original failed candidates retain their historical results.
+
 ## Packaged client session â€” 2026-10-27
 
 See [packaged gameplay qualification](PACKAGED_GAMEPLAY_20261027.md) and [session evidence](evidence/confirmation-permissions/packaged-gameplay/session.json). Actual JAR discovery, embedded dependencies, copied-world entry and in-game SHA256/source identity passed. The user subsequently reported oversized oven geometry; appearance acceptance is reopened under the [compact correction](COMPACT_OVEN_HANDOFF.md).
