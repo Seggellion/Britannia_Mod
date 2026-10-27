@@ -1,5 +1,9 @@
 # Evidence index
 
+## Oven dome and join correction — 2026-10-27
+
+Refined source `0761d015` passes 4,602 unit tests, 34 appliance GameTests and normal clean 0.1.9 packaging. The first native candidate was rejected as too square/flat; selected raw frames and its exact identity are retained. Final refined native comparison is pending an unlocked desktop. See [current handoff](OVEN_DOME_JOIN_HANDOFF.md), [native checkpoint](evidence/oven-dome-join/native/qualification.json), [package](evidence/oven-dome-join/package.json), and [lossless logs](evidence/oven-dome-join/log-index.json).
+
 ## Compact oven correction — 2026-10-27
 
 The clean final `98a89145...` 0.1.9 package passed 4,599 units, build/package verification and representative native vault, player-scale, pot and saved-content restart checks. Physical geometry passed 34/34 GameTests and separate lifecycle phases; the later material-only correction preserves those physical contracts. See [the final handoff](COMPACT_OVEN_HANDOFF.md), [native record and original screenshots](evidence/compact-oven/native/final-client-checkpoint.json), [closed journal](evidence/compact-oven/native-after.json), and [lossless log index](evidence/compact-oven/log-index.json). Human recheck remains pending; original failed candidates retain their historical results.
