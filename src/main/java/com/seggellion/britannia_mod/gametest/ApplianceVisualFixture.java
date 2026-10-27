@@ -428,7 +428,9 @@ public final class ApplianceVisualFixture {
         var target=new com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSession.ApplianceTarget(player.level().dimension(),e.id,e.root);
         var session=com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionSessions.issueAppliance(player.getUUID(),e.root,
                 player.serverLevel().getBlockState(e.root),player.getMainHandItem(),target,System.currentTimeMillis());
+        var dropsBefore=fixtureDrops(player.serverLevel(),e.root);
         com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionService.confirm(player,session.sessionId());
+        discardNewFixtureDrops(player.serverLevel(),e.root,dropsBefore);
         require(ApplianceStructures.get(player.serverLevel()).byId(e.id)==null,"Confirmed capture restoration failed");
         for(var row:e.cells.entrySet())require(player.serverLevel().getBlockState(row.getKey()).equals(row.getValue().original())
                 &&ApplianceRoofAdapter.capture(player.serverLevel().getBlockEntity(row.getKey())).equals(row.getValue().roofData()),"Capture restoration mismatch");
@@ -551,7 +553,9 @@ public final class ApplianceVisualFixture {
                     "Cavity holds an unrelated block; remove it normally. Fixture will not erase it.");
             // House rules intentionally refuse bare-handed removal even for its owner.
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_PICKAXE));
+            var dropsBefore=fixtureDrops(level,cavity);
             require(player.gameMode.destroyBlock(cavity), "Native content-block removal was refused.");
+            discardNewFixtureDrops(level,cavity,dropsBefore);
         }
         if (!"clear".equals(content)) {
             ItemStack stack = new ItemStack("cake".equals(content) ? Items.CAKE : "wool".equals(content) ? Items.RED_WOOL : Items.FLOWER_POT);
@@ -565,6 +569,16 @@ public final class ApplianceVisualFixture {
         }
         player.containerMenu.broadcastChanges();
         view(player, data, slot, "oblique");
+    }
+
+    private static java.util.Set<UUID> fixtureDrops(ServerLevel level,BlockPos pos){
+        return level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(pos).inflate(6)).stream()
+                .map(net.minecraft.world.entity.Entity::getUUID).collect(java.util.stream.Collectors.toSet());
+    }
+    /** Only drops created synchronously by this fixture's own action are cleanup. */
+    private static void discardNewFixtureDrops(ServerLevel level,BlockPos pos,java.util.Set<UUID> before){
+        for(var drop:level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(pos).inflate(6)))
+            if(!before.contains(drop.getUUID()))drop.discard();
     }
 
     private static void standForUse(ServerPlayer player, BlockPos root, Direction facing, int rise) {

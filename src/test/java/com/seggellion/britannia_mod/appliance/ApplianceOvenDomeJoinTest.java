@@ -26,8 +26,8 @@ class ApplianceOvenDomeJoinTest {
                         inner=Math.max(inner,v.y()+row.offset().getY());
                     if(face.texture().equals("polish_arch"))outer=Math.max(outer,v.y()+row.offset().getY());
                 }
-        assertEquals(2.015625,inner,1e-7);assertEquals(2.25,outer,1e-7);
-        assertEquals(.234375,outer-inner,1e-7);
+        assertEquals(2.046875,inner,1e-7);assertEquals(2.25,outer,1e-7);
+        assertEquals(.203125,outer-inner,1e-7);
         for(double z:new double[]{.3,.6,1,1.5,1.95}) {
             assertFalse(occupied(old,.5,2.03125,z));
             assertTrue(occupied(revised,.5,2.03125,z),"Only the front border was thickened");

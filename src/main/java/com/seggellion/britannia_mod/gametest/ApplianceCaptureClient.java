@@ -224,6 +224,7 @@ public final class ApplianceCaptureClient {
             provenance.addProperty("capture_mode", corrective == 5 ? "focused-oven-dome-join" : corrective == 3 ? "boundary-wall-matrix" : corrective == 4 ? "exposed-roof-joins" : corrective > 0 ? "corrective-variants" : facings ? "all-placement-facings" : repairs ? "targeted-repairs" : "full-suite");
             provenance.addProperty("screenshot_api", "Minecraft1.21.1 Screenshot.grab(gameDirectory,relativeName,mainRenderTarget,callback)");
             provenance.addProperty("native_settle_ticks_per_command", SETTLE_TICKS);
+            if(corrective==5)provenance.addProperty("extra_frame_settle_ticks",100);
             provenance.addProperty("orientation_scope", corrective==5 ? "Both oven materials: matched north-facing geometry5/6 cameras, then east/south/west boundary side views; server fixture setup is not client deed-packet qualification." : facings || corrective == 3 ? "All four placement facings per variant; each is reinstalled through the fixture native intent and recorded in frame metadata."
                     : "Prepared fixture is north-facing. Side/back camera views do not establish other placement facings.");
             provenance.addProperty("interaction_scope", "Fixture actions traverse server native interaction APIs; this suite sends fixture/TP commands, not a client deed-use packet.");
@@ -592,10 +593,14 @@ public final class ApplianceCaptureClient {
                 if (accepted) { actionIndex++; actionSent = false; waited = 0; }
                 return;
             }
+            if(corrective==5&&++domeFrameSettle<100)return;
+            domeFrameSettle=0;
             Snapshot snapshot = readSnapshot();
             verifyState(step, snapshot.json);
             capture(step, snapshot);
         }
+
+        private int domeFrameSettle;
 
         private void verifyFixtureIdentity(JsonObject metadata) {
             require(metadata.get("fixture_schema").getAsInt() == 1, "Unknown fixture metadata schema");

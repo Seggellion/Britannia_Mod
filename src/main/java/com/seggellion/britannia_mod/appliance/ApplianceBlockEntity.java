@@ -89,6 +89,7 @@ public final class ApplianceBlockEntity extends BlockEntity {
         if(recoveryFuel!=null)t.put("FuelRecovery",recoveryFuel.copy());
     }
     @Override protected void loadAdditional(CompoundTag t,HolderLookup.Provider p) {
+        int previousGeometry=geometryVersion;String previousPiece=geometryPiece;
         super.loadAdditional(t,p);installationId=t.hasUUID("Installation")?t.getUUID("Installation"):null;
         geometryVersion=t.contains("Geometry",Tag.TAG_INT)?t.getInt("Geometry"):2;fuelSyncGameTime=t.getLong("FuelAt");
         geometryPiece=t.contains("Piece",Tag.TAG_STRING)&&ApplianceCorrectedGeometry.pieceIds().contains(t.getString("Piece"))?t.getString("Piece"):null;
@@ -112,6 +113,8 @@ public final class ApplianceBlockEntity extends BlockEntity {
         catch(IllegalArgumentException ex){fuel=new ApplianceFuel();invalidFuel=true;recoveryFuel=t.copy();}
         reconciled=false;
         requestModelDataUpdate();
+        if(level!=null&&level.isClientSide&&(previousGeometry!=geometryVersion||!java.util.Objects.equals(previousPiece,geometryPiece)))
+            level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),Block.UPDATE_CLIENTS);
     }
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider p) {CompoundTag t=saveWithoutMetadata(p);t.putLong("FuelAt",level==null?0:level.getGameTime());return t;}
     @Override public ClientboundBlockEntityDataPacket getUpdatePacket() {return ClientboundBlockEntityDataPacket.create(this);}

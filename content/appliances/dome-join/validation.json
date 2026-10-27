@@ -8,10 +8,10 @@
   "lower_opening_width": 1.25,
   "body_cells": 34,
   "pieces": 294,
-  "coplanar_pairs_without_positive_area_overlap": 6521,
+  "coplanar_pairs_without_positive_area_overlap": 6353,
   "chimney_and_fireplace_layouts_unchanged": true,
   "content_and_access_cells_clear": true,
   "native_acceptance": "Requires review of the new packaged runtime; old oversized oven is not accepted.",
-  "output_sha256": "292f3429a587fef2f35260897531974a68e5a841450b9a7307f5d2ab13ef68e3",
+  "output_sha256": "aae402115145feff6c8886c2601af66795130e514eb2cae9538da6dfd80389a6",
   "solid_join_samples": 448
 }

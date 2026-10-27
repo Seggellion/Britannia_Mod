@@ -30,8 +30,9 @@ def initial_source():
     # exact outer silhouette and avoid concave cut-stone wedges at the shoulder.
     xs=sorted({*[round(x,12) for x,y in outer],-.125,-.0625,0,.125,.25,.375,.5,.625,.75,.875,1,1.0625,1.125})
     def inner(x):
+        if x<-.125 or x>1.125:return 1.375
         radius=min(1,abs((x-.5)/.625))
-        return 1.375+.640625*(max(0,1-radius**16)**(1/16))
+        return 1.5+.546875*(max(0,1-radius**5)**(1/5))
     oven[:]=[s for s in oven if s not in vault and not (s['type']=='box' and s['from'][1]==2.125)]
     for i,(a,b) in enumerate(zip(xs,xs[1:])):
         oven.append(legacy.prism([[a,inner(a)],[a,roof(a)],[b,roof(b)],[b,inner(b)]],
@@ -47,12 +48,12 @@ def initial_source():
                                      north='inner' if z0==1.875 else 'stone',
                                      south='inner' if z1==1.125 else 'stone'))
     oven.extend(neck)
-    source['arch'].update(spring=1.375,inner_rise=.640625,inner_exponent=16,
-                          outer_spring=1.5,inner_crown_y=2.015625)
+    source['arch'].update(spring=1.5,inner_rise=.546875,inner_exponent=5,
+                          outer_spring=1.5,inner_crown_y=2.046875)
     source['chimney_policy']='Same geometry4 shaft/route and 1.5-square neck; lower neck follows outer roof with 1/256 buried overlap, no flange.'
-    source['inner_crown_y']=2.015625
-    source['crown_thickness']=.234375
-    source['inner_clear_height']=1.015625
+    source['inner_crown_y']=2.046875
+    source['crown_thickness']=.203125
+    source['inner_clear_height']=1.046875
     source['neck_overlap']=1/256
     return source
 
