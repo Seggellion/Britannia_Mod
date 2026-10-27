@@ -1,8 +1,8 @@
 # Fireplace/oven progress
 
-Current active work: the P0–P3 appliance polish pass is tracked in [POLISH_PROGRESS.md](POLISH_PROGRESS.md). Its native appearance/behavior qualification remains pending. C0–C5 results below are historical and do not qualify geometry4, the24,000-tick cap, or new behavior.
+Current qualified polish: **P0–P3 complete within the recorded scope**. See [POLISH_HANDOFF.md](POLISH_HANDOFF.md), [POLISH_PROGRESS.md](POLISH_PROGRESS.md) and the [retained native evidence index](evidence/polish-final/index.json). Geometry4, the24,000-tick cap, distinct native fire motion and separate-client root/terminal agreement are qualified there. M0–M8/C0–C5 results below remain historical.
 
-Current corrective results: **C0–C5 complete within the recorded qualified scope**. See [C5_HANDOFF.md](C5_HANDOFF.md) and [CORRECTIVE_ACCEPTANCE.md](CORRECTIVE_ACCEPTANCE.md). The checkpoint and one-block-shaft statements below remain historical; new placement uses geometry3. All qualification clients and the disposable dedicated server saved and exited normally. No push/deployment/live-world/version change.
+Historical corrective results (before P0–P3): **C0–C5 complete within the recorded qualified scope**. See [C5_HANDOFF.md](C5_HANDOFF.md) and [CORRECTIVE_ACCEPTANCE.md](CORRECTIVE_ACCEPTANCE.md). The checkpoint and one-block-shaft statements below remain historical; new placement uses geometry3. All qualification clients and the disposable dedicated server saved and exited normally. No push/deployment/live-world/version change.
 
 Authoritative playbook: `docs/ULTIMACRAFT_PATCH19_FIREPLACE_OVEN_PROJECT_PLAYBOOK.md`, v1.0, 2026-10-26, SHA256 `9b203fe4ca059ea39cef7a865263e0ad1e21739f23f5b2d749515a1ae344d902`.
 Starting branch/HEAD: `patch-19` / `0efa39ea70b2c0071c4c9aaf1a32c79d7ba35b2a`. Initial worktree clean; approved project docs copied from active Patch 18 context without overwrites. Work uses explicit Patch 19 paths; app attachment is unavailable because checkout is not app-managed.

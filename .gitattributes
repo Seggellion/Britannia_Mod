@@ -87,3 +87,6 @@ content/appliances/corrective/validation.json text eol=lf
 tools/appliances/generate_corrective_assets.py text eol=lf
 tools/appliances/generate_polish_assets.py text eol=lf
 docs/fireplace-oven/POLISH_REQUEST_20261026.txt -text
+
+# Exact native capture metadata and evidence hashes survive checkout byte-for-byte.
+docs/fireplace-oven/evidence/polish-final/** -text whitespace=cr-at-eol

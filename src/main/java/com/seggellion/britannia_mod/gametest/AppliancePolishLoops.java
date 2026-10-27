@@ -73,8 +73,10 @@ public final class AppliancePolishLoops {
                 var data=metadata();if(ticks<35||data.get("game_time").getAsLong()<=before||!data.get("last_action").getAsString().trim().equals("state "+slot()+" level"+band()))return;
                 JsonObject row=null;for(var value:data.getAsJsonArray("slots"))if(value.getAsJsonObject().get("slot").getAsInt()==slot())row=value.getAsJsonObject();
                 check(row!=null&&row.get("geometry_version").getAsInt()==4&&row.get("fire_level").getAsInt()==band(),"Stage setup differs");
-                String[] p=row.get("root").getAsString().split(",");double x=Integer.parseInt(p[0].trim())+.5,y=Integer.parseInt(p[1].trim())+.9,z=Integer.parseInt(p[2].trim())-4.2;
-                double targetY=Integer.parseInt(p[1].trim())+1.7;
+                check("north".equals(row.get("facing").getAsString()),"Motion camera requires a north-facing fixture");
+                // Normal standing eye height keeps mantel/floor from hiding flame tips.
+                String[] p=row.get("root").getAsString().split(",");double x=Integer.parseInt(p[0].trim())+.5,y=Integer.parseInt(p[1].trim()),z=Integer.parseInt(p[2].trim())-4.2;
+                double targetY=Integer.parseInt(p[1].trim())+.9;
                 double pitch=-Math.toDegrees(Math.atan2(targetY-(y+mc.player.getEyeHeight()),5.2));
                 mc.getConnection().sendCommand(String.format(Locale.ROOT,"tp @s %.5f %.5f %.5f 0 %.5f",x,y,z,pitch));next(2);
             // Wait beyond the worst-case250-tick visual ramp, including a retry from high fire.

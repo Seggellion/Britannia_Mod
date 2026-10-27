@@ -1,3 +1,5 @@
+Historical C0–C5 handoff: the later P0–P3 polish supersedes its geometry/fuel/fire defaults. Current results and package identity are in [POLISH_HANDOFF.md](POLISH_HANDOFF.md). Original C5 measurements, test counts and artifact hashes below are preserved.
+
 # Corrective fireplace/oven handoff
 
 Implementation/runtime source: `46206daa9be82de6b7e14d9596821c66de7df6d5` on `patch-19`; production geometry/fire/material changes last changed at `5916270e15b2081e9b77b64982648abd8999bebf`. Later qualification and handoff documentation are separate from that immutable runtime identity. Mod version remains `0.1.8c`. Everything is local; nothing was pushed, published, deployed, merged or applied to a live world. Cooking and temperature remain deferred.

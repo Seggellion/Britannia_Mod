@@ -1,8 +1,8 @@
 # Patch 19 acceptance matrix
 
-Current active work: the P0–P3 appliance polish pass is tracked in [POLISH_PROGRESS.md](POLISH_PROGRESS.md). Its native appearance/behavior qualification remains pending. C0–C5 results below are historical and do not qualify geometry4, the24,000-tick cap, or new behavior.
+Current qualified polish: **P0–P3 complete within the recorded scope**. See [POLISH_HANDOFF.md](POLISH_HANDOFF.md), [POLISH_PROGRESS.md](POLISH_PROGRESS.md) and the [retained native evidence index](evidence/polish-final/index.json). Geometry4, the24,000-tick cap, distinct native fire motion and separate-client root/terminal agreement are qualified there. M0–M8/C0–C5 results below remain historical.
 
-Current corrective results: **C0–C5 complete within the recorded qualified scope**. See [C5_HANDOFF.md](C5_HANDOFF.md) and [CORRECTIVE_ACCEPTANCE.md](CORRECTIVE_ACCEPTANCE.md). The checkpoint and one-block-shaft statements below remain historical; new placement uses geometry3. All qualification clients and the disposable dedicated server saved and exited normally. No push/deployment/live-world/version change.
+Historical corrective results (before P0–P3): **C0–C5 complete within the recorded qualified scope**. See [C5_HANDOFF.md](C5_HANDOFF.md) and [CORRECTIVE_ACCEPTANCE.md](CORRECTIVE_ACCEPTANCE.md). The checkpoint and one-block-shaft statements below remain historical; new placement uses geometry3. All qualification clients and the disposable dedicated server saved and exited normally. No push/deployment/live-world/version change.
 
 For the superseding seven-correction request, use `CORRECTIVE_ACCEPTANCE.md` and the scoped continuation evidence in `C4_NATIVE_REVIEW.md`. Historical rows below retain the result and limits of their original runtime. The corrected local client wire row now passes all fifteen actual uses on `5916270e`; the independent dedicated late-join and remaining native rows subsequently passed as recorded in the final corrective handoff.
 
