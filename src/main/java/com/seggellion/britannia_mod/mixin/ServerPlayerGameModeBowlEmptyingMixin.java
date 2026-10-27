@@ -2,7 +2,6 @@ package com.seggellion.britannia_mod.mixin;
 
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
-import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingInteractionGuard;
 import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressState;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerPlayerGameMode;
@@ -19,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /** Latches a bowl press from the server's authoritative interaction results. */
 @Mixin(ServerPlayerGameMode.class)
 public abstract class ServerPlayerGameModeBowlEmptyingMixin {
-    @Inject(method = "useItemOn", at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "useItemOn", at = @At("HEAD"), remap = false)
     private void britannia$captureBowlBeforeBlockInteraction(
             ServerPlayer player,
             Level level,
@@ -29,9 +28,6 @@ public abstract class ServerPlayerGameModeBowlEmptyingMixin {
             CallbackInfoReturnable<InteractionResult> callback,
             @Share("bowlChainHeldBeforeBlockUse") LocalBooleanRef heldBefore) {
         heldBefore.set(BowlEmptyingPressState.chainBowlIsHeld(player));
-        if (BowlEmptyingInteractionGuard.reservesPress(player)) {
-            callback.setReturnValue(InteractionResult.CONSUME);
-        }
     }
 
     @Inject(method = "useItemOn", at = @At("RETURN"), remap = false)

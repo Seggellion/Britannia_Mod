@@ -12,6 +12,7 @@ import com.seggellion.britannia_mod.bowlpreparation.BowlEmptyingPressState;
 import com.seggellion.britannia_mod.bowlpreparation.FilledPreparationBowlItem;
 import com.seggellion.britannia_mod.client.gui.QuestScreenText;
 import com.seggellion.britannia_mod.dye.item.DyeTubStateAccess;
+import com.seggellion.britannia_mod.dirtgathering.DirtGatheringPolicy;
 import com.seggellion.britannia_mod.item.UOMetalToolMaterial;
 import com.seggellion.britannia_mod.farming.FarmingClimate;
 import com.seggellion.britannia_mod.farming.FlowerPersistentState;
@@ -25,7 +26,6 @@ import com.seggellion.britannia_mod.registry.BlockRegistry;
 import com.seggellion.britannia_mod.registry.DyeItemRegistry;
 import com.seggellion.britannia_mod.registry.ItemRegistry;
 import com.seggellion.britannia_mod.registry.ToolRegistry;
-import com.seggellion.britannia_mod.util.WaterSourceInteraction;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
@@ -49,6 +49,7 @@ import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffects;
@@ -70,15 +71,18 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -92,7 +96,10 @@ public final class BowlEmptyingGameTests {
     private static final BlockPos TARGET = new BlockPos(3, 1, 4);
     private static final BlockPos PACKET_STAND = new BlockPos(2, 2, 5);
     private static final BlockPos PACKET_TARGET = new BlockPos(2, 2, 2);
-    private static final int TELEPORT_ACK_ATTEMPTS = 8;
+    private static final Field AWAITING_POSITION = privateField(
+            ServerGamePacketListenerImpl.class, "awaitingPositionFromClient");
+    private static final Field AWAITING_TELEPORT = privateField(
+            ServerGamePacketListenerImpl.class, "awaitingTeleport");
 
     private BowlEmptyingGameTests() {
     }
@@ -1029,6 +1036,100 @@ public final class BowlEmptyingGameTests {
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 170)
+    public static void reservedPressPostsNoInteractionEvent(GameTestHelper helper) {
+        helper.setBlock(PACKET_TARGET, Blocks.STONE);
+        ServerPlayer player = packetPlayer(helper, "empty-bowl-packet-events", PACKET_STAND);
+        Vec3 stand = packetStand(helper, PACKET_STAND);
+        BlockPos target = helper.absolutePos(PACKET_TARGET);
+        Villager entity = EntityType.VILLAGER.create(helper.getLevel());
+        check(entity != null, "TEST SETUP: could not create packet event target");
+        entity.setPos(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
+        entity.setNoAi(true);
+        check(helper.getLevel().addFreshEntity(entity),
+                "TEST SETUP: could not add packet event target");
+        AtomicInteger sequence = new AtomicInteger(1);
+        AtomicInteger blocks = new AtomicInteger();
+        AtomicInteger items = new AtomicInteger();
+        AtomicInteger entities = new AtomicInteger();
+        AtomicInteger specifics = new AtomicInteger();
+        Consumer<PlayerInteractEvent.RightClickBlock> blockListener = event -> {
+            if (event.getEntity() == player) blocks.incrementAndGet();
+        };
+        Consumer<PlayerInteractEvent.RightClickItem> itemListener = event -> {
+            if (event.getEntity() == player) items.incrementAndGet();
+        };
+        Consumer<PlayerInteractEvent.EntityInteract> entityListener = event -> {
+            if (event.getEntity() == player) entities.incrementAndGet();
+        };
+        Consumer<PlayerInteractEvent.EntityInteractSpecific> specificListener = event -> {
+            if (event.getEntity() == player) specifics.incrementAndGet();
+        };
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, blockListener);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, itemListener);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, entityListener);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, true, specificListener);
+        try {
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+            checkPacketSetup(player, stand, target);
+            sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, target, sequence);
+            sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+            player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
+                    entity, false, InteractionHand.MAIN_HAND));
+            player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
+                    entity, false, InteractionHand.MAIN_HAND, new Vec3(0.0D, 1.0D, 0.0D)));
+            check(blocks.get() == 1, "PACKET-PATH CONTROL: UseItemOn did not post RightClickBlock");
+            check(items.get() == 1, "PACKET-PATH CONTROL: UseItem did not post RightClickItem");
+            check(entities.get() == 1, "PACKET-PATH CONTROL: interact did not post EntityInteract");
+            check(specifics.get() == 1,
+                    "PACKET-PATH CONTROL: interact-at did not post EntityInteractSpecific");
+
+            blocks.set(0); items.set(0); entities.set(0); specifics.set(0);
+            player.getInventory().selected = 0;
+            player.getInventory().setItem(0, new ItemStack(ItemRegistry.BOWL_OF_DIRT.get()));
+            player.getInventory().setItem(1, new ItemStack(Items.STICK));
+            BowlEmptyingPressRelease.markUseClickSeen(player);
+            sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+            check(player.isUsingItem(), "TEST SETUP: reserved event control did not start emptying");
+            player.connection.handleSetCarriedItem(new ServerboundSetCarriedItemPacket(1));
+            check(!player.isUsingItem(), "TEST SETUP: slot change did not cancel the hold");
+            blocks.set(0); items.set(0); entities.set(0); specifics.set(0);
+            checkPacketSetup(player, stand, target);
+            sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, target, sequence);
+            sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+            player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
+                    entity, false, InteractionHand.MAIN_HAND));
+            player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
+                    entity, false, InteractionHand.MAIN_HAND, new Vec3(0.0D, 1.0D, 0.0D)));
+            check(blocks.get() == 0 && items.get() == 0
+                            && entities.get() == 0 && specifics.get() == 0,
+                    "RESERVED-PRESS VIOLATION: packet hooks posted interaction events while reserved"
+                            + " [block=" + blocks + ", item=" + items
+                            + ", entity=" + entities + ", specific=" + specifics + "]");
+
+            releasePress(player, player);
+            checkPacketSetup(player, stand, target);
+            blocks.set(0); items.set(0); entities.set(0); specifics.set(0);
+            sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, target, sequence);
+            sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+            player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
+                    entity, false, InteractionHand.MAIN_HAND));
+            player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
+                    entity, false, InteractionHand.MAIN_HAND, new Vec3(0.0D, 1.0D, 0.0D)));
+            check(blocks.get() == 1 && items.get() == 1
+                            && entities.get() == 1 && specifics.get() == 1,
+                    "fresh press after release did not restore every packet interaction event");
+            helper.succeed();
+        } finally {
+            NeoForge.EVENT_BUS.unregister(blockListener);
+            NeoForge.EVENT_BUS.unregister(itemListener);
+            NeoForge.EVENT_BUS.unregister(entityListener);
+            NeoForge.EVENT_BUS.unregister(specificListener);
+            entity.discard();
+            disconnect(player);
+        }
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 170)
     public static void completedHoldCannotWaterFarmTrellisOrFlowerUntilRelease(
             GameTestHelper helper) {
         helper.setBlock(new BlockPos(1, 1, 3), Blocks.STONE);
@@ -1074,6 +1175,10 @@ public final class BowlEmptyingGameTests {
         List<ServerPlayer> players = List.of(farmPlayer, trellisPlayer, flowerPlayer);
         players.forEach(player -> player.setNoGravity(true));
         List<BlockPos> targets = List.of(farmTarget, trellisTarget, flowerTarget);
+        List<Vec3> stands = List.of(
+                packetStand(helper, new BlockPos(1, 2, 3)),
+                packetStand(helper, new BlockPos(2, 2, 3)),
+                packetStand(helper, new BlockPos(3, 2, 3)));
         List<AtomicInteger> sequences = List.of(
                 new AtomicInteger(1), new AtomicInteger(1), new AtomicInteger(1));
         for (int index = 0; index < players.size(); index++) {
@@ -1083,18 +1188,19 @@ public final class BowlEmptyingGameTests {
             BowlEmptyingPressRelease.markUseClickSeen(player);
             sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequences.get(index));
             check(player.isUsingItem(), "watering reservation control did not start emptying");
+            checkPacketSetup(player, stands.get(index), helper.absolutePos(targets.get(index)));
         }
         for (int tick = 1; tick <= 136; tick++) {
             int currentTick = tick;
             helper.runAtTickTime(tick, () -> {
                 for (int index = 0; index < players.size(); index++) {
                     ServerPlayer player = players.get(index);
-                    player.doTick();
+                    tickPacketPlayer(player, stands.get(index));
                     if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                        checkPacketSetup(player, stands.get(index),
+                                helper.absolutePos(targets.get(index)));
                         sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
                                 helper.absolutePos(targets.get(index)), sequences.get(index));
-                        useOnAbsolute(player, InteractionHand.MAIN_HAND,
-                                helper.absolutePos(targets.get(index)));
                     }
                 }
             });
@@ -1104,7 +1210,7 @@ public final class BowlEmptyingGameTests {
                 check(farm.getHydration() == 0
                                 && trellisFarm.getHydration() == 0
                                 && flower.hydration() == 0,
-                        "completed hold watered a farm, trellis, or flower before release");
+                        "RESERVED-PRESS VIOLATION: completed hold watered a farm, trellis, or flower");
                 for (ServerPlayer player : players) {
                     check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get())
                                     && player.getMainHandItem().getCount() == 1
@@ -1115,10 +1221,10 @@ public final class BowlEmptyingGameTests {
                 for (int index = 0; index < players.size(); index++) {
                     ServerPlayer player = players.get(index);
                     releasePress(player, player);
+                    checkPacketSetup(player, stands.get(index),
+                            helper.absolutePos(targets.get(index)));
                     sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
                             helper.absolutePos(targets.get(index)), sequences.get(index));
-                    useOnAbsolute(player, InteractionHand.MAIN_HAND,
-                            helper.absolutePos(targets.get(index)));
                 }
                 check(farm.getHydration() == 1
                                 && trellisFarm.getHydration() == 1
@@ -1144,6 +1250,7 @@ public final class BowlEmptyingGameTests {
         ServerPlayer player = packetPlayer(
                 helper, "empty-bowl-post-hold-source", stand);
         player.setNoGravity(true);
+        Vec3 packetStand = packetStand(helper, stand);
         AtomicInteger sequence = new AtomicInteger(1);
         BlockPos source = helper.absolutePos(PACKET_TARGET);
         helper.getLevel().setBlock(source, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
@@ -1154,19 +1261,15 @@ public final class BowlEmptyingGameTests {
         BowlEmptyingPressRelease.markUseClickSeen(player);
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "still-water reservation control did not start emptying");
+        checkPacketSetup(player, packetStand, source);
         for (int tick = 1; tick <= 136; tick++) {
             int currentTick = tick;
             helper.runAtTickTime(tick, () -> {
-                player.doTick();
+                tickPacketPlayer(player, packetStand);
                 if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    checkPacketSetup(player, packetStand, source);
                     player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(source));
                     sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
-                    if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
-                        useItem(player, InteractionHand.MAIN_HAND);
-                    }
-                    if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
-                        fillFromSourceThroughItemEvent(player, source);
-                    }
                 }
             });
         }
@@ -1174,19 +1277,14 @@ public final class BowlEmptyingGameTests {
             try {
                 check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
                                 && player.getMainHandItem().getCount() == 1,
-                        "completed hold refilled its empty bowl from still water before release");
+                        "RESERVED-PRESS VIOLATION: completed hold refilled its empty bowl from still water");
                 check(helper.getLevel().getBlockState(source).equals(sourceBefore)
                                 && helper.getLevel().getFluidState(source).isSource(),
                         "held post-completion retries changed the still-water source");
                 releasePress(player, player);
+                checkPacketSetup(player, packetStand, source);
                 player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(source));
                 sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
-                if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
-                    useItem(player, InteractionHand.MAIN_HAND);
-                }
-                if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
-                    fillFromSourceThroughItemEvent(player, source);
-                }
                 check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get()),
                         "fresh press after release did not fill from still water");
                 helper.succeed();
@@ -1211,21 +1309,22 @@ public final class BowlEmptyingGameTests {
                 .findFirst()
                 .orElseThrow();
         BlockPos wellPart = well.worldPosition(anchor, facing, root);
-        player.setPos(wellPart.getX() + 0.5D, wellPart.getY(), wellPart.getZ() + 2.5D);
+        Vec3 wellStand = new Vec3(
+                wellPart.getX() + 0.5D, wellPart.getY(), wellPart.getZ() + 2.5D);
+        player.setPos(wellStand.x, wellStand.y, wellStand.z);
         player.setItemInHand(InteractionHand.MAIN_HAND,
                 new ItemStack(ItemRegistry.BOWL_OF_DIRT.get()));
         BowlEmptyingPressRelease.markUseClickSeen(player);
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "Water Well reservation control did not start emptying");
+        checkPacketSetup(player, wellStand, wellPart);
         for (int tick = 1; tick <= 136; tick++) {
             int currentTick = tick;
             helper.runAtTickTime(tick, () -> {
-                player.doTick();
+                tickPacketPlayer(player, wellStand);
                 if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    checkPacketSetup(player, wellStand, wellPart);
                     sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, wellPart, sequence);
-                    if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
-                        useOnAbsolute(player, InteractionHand.MAIN_HAND, wellPart);
-                    }
                 }
             });
         }
@@ -1234,12 +1333,10 @@ public final class BowlEmptyingGameTests {
             try {
                 check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())
                                 && player.getMainHandItem().getCount() == 1,
-                        "completed hold refilled its empty bowl at the Water Well before release");
+                        "RESERVED-PRESS VIOLATION: completed hold refilled its empty bowl at the Water Well");
                 releasePress(player, player);
+                checkPacketSetup(player, wellStand, wellPart);
                 sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, wellPart, sequence);
-                if (player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get())) {
-                    useOnAbsolute(player, InteractionHand.MAIN_HAND, wellPart);
-                }
                 check(player.getMainHandItem().is(ItemRegistry.BOWL_OF_WATER.get()),
                         "fresh press after release did not fill at the Water Well");
                 helper.succeed();
@@ -1255,6 +1352,7 @@ public final class BowlEmptyingGameTests {
         helper.setBlock(stand.below(), Blocks.STONE);
         ServerPlayer player = packetPlayer(helper, "empty-bowl-post-cancel-door", stand);
         player.setNoGravity(true);
+        Vec3 packetStand = packetStand(helper, stand);
         AtomicInteger sequence = new AtomicInteger(1);
         BlockPos door = PACKET_TARGET;
         helper.setBlock(door.below(), Blocks.STONE);
@@ -1270,22 +1368,20 @@ public final class BowlEmptyingGameTests {
         BowlEmptyingPressRelease.markUseClickSeen(player);
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "door reservation control did not start emptying");
+        checkPacketSetup(player, packetStand, helper.absolutePos(door));
         for (int tick = 1; tick <= 10; tick++) {
-            helper.runAtTickTime(tick, player::doTick);
+            helper.runAtTickTime(tick, () -> tickPacketPlayer(player, packetStand));
         }
         helper.runAtTickTime(11, () -> player.connection.handleSetCarriedItem(
                 new ServerboundSetCarriedItemPacket(1)));
         for (int tick = 12; tick <= 84; tick++) {
             int currentTick = tick;
             helper.runAtTickTime(tick, () -> {
-                player.doTick();
+                tickPacketPlayer(player, packetStand);
                 if (currentTick % 4 == 0) {
+                    checkPacketSetup(player, packetStand, helper.absolutePos(door));
                     sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
                             helper.absolutePos(door), sequence);
-                    if (!helper.getBlockState(door).getValue(DoorBlock.OPEN)) {
-                        useOnAbsolute(player, InteractionHand.MAIN_HAND,
-                                helper.absolutePos(door));
-                    }
                 }
             });
         }
@@ -1293,16 +1389,13 @@ public final class BowlEmptyingGameTests {
             try {
                 check(!player.isUsingItem(), "slot change did not cancel the emptying hold");
                 check(!helper.getBlockState(door).getValue(DoorBlock.OPEN),
-                        "cancelled hold opened the door before release");
+                        "RESERVED-PRESS VIOLATION: cancelled hold opened the door");
                 check(player.getInventory().getItem(0).is(ItemRegistry.BOWL_OF_DIRT.get()),
                         "cancelled door control changed the filled bowl");
                 releasePress(player, player);
+                checkPacketSetup(player, packetStand, helper.absolutePos(door));
                 sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
                         helper.absolutePos(door), sequence);
-                if (!helper.getBlockState(door).getValue(DoorBlock.OPEN)) {
-                    useOnAbsolute(player, InteractionHand.MAIN_HAND,
-                            helper.absolutePos(door));
-                }
                 check(helper.getBlockState(door).getValue(DoorBlock.OPEN),
                         "fresh press after release did not open the door");
                 helper.succeed();
@@ -1319,6 +1412,8 @@ public final class BowlEmptyingGameTests {
         ServerPlayer player = packetPlayer(
                 helper, "empty-bowl-post-cancel-dirt-gather", PACKET_STAND);
         player.setNoGravity(true);
+        Vec3 packetStand = packetStand(helper, PACKET_STAND);
+        BlockPos dirt = helper.absolutePos(PACKET_TARGET);
         AtomicInteger sequence = new AtomicInteger(1);
         ItemStack shovel = ToolRegistry.createShovel(UOMetalToolMaterial.IRON, 3);
         player.getInventory().selected = 0;
@@ -1327,18 +1422,23 @@ public final class BowlEmptyingGameTests {
         BowlEmptyingPressRelease.markUseClickSeen(player);
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
         check(player.isUsingItem(), "dirt-gather reservation control did not start emptying");
+        checkPacketSetup(player, packetStand, dirt);
         for (int tick = 1; tick <= 10; tick++) {
-            helper.runAtTickTime(tick, player::doTick);
+            helper.runAtTickTime(tick, () -> tickPacketPlayer(player, packetStand));
         }
         helper.runAtTickTime(11, () -> player.connection.handleSetCarriedItem(
                 new ServerboundSetCarriedItemPacket(1)));
         for (int tick = 12; tick <= 84; tick++) {
             int currentTick = tick;
             helper.runAtTickTime(tick, () -> {
-                player.doTick();
+                tickPacketPlayer(player, packetStand);
                 if (currentTick % 4 == 0) {
+                    checkPacketSetup(player, packetStand, dirt);
+                    check(DirtGatheringPolicy.evaluate(
+                                    helper.getLevel(), dirt, player).allowed(),
+                            "TEST SETUP: dirt-gather policy rejects the packet gesture");
                     sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
-                            helper.absolutePos(PACKET_TARGET), sequence);
+                            dirt, sequence);
                 }
             });
         }
@@ -1346,16 +1446,99 @@ public final class BowlEmptyingGameTests {
             try {
                 check(!player.isUsingItem(), "slot change did not cancel the emptying hold");
                 check(player.getInventory().countItem(ItemRegistry.DIRT.get()) == 0,
-                        "reserved press reached the earlier HIGHEST dirt-gather handler");
+                        "RESERVED-PRESS VIOLATION: reserved press reached the earlier HIGHEST dirt-gather handler");
                 check(shovel.getDamageValue() == 0,
-                        "reserved press damaged the shovel through dirt gathering");
+                        "RESERVED-PRESS VIOLATION: reserved press damaged the shovel through dirt gathering");
                 releasePress(player, player);
+                checkPacketSetup(player, packetStand, dirt);
+                check(DirtGatheringPolicy.evaluate(helper.getLevel(), dirt, player).allowed(),
+                        "TEST SETUP: dirt-gather policy rejects the after-release gesture");
                 sendUseItemOnPacket(player, InteractionHand.MAIN_HAND,
-                        helper.absolutePos(PACKET_TARGET), sequence);
+                        dirt, sequence);
                 check(player.getInventory().countItem(ItemRegistry.DIRT.get()) == 1,
                         "fresh press after release did not gather dirt");
                 check(shovel.getDamageValue() == 1,
                         "fresh dirt-gather press did not damage the shovel exactly once");
+                helper.succeed();
+            } finally {
+                disconnect(player);
+            }
+        });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public static void cancelledHoldCannotPlaceGrabbyChairUntilRelease(GameTestHelper helper) {
+        helper.setBlock(PACKET_TARGET, Blocks.STONE);
+        ServerPlayer player = packetPlayer(helper, "empty-bowl-post-cancel-chair", PACKET_STAND);
+        Vec3 stand = packetStand(helper, PACKET_STAND);
+        BlockPos floor = helper.absolutePos(PACKET_TARGET);
+        BlockPos chairPosition = floor.above();
+        AtomicInteger sequence = new AtomicInteger(1);
+        player.getInventory().selected = 0;
+        player.getInventory().setItem(0, new ItemStack(ItemRegistry.BOWL_OF_DIRT.get()));
+        player.getInventory().setItem(1, new ItemStack(ItemRegistry.WOODEN_CHAIR_ITEM.get()));
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+        check(player.isUsingItem(), "TEST SETUP: chair control did not start emptying");
+        player.connection.handleSetCarriedItem(new ServerboundSetCarriedItemPacket(1));
+        checkPacketSetup(player, stand, floor);
+        sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, floor, sequence);
+        check(helper.getLevel().getBlockState(chairPosition).isAir(),
+                "RESERVED-PRESS VIOLATION: cancelled hold placed a chair");
+        check(player.getMainHandItem().is(ItemRegistry.WOODEN_CHAIR_ITEM.get())
+                        && player.getMainHandItem().getCount() == 1,
+                "RESERVED-PRESS VIOLATION: cancelled hold consumed the chair item");
+        releasePress(player, player);
+        checkPacketSetup(player, stand, floor);
+        sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, floor, sequence);
+        check(helper.getLevel().getBlockState(chairPosition).is(BlockRegistry.WOODEN_CHAIR.get()),
+                "fresh press after release did not place the chair");
+        check(player.getMainHandItem().isEmpty(),
+                "fresh chair press did not consume exactly one chair item");
+        try {
+            helper.succeed();
+        } finally {
+            disconnect(player);
+        }
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 120)
+    public static void completedHoldCannotGatherDirtUntilRelease(GameTestHelper helper) {
+        helper.setBlock(PACKET_TARGET, Blocks.DIRT);
+        ServerPlayer player = packetPlayer(helper, "empty-bowl-post-complete-dirt", PACKET_STAND);
+        Vec3 stand = packetStand(helper, PACKET_STAND);
+        BlockPos dirt = helper.absolutePos(PACKET_TARGET);
+        AtomicInteger sequence = new AtomicInteger(1);
+        ItemStack shovel = ToolRegistry.createShovel(UOMetalToolMaterial.IRON, 3);
+        player.getInventory().selected = 0;
+        player.getInventory().setItem(0, new ItemStack(ItemRegistry.BOWL_OF_DIRT.get()));
+        player.getInventory().setItem(1, shovel);
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, sequence);
+        check(player.isUsingItem(), "TEST SETUP: completed dirt control did not start emptying");
+        for (int tick = 1; tick <= 65; tick++) {
+            helper.runAtTickTime(tick, () -> tickPacketPlayer(player, stand));
+        }
+        helper.runAtTickTime(66, () -> {
+            check(player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get()) == 1,
+                    "TEST SETUP: completed dirt control did not finish the 60-tick hold");
+            player.connection.handleSetCarriedItem(new ServerboundSetCarriedItemPacket(1));
+            checkPacketSetup(player, stand, dirt);
+            check(DirtGatheringPolicy.evaluate(helper.getLevel(), dirt, player).allowed(),
+                    "TEST SETUP: completed dirt policy rejects the packet gesture");
+            sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, dirt, sequence);
+            check(player.getInventory().countItem(ItemRegistry.DIRT.get()) == 0,
+                    "RESERVED-PRESS VIOLATION: completed hold gathered dirt");
+            check(shovel.getDamageValue() == 0,
+                    "RESERVED-PRESS VIOLATION: completed hold damaged the shovel");
+            releasePress(player, player);
+            checkPacketSetup(player, stand, dirt);
+            sendUseItemOnPacket(player, InteractionHand.MAIN_HAND, dirt, sequence);
+            check(player.getInventory().countItem(ItemRegistry.DIRT.get()) == 1,
+                    "fresh press after release did not gather dirt after completed hold");
+            check(shovel.getDamageValue() == 1,
+                    "fresh press after completed hold did not damage the shovel exactly once");
+            try {
                 helper.succeed();
             } finally {
                 disconnect(player);
@@ -1369,6 +1552,7 @@ public final class BowlEmptyingGameTests {
         helper.setBlock(stand.below(), Blocks.STONE);
         ServerPlayer player = packetPlayer(helper, "empty-bowl-post-hold-villager", stand);
         player.setNoGravity(true);
+        Vec3 packetStand = packetStand(helper, stand);
         Villager villager = EntityType.VILLAGER.create(helper.getLevel());
         check(villager != null, "villager reservation control could not create its target");
         BlockPos target = helper.absolutePos(PACKET_TARGET);
@@ -1383,19 +1567,18 @@ public final class BowlEmptyingGameTests {
         BowlEmptyingPressRelease.markUseClickSeen(player);
         sendUseItemPacket(player, InteractionHand.MAIN_HAND, new AtomicInteger(1));
         check(player.isUsingItem(), "villager reservation control did not start emptying");
+        checkPacketSetup(player, packetStand, target);
         for (int tick = 1; tick <= 136; tick++) {
             int currentTick = tick;
             helper.runAtTickTime(tick, () -> {
-                player.doTick();
+                tickPacketPlayer(player, packetStand);
                 if (currentTick % 4 == 0 && !player.isUsingItem()) {
+                    checkPacketSetup(player, packetStand, target);
                     player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
                             villager, false, InteractionHand.MAIN_HAND,
                             new Vec3(0.0D, 1.0D, 0.0D)));
                     player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
                             villager, false, InteractionHand.MAIN_HAND));
-                    if (!(player.containerMenu instanceof MerchantMenu)) {
-                        player.interactOn(villager, InteractionHand.MAIN_HAND);
-                    }
                 }
             });
         }
@@ -1403,21 +1586,11 @@ public final class BowlEmptyingGameTests {
             try {
                 check(!(player.containerMenu instanceof MerchantMenu)
                                 && villager.getTradingPlayer() == null,
-                        "completed hold opened a villager trade before release");
-                PlayerInteractEvent.EntityInteractSpecific specific =
-                        new PlayerInteractEvent.EntityInteractSpecific(
-                                player, InteractionHand.MAIN_HAND, villager,
-                                new Vec3(0.0D, 1.0D, 0.0D));
-                NeoForge.EVENT_BUS.post(specific);
-                check(specific.isCanceled()
-                                && specific.getCancellationResult().consumesAction(),
-                        "completed hold did not reserve the specific entity-interaction path");
+                        "RESERVED-PRESS VIOLATION: completed hold opened a villager trade");
                 releasePress(player, player);
+                checkPacketSetup(player, packetStand, target);
                 player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(
                         villager, false, InteractionHand.MAIN_HAND));
-                if (!(player.containerMenu instanceof MerchantMenu)) {
-                    player.interactOn(villager, InteractionHand.MAIN_HAND);
-                }
                 check(player.containerMenu instanceof MerchantMenu
                                 && villager.getTradingPlayer() == player,
                         "fresh press after release did not open the villager trade");
@@ -1769,15 +1942,17 @@ public final class BowlEmptyingGameTests {
 
     @GameTest(template = TEMPLATE, batch = "bowl_emptying_quest_actions", timeoutTicks = 100)
     public static void completedEmptyingReportsNoQuestAction(GameTestHelper helper) {
-        ServerPlayer player = QuestActionTestSupport.survivalPlayer(
-                helper, "empty-bowl-no-action", STAND);
+        ServerPlayer player = packetPlayer(helper, "empty-bowl-no-action", STAND);
+        Vec3 packetStand = packetStand(helper, STAND);
         QuestActionTestSupport.RecordingRails rails = QuestActionTestSupport.install(
                 helper.getLevel().getServer(), QuestActionTestSupport.Answer.IRRELEVANT);
         QuestActionTestSupport.subscribeToEveryAction(player);
         player.setItemInHand(InteractionHand.MAIN_HAND,
                 new ItemStack(ItemRegistry.BOWL_OF_FERTILE_DIRT.get()));
-        start(player);
-        tickThrough(helper, player, 65);
+        BowlEmptyingPressRelease.markUseClickSeen(player);
+        sendUseItemPacket(player, InteractionHand.MAIN_HAND, new AtomicInteger(1));
+        checkPacketSetup(player, packetStand, helper.absolutePos(STAND));
+        tickPacketThrough(helper, player, packetStand, 65);
         helper.runAtTickTime(65, () -> {
             try {
                 check(player.getMainHandItem().is(ItemRegistry.EMPTY_BOWL.get()),
@@ -1809,14 +1984,68 @@ public final class BowlEmptyingGameTests {
             GameTestHelper helper, String name, BlockPos relativeStand) {
         ServerPlayer player = ManagedResourceTestPlayers.survival(helper.getLevel(), name);
         player.getInventory().clearContent();
+        player.setGameMode(GameType.ADVENTURE);
         BlockPos stand = helper.absolutePos(relativeStand);
         player.connection.teleport(
                 stand.getX() + 0.5D, stand.getY(), stand.getZ() + 0.5D, 0.0F, 0.0F);
-        for (int id = 1; id <= TELEPORT_ACK_ATTEMPTS; id++) {
-            player.connection.handleAcceptTeleportPacket(
-                    new ServerboundAcceptTeleportationPacket(id));
-        }
+        acknowledgePendingTeleport(player);
         return player;
+    }
+
+    private static Field privateField(Class owner, String name) {
+        try {
+            Field field = owner.getDeclaredField(name);
+            field.setAccessible(true);
+            return field;
+        } catch (ReflectiveOperationException exception) {
+            throw new ExceptionInInitializerError(exception);
+        }
+    }
+
+    private static boolean awaitingTeleport(ServerPlayer player) {
+        try {
+            return Objects.nonNull(AWAITING_POSITION.get(player.connection));
+        } catch (IllegalAccessException exception) {
+            throw new GameTestAssertException("TEST SETUP: could not inspect pending teleport state");
+        }
+    }
+
+    private static void acknowledgePendingTeleport(ServerPlayer player) {
+        if (!awaitingTeleport(player)) {
+            return;
+        }
+        try {
+            int teleportId = AWAITING_TELEPORT.getInt(player.connection);
+            player.connection.handleAcceptTeleportPacket(
+                    new ServerboundAcceptTeleportationPacket(teleportId));
+        } catch (IllegalAccessException exception) {
+            throw new GameTestAssertException("TEST SETUP: could not acknowledge pending teleport");
+        }
+    }
+
+    private static Vec3 packetStand(GameTestHelper helper, BlockPos relativeStand) {
+        BlockPos stand = helper.absolutePos(relativeStand);
+        return new Vec3(stand.getX() + 0.5D, stand.getY(), stand.getZ() + 0.5D);
+    }
+
+    private static void tickPacketPlayer(ServerPlayer player, Vec3 stand) {
+        player.doTick();
+        acknowledgePendingTeleport(player);
+        player.setPos(stand.x, stand.y, stand.z);
+        player.setGameMode(GameType.ADVENTURE);
+    }
+
+    private static void checkPacketSetup(ServerPlayer player, Vec3 stand, BlockPos target) {
+        check(player.position().distanceToSqr(stand) < 0.01D,
+                "TEST SETUP: packet player left its stand");
+        check(!awaitingTeleport(player),
+                "TEST SETUP: packet player has an unacknowledged teleport");
+        check(player.gameMode.getGameModeForPlayer() == GameType.ADVENTURE,
+                "TEST SETUP: packet player is not in Adventure mode");
+        check(player.canInteractWithBlock(target, 0.0D),
+                "TEST SETUP: packet target is out of reach");
+        check(player.level().mayInteract(player, target),
+                "TEST SETUP: world policy rejects the packet target");
     }
 
     private static TrackedPlayer trackedPlayer(GameTestHelper helper, String name) {
@@ -1857,26 +2086,6 @@ public final class BowlEmptyingGameTests {
                 Vec3.atCenterOf(target), Direction.UP, target, false);
         player.connection.handleUseItemOn(
                 new ServerboundUseItemOnPacket(hand, hit, sequence.getAndIncrement()));
-    }
-
-    private static InteractionResult useOnAbsolute(
-            ServerPlayer player, InteractionHand hand, BlockPos target) {
-        BlockHitResult hit = new BlockHitResult(
-                Vec3.atCenterOf(target), Direction.UP, target, false);
-        return player.gameMode.useItemOn(
-                player, player.level(), player.getItemInHand(hand), hand, hit);
-    }
-
-    private static void fillFromSourceThroughItemEvent(
-            ServerPlayer player, BlockPos source) {
-        PlayerInteractEvent.RightClickItem event = new PlayerInteractEvent.RightClickItem(
-                player, InteractionHand.MAIN_HAND);
-        NeoForge.EVENT_BUS.post(event);
-        if (!event.isCanceled()) {
-            WaterSourceInteraction.fillFromSource(
-                    player.level(), source, player, InteractionHand.MAIN_HAND,
-                    player.getMainHandItem());
-        }
     }
 
     private static void heldUseItemRetries(
@@ -1995,6 +2204,13 @@ public final class BowlEmptyingGameTests {
     private static void tickThrough(GameTestHelper helper, ServerPlayer player, int lastTick) {
         for (int tick = 1; tick <= lastTick; tick++) {
             helper.runAtTickTime(tick, player::doTick);
+        }
+    }
+
+    private static void tickPacketThrough(
+            GameTestHelper helper, ServerPlayer player, Vec3 stand, int lastTick) {
+        for (int tick = 1; tick <= lastTick; tick++) {
+            helper.runAtTickTime(tick, () -> tickPacketPlayer(player, stand));
         }
     }
 

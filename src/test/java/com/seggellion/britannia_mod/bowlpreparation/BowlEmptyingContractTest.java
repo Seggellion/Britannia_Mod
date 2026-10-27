@@ -1,9 +1,11 @@
 package com.seggellion.britannia_mod.bowlpreparation;
 
+import net.minecraft.world.InteractionResult;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BowlEmptyingContractTest {
@@ -46,6 +48,21 @@ class BowlEmptyingContractTest {
         assertTrue(BowlEmptyingInteractionGuard.reserved(true, false));
         assertTrue(BowlEmptyingInteractionGuard.reserved(false, true));
         assertTrue(BowlEmptyingInteractionGuard.reserved(true, true));
+    }
+
+    @Test
+    void reservedPreDispatchResultsDoNotTriggerBlockOrEntitySuccessPaths() {
+        assertEquals(InteractionResult.PASS,
+                BowlEmptyingInteractionGuard.reservedResult(
+                        BowlEmptyingInteractionGuard.InteractionKind.BLOCK));
+        assertEquals(InteractionResult.CONSUME,
+                BowlEmptyingInteractionGuard.reservedResult(
+                        BowlEmptyingInteractionGuard.InteractionKind.ITEM));
+        assertEquals(InteractionResult.PASS,
+                BowlEmptyingInteractionGuard.reservedResult(
+                        BowlEmptyingInteractionGuard.InteractionKind.ENTITY));
+        assertNull(BowlEmptyingInteractionGuard.preDispatchResult(
+                false, BowlEmptyingInteractionGuard.InteractionKind.BLOCK));
     }
 
 }

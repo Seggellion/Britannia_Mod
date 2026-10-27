@@ -13,6 +13,7 @@
     "PlayerListAccessorMixin",
     "OreVeinifierMixin",
     "FishingRodCastSoundMixin",
+    "CommonHooksBowlEmptyingMixin",
     "ServerPlayerGameModeBowlEmptyingMixin",
     "ServerGamePacketListenerAccessorMixin"
   ],
