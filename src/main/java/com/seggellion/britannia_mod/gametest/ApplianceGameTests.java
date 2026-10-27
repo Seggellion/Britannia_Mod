@@ -437,7 +437,7 @@ public final class ApplianceGameTests {
             var root = controller(f, e);
             for (int tick = 0; tick < 37; tick++) root.serverTick();
             var fuel = root.fuel.snapshot();
-            check(fuel.queuedTinder() == 1 && fuel.currentFuelTicks() == 5_963 && fuel.ignited(),
+            check(fuel.queuedTinder() == 1 && fuel.currentFuelTicks() == ApplianceFuel.TICKS_PER_TINDER - 37 && fuel.ignited(),
                     "fixture did not establish conserved queued plus partial burning fuel");
 
             var registries = f.level.registryAccess();
@@ -498,7 +498,7 @@ public final class ApplianceGameTests {
                 try{
                     f.click(f.owner,f.root,flint);
                     check(flint.getDamageValue()==1&&controller(f,e).fuel.ignited()
-                            &&controller(f,e).fuel.currentFuelTicks()>=5999,"Fresh tick did not permit a normal conserved ignition");
+                            &&controller(f,e).fuel.currentFuelTicks()>=ApplianceFuel.TICKS_PER_TINDER-1,"Fresh tick did not permit a normal conserved ignition");
                     helper.succeed();
                 }finally{f.close();}
             });
@@ -554,7 +554,7 @@ public final class ApplianceGameTests {
             finally{NeoForge.EVENT_BUS.unregister(refusal);}
             check(refusal.calls==1,"Payout refusal did not reach native item-entity spawn boundary");
             check(f.data().byId(e.id)==e&&e.status==ApplianceStructures.Status.COMMITTED&&ApplianceService.matchesAll(f.level,e),"Refused payout lost installation/index or claimed incomplete rollback as success");
-            check(controller(f,e).fuel.currentFuelTicks()==5900&&controller(f,e).fuel.queuedTinder()==3&&controller(f,e).fuel.pendingTinder()==59,"Refused payout lost partial/queued/pending migrated fuel");
+            check(controller(f,e).fuel.currentFuelTicks()==2360&&controller(f,e).fuel.queuedTinder()==9&&controller(f,e).fuel.pendingTinder()==53,"Refused payout lost partial/queued/pending migrated fuel");
             check(payoutDrops(f).isEmpty(),"Refused second drop left a partial deed payout");
             f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));
             check(f.data().byId(e.id)==null,"Retry after canceled payout failed clean teardown");
@@ -672,12 +672,12 @@ public final class ApplianceGameTests {
         try(Fixture f=new Fixture(helper)){
             var e=f.install(ApplianceVariant.SANDSTONE_OVEN,Direction.NORTH);var root=controller(f,e);
             f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));check(root.fireLevel()==0&&root.fuel.hasWood()&&!ApplianceService.smoking(f.level.getBlockState(e.terminal)),"Cold tinder produced heat/smoke");
-            f.click(f.owner,e.root,new ItemStack(Items.FLINT_AND_STEEL));check(root.fireLevel()==3&&root.fuel.currentFuelTicks()==6000,"First unit lost its exact initial duration");
-            for(int i=0;i<1;i++)f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));
+            f.click(f.owner,e.root,new ItemStack(Items.FLINT_AND_STEEL));check(root.fireLevel()==1&&root.fuel.currentFuelTicks()==2400,"First unit lost its exact initial duration");
+            for(int i=0;i<4;i++)f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));
             check(root.fireLevel()==5&&Math.abs(root.heatOutput01()-.5)<1e-9,"Stoking did not reach fuel-derived5");
-            for(int i=0;i<2;i++)f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));
-            check(root.fuel.queuedTinder()==3&&root.fireLevel()==10&&root.heatOutput01()==1,"Reserve lost fuel or exceeded safe10");
-            ItemStack excess=new ItemStack(ApplianceRegistry.TINDER.get());f.click(f.owner,e.root,excess);check(excess.getCount()==1&&root.fuel.queuedTinder()==3,"Capacity refusal consumed tinder");
+            for(int i=0;i<5;i++)f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));
+            check(root.fuel.queuedTinder()==9&&root.fireLevel()==10&&root.heatOutput01()==1,"Reserve lost fuel or exceeded safe10");
+            ItemStack excess=new ItemStack(ApplianceRegistry.TINDER.get());f.click(f.owner,e.root,excess);check(excess.getCount()==1&&root.fuel.queuedTinder()==9,"Capacity refusal consumed tinder");
             root.fuel=ApplianceFuel.restore(0,1,true);root.synchronize();ApplianceService.refresh(f.level,e,true);
             check(root.fireLevel()==1&&ApplianceService.smoking(f.level.getBlockState(e.terminal)),"Last live tick extinguished early");
             root.serverTick();check(root.fireLevel()==0&&root.heatOutput01()==0&&!root.fuel.hasWood()&&!ApplianceService.smoking(f.level.getBlockState(e.terminal))&&f.level.getBlockState(e.root).getValue(com.seggellion.britannia_mod.appliance.ApplianceRootBlock.FIRE_LEVEL)==0,"Exact exhaustion left effects or spent wood");
@@ -797,21 +797,27 @@ public final class ApplianceGameTests {
     public static void legacyFuelMigrationReloadOwnerClaimAndRemovalAreConserved(GameTestHelper helper){
         for(var variant:ApplianceVariant.values())try(Fixture f=new Fixture(helper)){
             var e=f.install(variant,Direction.NORTH);var root=controller(f,e);
+            var terminal=(com.seggellion.britannia_mod.appliance.ApplianceFragmentBlockEntity)f.level.getBlockEntity(e.terminal);
+            var oldTerminal=terminal.saveWithoutMetadata(f.level.registryAccess());
+            oldTerminal.putDouble("SmokeUnits",63+4321/6000.0);oldTerminal.putBoolean("Burning",true);
+            terminal.loadWithComponents(oldTerminal,f.level.registryAccess());
+            check(e.id.equals(terminal.installationId)&&terminal.smokeUnits==ApplianceFuel.MAX_UNITS,
+                    "Legacy derived smoke cache destroyed terminal identity or exceeded corrected cap");
             var legacy=root.saveWithoutMetadata(f.level.registryAccess());legacy.remove("FuelSchema");legacy.remove("PendingTinder");
             legacy.putInt("Queued",63);legacy.putInt("CurrentTicks",4321);legacy.putBoolean("Ignited",false);
             root.loadWithComponents(legacy,f.level.registryAccess());root.serverTick();
-            check(!root.invalidFuel&&root.fuel.queuedTinder()==3&&root.fuel.currentFuelTicks()==4321&&root.fuel.pendingTinder()==60,"Legacy migration lost partial or excess queue");
+            check(!root.invalidFuel&&root.fuel.queuedTinder()==9&&root.fuel.currentFuelTicks()==1729&&root.fuel.pendingTinder()==54,"Legacy migration lost partial or excess queue");
             var saved=root.saveWithoutMetadata(f.level.registryAccess());
-            check(saved.getInt("FuelSchema")==2&&saved.getInt("PendingTinder")==60,"Migration claim did not persist");
+            check(saved.getInt("FuelSchema")==ApplianceFuel.SCHEMA&&saved.getInt("PendingTinder")==54,"Migration claim did not persist");
             root.loadWithComponents(saved,f.level.registryAccess());root.serverTick();
             var stranger=f.stranger();stranger.setShiftKeyDown(true);f.click(stranger,f.root,ItemStack.EMPTY);
-            check(root.fuel.pendingTinder()==60&&count(stranger,ApplianceRegistry.TINDER.get())==0,"Foreign owner claimed pending tinder");
+            check(root.fuel.pendingTinder()==54&&count(stranger,ApplianceRegistry.TINDER.get())==0,"Foreign owner claimed pending tinder");
             f.owner.setShiftKeyDown(true);f.click(f.owner,f.root,ItemStack.EMPTY);f.owner.setShiftKeyDown(false);
-            check(root.fuel.pendingTinder()==0&&count(f.owner,ApplianceRegistry.TINDER.get())==60&&root.fuel.currentFuelTicks()==4321,"Owner claim changed active fuel or paid wrong amount");
+            check(root.fuel.pendingTinder()==0&&count(f.owner,ApplianceRegistry.TINDER.get())==54&&root.fuel.currentFuelTicks()==1729,"Owner claim changed active fuel or paid wrong amount");
             f.owner.getInventory().setItem(1,f.owner.getMainHandItem().copy());f.owner.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
             saved=root.saveWithoutMetadata(f.level.registryAccess());root.loadWithComponents(saved,f.level.registryAccess());root.serverTick();
             f.owner.setShiftKeyDown(true);f.click(f.owner,f.root,ItemStack.EMPTY);f.owner.setShiftKeyDown(false);
-            check(count(f.owner,ApplianceRegistry.TINDER.get())==60&&root.fuel.pendingTinder()==0,"Reload/repeated interaction duplicated claim");
+            check(count(f.owner,ApplianceRegistry.TINDER.get())==54&&root.fuel.pendingTinder()==0,"Reload/repeated interaction duplicated claim");
             f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));
             check(f.data().byId(e.id)==null&&count(f.owner,ApplianceRegistry.TINDER.get())==63&&count(f.owner,ApplianceRegistry.DEEDS.get(variant).get())==1,"Removal duplicated pending claim or refunded partial unit");
             for(var row:e.cells.entrySet())check(f.level.getBlockState(row.getKey()).equals(row.getValue().original())&&ApplianceRoofAdapter.capture(f.level.getBlockEntity(row.getKey())).equals(row.getValue().roofData()),"Polish removal changed construction");
@@ -822,7 +828,7 @@ public final class ApplianceGameTests {
     public static void creativeRemovalPaysOnlyPersistedLegacyClaimOnce(GameTestHelper helper){
         try(Fixture f=new Fixture(helper)){
             var e=f.install(ApplianceVariant.COBBLESTONE_FIREPLACE,Direction.NORTH);
-            var root=controller(f,e);root.fuel=ApplianceFuel.migrateLegacy(63,4321,false);root.synchronize();
+            var root=controller(f,e);root.fuel=ApplianceFuel.migratePolish(3,4321,false,60);root.synchronize();
             f.owner.setGameMode(GameType.CREATIVE);f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));
             check(f.data().byId(e.id)==null&&count(f.owner,ApplianceRegistry.TINDER.get())==60
                     &&count(f.owner,ApplianceRegistry.DEEDS.get(e.variant).get())==0,"Creative removal lost pending claim or created extra queue/deed payout");
@@ -844,6 +850,39 @@ public final class ApplianceGameTests {
             check(!ApplianceService.requestPlacement(f.owner,f.root.below())&&f.owner.getMainHandItem().getCount()==1,"Mantel ignored an entity in its new projecting slice");stand.discard();
             var e=f.install(variant,facing);check(e.geometryVersion==4&&e.cells.containsKey(front),"New mantel cell was not owned");
             f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));check(f.data().byId(e.id)==null&&f.level.getBlockState(front).isAir(),"Mantel fragment survived owner teardown");
+        }helper.succeed();
+    }
+
+    @GameTest(template=TEMPLATE,timeoutTicks=100,skyAccess=true,batch="appliance-fuel-correction")
+    public static void tenColdUnitsBothHandsAndVersionedPartials(GameTestHelper helper){
+        for(var variant:ApplianceVariant.values())try(Fixture f=new Fixture(helper)){
+            var e=f.install(variant,Direction.NORTH);var root=controller(f,e);
+            ItemStack held=new ItemStack(ApplianceRegistry.TINDER.get(),12);
+            for(int n=0;n<10;n++)f.click(f.owner,e.root,held);
+            check(held.getCount()==2&&root.fuel.remainingActiveTicks()==24000&&root.fireLevel()==0
+                    &&!ApplianceService.smoking(f.level.getBlockState(e.terminal)),"Ten cold units did not fit exactly");
+            f.click(f.owner,e.root,held);f.click(f.owner,e.root,held);
+            check(held.getCount()==2&&root.fuel.queuedTinder()==10,"Repeated excess main-hand action consumed tinder");
+            f.owner.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
+            ItemStack off=new ItemStack(ApplianceRegistry.TINDER.get(),2);f.owner.setItemInHand(InteractionHand.OFF_HAND,off);
+            f.owner.gameMode.useItemOn(f.owner,f.level,off,InteractionHand.OFF_HAND,
+                    new BlockHitResult(Vec3.atLowerCornerOf(e.root).add(.5,.125,0),Direction.NORTH,e.root,false));
+            check(off.getCount()==2&&root.fuel.remainingActiveTicks()==24000,"Off-hand excess consumed tinder");
+            var saved=root.saveWithoutMetadata(f.level.registryAccess());
+            saved.putInt("FuelSchema",2);saved.putInt("Queued",3);saved.putInt("CurrentTicks",3000);
+            saved.putInt("PendingTinder",60);saved.putBoolean("Ignited",false);
+            root.loadWithComponents(saved,f.level.registryAccess());root.serverTick();
+            check(!root.invalidFuel&&root.fuel.queuedTinder()==3&&root.fuel.currentFuelTicks()==1200
+                    &&root.fuel.pendingTinder()==60,"Schema2 did not preserve physical items and half-unit fraction");
+            saved=root.saveWithoutMetadata(f.level.registryAccess());
+            check(saved.getInt("FuelSchema")==ApplianceFuel.SCHEMA,"Corrected schema marker missing");
+            root.loadWithComponents(saved,f.level.registryAccess());root.serverTick();
+            check(root.fuel.currentFuelTicks()==1200&&root.fuel.pendingTinder()==60,"Corrected save was scaled again");
+            saved.putInt("FuelSchema",2);saved.putInt("CurrentTicks",1200);
+            root.loadWithComponents(saved,f.level.registryAccess());root.serverTick();
+            check(root.fuel.currentFuelTicks()==480,"Old partial below2400 was guessed as already corrected");
+            saved.putInt("FuelSchema",99);root.loadWithComponents(saved,f.level.registryAccess());root.serverTick();
+            check(root.invalidFuel&&!root.fuel.hasWood()&&root.saveWithoutMetadata(f.level.registryAccess()).contains("FuelRecovery"),"Unknown schema granted fuel");
         }helper.succeed();
     }
 

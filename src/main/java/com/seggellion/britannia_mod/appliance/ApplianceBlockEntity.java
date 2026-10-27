@@ -69,7 +69,7 @@ public final class ApplianceBlockEntity extends BlockEntity {
     public long remainingActiveTicks(){return fuel.remainingActiveTicks();}
     public int pendingTinderClaim(){return fuel.pendingTinder();}
     public boolean effectsBurning(){return !invalidFuel&&fuel.ignited()&&getBlockState().getValue(AppliancePartBlock.VISUAL)==ApplianceVisual.LIT;}
-    public double predictedFuelUnits(float partialTick){double units=ApplianceHeat.state(fuel).effectiveUnits();if(effectsBurning()&&level!=null)units-=Math.max(0,level.getGameTime()+partialTick-fuelSyncGameTime)/6000.0;return Math.max(0,units);}
+    public double predictedFuelUnits(float partialTick){double units=ApplianceHeat.state(fuel).effectiveUnits();if(effectsBurning()&&level!=null)units-=Math.max(0,level.getGameTime()+partialTick-fuelSyncGameTime)/ApplianceFuel.TICKS_PER_TINDER;return Math.max(0,units);}
     public net.minecraft.world.phys.AABB getRenderBoundingBox(){
         var bounds=ApplianceCorrectedGeometry.rotate(new net.minecraft.world.phys.AABB(-1,0,-.5,2,4,3),getBlockState().getValue(AppliancePartBlock.FACING));return bounds.move(worldPosition);
     }
@@ -85,7 +85,7 @@ public final class ApplianceBlockEntity extends BlockEntity {
         t.putInt("Geometry",geometryVersion);
         if(geometryPiece!=null)t.putString("Piece",geometryPiece);
         t.putInt("Queued",fuel.queuedTinder());t.putInt("CurrentTicks",fuel.currentFuelTicks());t.putBoolean("Ignited",fuel.ignited());
-        t.putInt("FuelSchema",2);t.putInt("PendingTinder",fuel.pendingTinder());
+        t.putInt("FuelSchema",ApplianceFuel.SCHEMA);t.putInt("PendingTinder",fuel.pendingTinder());
         if(recoveryFuel!=null)t.put("FuelRecovery",recoveryFuel.copy());
     }
     @Override protected void loadAdditional(CompoundTag t,HolderLookup.Provider p) {
@@ -101,8 +101,12 @@ public final class ApplianceBlockEntity extends BlockEntity {
                 if(t.contains("PendingTinder"))throw new IllegalArgumentException("Unversioned pending claim");
                 fuel=ApplianceFuel.migrateLegacy(t.getInt("Queued"),t.getInt("CurrentTicks"),t.getBoolean("Ignited"));
             } else {
-                if(!t.contains("FuelSchema",Tag.TAG_INT)||t.getInt("FuelSchema")!=2||!t.contains("PendingTinder",Tag.TAG_INT))throw new IllegalArgumentException("Unknown/malformed fuel schema");
-                fuel=ApplianceFuel.restore(new ApplianceFuel.Snapshot(t.getInt("Queued"),t.getInt("CurrentTicks"),t.getBoolean("Ignited"),t.getInt("PendingTinder")));
+                if(!t.contains("FuelSchema",Tag.TAG_INT)||!t.contains("PendingTinder",Tag.TAG_INT))throw new IllegalArgumentException("Unknown/malformed fuel schema");
+                if(t.getInt("FuelSchema")==2)
+                    fuel=ApplianceFuel.migratePolish(t.getInt("Queued"),t.getInt("CurrentTicks"),t.getBoolean("Ignited"),t.getInt("PendingTinder"));
+                else if(t.getInt("FuelSchema")==ApplianceFuel.SCHEMA)
+                    fuel=ApplianceFuel.restore(new ApplianceFuel.Snapshot(t.getInt("Queued"),t.getInt("CurrentTicks"),t.getBoolean("Ignited"),t.getInt("PendingTinder")));
+                else throw new IllegalArgumentException("Unknown fuel schema");
             }
         }
         catch(IllegalArgumentException ex){fuel=new ApplianceFuel();invalidFuel=true;recoveryFuel=t.copy();}

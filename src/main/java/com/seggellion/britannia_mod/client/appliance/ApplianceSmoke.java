@@ -177,7 +177,7 @@ public final class ApplianceSmoke {
                 terminal.modern = true;
                 terminal.installation = data.installationId;
                 terminal.kind = data.kind;
-                long elapsed = data.fuelSyncGameTime > now ? 0 : Math.min(384_000, now-data.fuelSyncGameTime);
+                long elapsed = data.fuelSyncGameTime > now ? 0 : Math.min(ApplianceFuel.MAX_ACTIVE_TICKS, now-data.fuelSyncGameTime);
                 double predicted = Math.max(0, data.smokeUnits-elapsed/(double)ApplianceFuel.TICKS_PER_TINDER);
                 active = data.burning && state.getValue(ApplianceFragmentBlock.LEVEL) > 0 && predicted > 0;
                 target = ApplianceHeat.intensityForUnits(predicted);

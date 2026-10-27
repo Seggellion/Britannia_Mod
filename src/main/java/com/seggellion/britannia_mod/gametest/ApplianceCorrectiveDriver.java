@@ -8,6 +8,8 @@ import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import com.seggellion.britannia_mod.BritanniaMod;
 import com.seggellion.britannia_mod.appliance.ApplianceDeedItem;
+import com.seggellion.britannia_mod.appliance.ApplianceFuel;
+import com.seggellion.britannia_mod.appliance.ApplianceHeat;
 import com.seggellion.britannia_mod.appliance.ApplianceRegistry;
 import com.seggellion.britannia_mod.block.entity.AdaptiveRoofBlockEntity;
 import java.io.IOException;
@@ -56,7 +58,7 @@ public final class ApplianceCorrectiveDriver {
     private static final int SETTLE_TICKS = 35;
     private static final int TIMEOUT_TICKS = 1200;
     private static final long TIMEOUT_NANOS = 60_000_000_000L;
-    private static final List<String> GESTURES = List.of("deed","tinder","flint","tinder","tinder","tinder","empty","flint","axe");
+    private static final List<String> GESTURES = List.of("deed","tinder","flint","tinder","tinder","tinder","tinder","tinder","tinder","tinder","tinder","tinder","refuse","empty","flint","axe");
     private static Run active;
     private static boolean started;
     private static int readyTicks;
@@ -212,10 +214,10 @@ public final class ApplianceCorrectiveDriver {
                     prepareWire(snapshot);
                 }
                 case ARM -> {
-                    Snapshot snapshot = acknowledged("arm 0 " + gesture(), SETTLE_TICKS);
+                    Snapshot snapshot = acknowledged("arm 0 " + armedGesture(), SETTLE_TICKS);
                     if (snapshot == null) return;
                     require(snapshot.value.has("armed_gesture")
-                            && gesture().equals(snapshot.value.get("armed_gesture").getAsString()), "Fixture did not publish the armed gesture");
+                            && armedGesture().equals(snapshot.value.get("armed_gesture").getAsString()), "Fixture did not publish the armed gesture");
                     armed = snapshot.value.deepCopy();
                     verifyHand();
                     require(mc.gameMode.getPlayerMode() == GameType.ADVENTURE, "Wire fixture must use ordinary Adventure mode");
@@ -251,8 +253,7 @@ public final class ApplianceCorrectiveDriver {
                     useEvent.addProperty("actual_pick_face", hit.getDirection().getName());
                     useEvent.addProperty("actual_pick_location", hit.getLocation().toString());
                     useEvent.addProperty("shift_down", mc.player.isShiftKeyDown());
-                    if(MODE.equals("wire")&&(gesture().equals("flint")||gesture().equals("empty")||gesture().equals("tinder")&&expectedBurning))
-                        ApplianceTransitionRecorder.begin(mc,shots.resolve("transition-use-"+gestureIndex+"-"+gesture()),useEvent);
+                    // This compact fuel pass reuses the separately qualified motion evidence.
                     InteractionResult result = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
                     useEvent.addProperty("client_result", result.toString());
                     useEvent.addProperty("result_scope", "Client return only; server outcome still pending status acknowledgment");
@@ -277,7 +278,7 @@ public final class ApplianceCorrectiveDriver {
                     useEvent.addProperty("verified", true);
                     useEvent.addProperty("verified_utc", Instant.now().toString());
                     save();
-                    if(MODE.equals("wire")){shotEvent=useEvent;startShots("use-"+gestureIndex+"-"+gesture());}
+                    if(MODE.equals("wire")&&(gestureIndex==2||gestureIndex==6||gestureIndex==11||gestureIndex==12)){shotEvent=useEvent;startShots("use-"+gestureIndex+"-"+gesture());}
                     else advanceGesture();
                 }
                 case SHOT_VIEW -> {
@@ -313,7 +314,7 @@ public final class ApplianceCorrectiveDriver {
                     require(shotError==null,"Screenshot failed: "+shotError);if(!shotSaved)return;
                     if(++shotPose<2){change(Phase.SHOT_VIEW);command("appliancefixture view 0 cap","matching-smoke-camera");return;}
                     mc.options.hideGui=oldHideGui;
-                    if(gestureIndex==7&&decayIndex<DECAY_TARGETS.length-1){beginDecay();return;}
+                    // Exact timer boundaries are controlled tests, separate from ordinary client uses.
                     advanceGesture();
                 }
                 case DECAY -> {
@@ -336,7 +337,7 @@ public final class ApplianceCorrectiveDriver {
                     if(phaseTicks<SETTLE_TICKS)return;
                     var entity=mc.level.getBlockEntity(root);
                     require(entity instanceof com.seggellion.britannia_mod.appliance.ApplianceBlockEntity,"Decay controller missing");
-                    long remaining=Math.round(((com.seggellion.britannia_mod.appliance.ApplianceBlockEntity)entity).predictedFuelUnits(0)*6000);
+                    long remaining=Math.round(((com.seggellion.britannia_mod.appliance.ApplianceBlockEntity)entity).predictedFuelUnits(0)*ApplianceFuel.TICKS_PER_TINDER);
                     int consume=(int)Math.max(1,remaining-DECAY_TARGETS[decayIndex]);
                     shotEvent=event("controlled-production-decay");shotEvent.addProperty("scope","Accelerated actual fuel.tick consumption; no wall-clock duration claim");
                     shotEvent.addProperty("requested_ticks",consume);shotEvent.addProperty("target_remaining",DECAY_TARGETS[decayIndex]);events.add(shotEvent);
@@ -380,11 +381,11 @@ public final class ApplianceCorrectiveDriver {
 
         void arm() throws Exception {
             change(Phase.ARM);
-            command("appliancefixture arm 0 " + gesture(), "arm-native-use");
+            command("appliancefixture arm 0 " + armedGesture(), "arm-native-use");
         }
 
         void advanceGesture()throws Exception{
-            if(++gestureIndex==GESTURES.size()){finish(true,"All nine actual client uses, live3/5/8/10 stoking, accelerated production decay, corresponding native frames/smoke and exact construction restoration verified");return;}
+            if(++gestureIndex==GESTURES.size()){finish(true,"Sixteen actual client uses: one/five/ten tinder stages, eleventh refusal, extinguish/relight and exact construction restoration; compact native frames/smoke");return;}
             arm();
         }
         void startShots(String label)throws Exception{
@@ -396,12 +397,13 @@ public final class ApplianceCorrectiveDriver {
         }
 
         String gesture() { return GESTURES.get(gestureIndex); }
+        String armedGesture() { return gesture().equals("refuse") ? "tinder" : gesture(); }
 
         void verifyHand() {
             ItemStack held = mc.player.getMainHandItem();
             boolean matches = switch (gesture()) {
                 case "deed" -> held.getItem() instanceof ApplianceDeedItem;
-                case "tinder" -> held.is(ApplianceRegistry.TINDER.get());
+                case "tinder", "refuse" -> held.is(ApplianceRegistry.TINDER.get());
                 case "flint" -> held.is(Items.FLINT_AND_STEEL);
                 case "axe" -> held.getItem() instanceof AxeItem;
                 default -> held.isEmpty();
@@ -432,15 +434,19 @@ public final class ApplianceCorrectiveDriver {
             boolean burning = row.get("ignited").getAsBoolean();
             if (gesture().equals("deed")) require(!burning && queued == 0 && ticks == 0 && level == 0
                     && mc.player.getMainHandItem().isEmpty(), "Native deed did not create an empty appliance and consume its item");
+            else if (gesture().equals("refuse")) {
+                require(burning && level==10 && queued==9 && mc.player.getMainHandItem().is(ApplianceRegistry.TINDER.get())
+                        &&mc.player.getMainHandItem().getCount()==1,"Eleventh native tinder was consumed or changed queue");
+            }
             else if (gesture().equals("tinder")) {
                 tinderAdded++;
-                require(burning==expectedBurning&&queued==tinderAdded-(ticks>0?1:0)&&level==(expectedBurning?(int)Math.ceil(Math.min(10,(queued+ticks/6000.0)*2.5)):0)
+                require(burning==expectedBurning&&queued==tinderAdded-(ticks>0?1:0)&&level==(expectedBurning?(int)Math.ceil(ApplianceHeat.intensityForUnits(queued+ticks/(double)ApplianceFuel.TICKS_PER_TINDER)):0)
                     &&mc.player.getMainHandItem().isEmpty(),"Native stoke did not consume one tinder and raise the actual fuel-derived level");
             }
             else {
-                double units = queued+ticks/6000.0;
+                double units = queued+ticks/(double)ApplianceFuel.TICKS_PER_TINDER;
                 require(units > tinderAdded-1 && units <= tinderAdded && ticks > 0, "Native controls lost/granted unexpected fuel");
-                if (gesture().equals("flint")) { require(burning && level == (int)Math.ceil(Math.min(10,(queued+ticks/6000.0)*2.5))
+                if (gesture().equals("flint")) { require(burning && level == (int)Math.ceil(ApplianceHeat.intensityForUnits(queued+ticks/(double)ApplianceFuel.TICKS_PER_TINDER))
                         && mc.player.getMainHandItem().is(Items.FLINT_AND_STEEL)
                         && mc.player.getMainHandItem().getDamageValue() == useEvent.getAsJsonObject("client_hand_before").get("damage").getAsInt()+1,
                         "Native flint did not ignite the fuel-derived level and spend exactly one durability");expectedBurning=true;}

@@ -4,14 +4,14 @@ import org.junit.jupiter.api.Test;
 class ApplianceHeatTest {
     private static final double EPSILON=1e-12;
     @Test void fullTwentyMinutesAndHalfTenMinutesReachTenAndFive() {
-        var full=ApplianceFuel.restore(3,6000,true);assertEquals(10,ApplianceHeat.state(full).targetIntensity());assertEquals(10,ApplianceHeat.fireLevel(full));
+        var full=ApplianceFuel.restore(9,2400,true);assertEquals(10,ApplianceHeat.state(full).targetIntensity());assertEquals(10,ApplianceHeat.fireLevel(full));
         assertEquals(1,ApplianceHeat.heatOutput01(full));
-        var half=ApplianceFuel.restore(1,6000,true);assertEquals(5,ApplianceHeat.fireLevel(half));assertEquals(.5,ApplianceHeat.heatOutput01(half));
-        assertEquals(3,ApplianceHeat.fireLevel(ApplianceFuel.restore(0,6000,true)));
+        var half=ApplianceFuel.restore(4,2400,true);assertEquals(5,ApplianceHeat.fireLevel(half));assertEquals(.5,ApplianceHeat.heatOutput01(half));
+        assertEquals(1,ApplianceHeat.fireLevel(ApplianceFuel.restore(0,2400,true)));
     }
     @Test void coldWoodAndPendingClaimsProduceNoFireHeatOrSmoke() {
         var fuel=ApplianceFuel.migrateLegacy(63,3000,false);var state=ApplianceHeat.state(fuel);
-        assertEquals(3.5,state.effectiveUnits());assertEquals(60,fuel.pendingTinder());
+        assertEquals(9.5,state.effectiveUnits());assertEquals(54,fuel.pendingTinder());
         assertEquals(0,state.targetIntensity());assertEquals(0,state.fireLevel());assertEquals(0,state.heatOutput01());
         for(var kind:ApplianceKind.values())assertEquals(0,ApplianceHeat.smoke(state.fireLevel(),kind).particlesPerSecond());
     }
@@ -25,10 +25,10 @@ class ApplianceHeatTest {
     @Test void feedingAndRollingUnitBoundaryUseExactTimeWithoutLevelCounterOrReset() {
         var fuel=ApplianceFuel.restore(1,1,true);double before=ApplianceHeat.state(fuel).targetIntensity();
         fuel.tick(true);double after=ApplianceHeat.state(fuel).targetIntensity();assertEquals(10.0/24000,before-after,EPSILON);
-        assertEquals(6000,fuel.currentFuelTicks());assertEquals(2.5,after);
-        assertTrue(fuel.addTinder());assertEquals(5,ApplianceHeat.state(fuel).targetIntensity());assertEquals(6000,fuel.currentFuelTicks());
+        assertEquals(2400,fuel.currentFuelTicks());assertEquals(1,after);
+        assertTrue(fuel.addTinder());assertEquals(2,ApplianceHeat.state(fuel).targetIntensity());assertEquals(2400,fuel.currentFuelTicks());
         fuel.tick(true);double decayed=ApplianceHeat.state(fuel).targetIntensity();
-        assertEquals(5,ApplianceHeat.fireLevel(fuel));assertTrue(decayed<5);
+        assertEquals(2,ApplianceHeat.fireLevel(fuel));assertTrue(decayed<2);
         assertEquals(.04,ApplianceHeat.smoothVisual(after,decayed,true)-after,EPSILON);
     }
     @Test void pauseReloadAndInvalidFlueDoNotReplenishOrSpendFuel() {
@@ -41,7 +41,7 @@ class ApplianceHeatTest {
     @Test void readOnlyQueriesCannotSpendOrClaimPendingLegacyFuel() {
         var fuel=ApplianceFuel.migrateLegacy(63,27,true);var before=fuel.snapshot();
         for(int n=0;n<1000;n++){ApplianceHeat.state(fuel);ApplianceHeat.heatOutput01(fuel);ApplianceHeat.fireLevel(fuel);}
-        assertEquals(before,fuel.snapshot());assertEquals(60,fuel.pendingTinder());
+        assertEquals(before,fuel.snapshot());assertEquals(54,fuel.pendingTinder());
     }
     @Test
     void smoothingApproachesStokingAndDecayWithoutOvershootOrTierPops() {
@@ -108,6 +108,6 @@ class ApplianceHeatTest {
         assertEquals(0, ApplianceHeat.smoke(-1, ApplianceKind.OVEN).particlesPerSecond());
         assertEquals(7.5, ApplianceHeat.smoke(Integer.MAX_VALUE, ApplianceKind.OVEN).particlesPerSecond());
         assertEquals(ApplianceHeat.smoke(10, ApplianceKind.OVEN),
-                ApplianceHeat.smoke(ApplianceHeat.fireLevel(ApplianceFuel.restore(3, 6_000, true)), ApplianceKind.OVEN));
+                ApplianceHeat.smoke(ApplianceHeat.fireLevel(ApplianceFuel.restore(9, 2_400, true)), ApplianceKind.OVEN));
     }
 }

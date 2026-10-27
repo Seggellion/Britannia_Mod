@@ -7,7 +7,7 @@ import java.util.Objects;
  * No counters are spent, persisted or replenished here. Client interpolation is visual only.
  */
 public final class ApplianceHeat {
-    public static final int MAX_LEVEL = 10;
+    public static final int MAX_LEVEL = ApplianceFuel.MAX_UNITS;
     public static final double MAX_VISUAL_CHANGE_PER_TICK = .04;
     /** The smallest possible positive fuel fraction: one remaining active simulation tick. */
     public static final double MIN_ACTIVE_INTENSITY = 10.0 / ApplianceFuel.MAX_ACTIVE_TICKS;

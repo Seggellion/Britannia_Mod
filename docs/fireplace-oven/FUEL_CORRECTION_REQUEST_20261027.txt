@@ -1,0 +1,66 @@
+Fix the remaining fireplace/oven fuel mismatch directly on patch-19, validate it, and leave the correction committed with a clean project working tree so the next feature starts from a known local commit.
+1. Verify the current baseline
+Read applicable repository instructions and current appliance progress/decisions/acceptance records, including docs/fireplace-oven/POLISH_HANDOFF.md. Inspect current branch, HEAD, status and worktrees before editing. The last reported clean Patch 19 HEAD was cc615f9; verify the actual current state and preserve later work. Do not reset to that SHA, implement on Patch 18 or main, or silently substitute another branch.
+
+The reported implementation still uses 6,000 ticks per tinder under a 24,000-tick total cap, so only four tinder fill it. That is incorrect. The user has explicitly superseded the earlier five-minute-per-tinder rule.
+2. Authoritative corrected rules
+Setting	Required value
+One tinder	2,400 active server ticks, nominally two minutes at 20 TPS
+Maximum stored fuel	24,000 active ticks, nominally twenty minutes
+Maximum full tinder equivalents	10, including a current partially burning unit
+Fire stages	1–10, one tinder equivalent per stage; zero is inactive
+Full load	Ten tinder reaches stage 10 and fills the capacity
+
+
+Apply to both materials of both appliance kinds. Preserve existing stage-specific flame behavior, wood/ember visuals, stage-linked chimney smoke, light/sound, controls, placement, oven content support and re-deeding/restoration. Do not redesign models, textures or fire animation for this accounting correction. Cooking remains deferred.
+
+Use one canonical unit-duration constant and one canonical capacity constant through feed validation, ticking, queue rollover, save/load, migration, refunds, client sync, display/query and tests. Search relevant code/docs for old 6,000-tick/five-minute and four-unit assumptions. Do not blindly replace 6000 throughout unrelated systems or historical evidence.
+3. Fuel accounting and stage mapping
+Inspect the actual fuel representation. For a queue/current-unit design, total remaining fuel should be equivalent to:
+
+queuedTinder * 2400 + currentUnitRemainingTicks
+
+Keep arithmetic bounded and authoritative on the server. A whole tinder is accepted only if another 2,400 ticks fits under 24,000. Accept one item once per valid action. Refuse excess without consuming the item or truncating its contribution. Cold queued fuel displays wood but produces no active flames/smoke before flint-and-steel ignition.
+
+For active fuel, map the target discrete stage to ceil(totalRemainingTicks / 2400), clamped to 1–10 while fuel remains. Fractional progress may drive existing visual interpolation, but must not make stage 10 unreachable, extinguish the last ember early, or change the authoritative fuel timer. At exactly zero, clear active fire/smoke/light and spent wood consistently.
+
+Required fresh-load examples:
+- One tinder: 2,400 ticks, stage 1 when ignited.
+- Five tinder: 12,000 ticks, stage 5 when ignited.
+- Ten tinder: 24,000 ticks, stage 10 when ignited.
+- An eleventh tinder at full capacity: rejected, held stack unchanged.
+As active fuel burns, the discrete stage drops by one for every completed 2,400-tick interval; existing smooth visual transitions still apply. Adding one tinder increases the fuel target by one stage up to ten and extends time by two minutes. Do not retain the old mapping based on 6,000 ticks, the four-unit capacity, or an extra hidden reserve.
+
+Keep existing simulation-time semantics: pause unloaded/extinguished/invalid fuel as already designed, no offline catch-up, and no timer reset or fuel creation on relight/reload. Remaining time below the maximum does not necessarily mean a full tinder fits; correctly reject a whole item until there is room for all 2,400 ticks.
+4. Versioned migration and existing refund safety
+Inspect actual persisted schemas and prior migration flags. Do not guess record versions from the current tick value: a legitimate old partial unit can also contain fewer than 2,400 ticks.
+
+Default migration policy: preserve physical unburned tinder counts and the remaining fraction of the current unit under the new duration, rather than converting old remaining minutes into extra items. For an identified old 6,000-tick current unit, convert remaining ticks proportionally to the new 2,400-tick unit with bounded integer arithmetic. An old half-used unit with 3,000 ticks becomes 1,200 ticks; queued tinder retains its item count. State this one-time duration change in the handoff. Do not turn four old tinder into ten new tinder merely to preserve the old incorrect twenty-minute duration.
+
+Use a version marker so conversion runs once. Preserve empty/unlit/paused states, current ignition status where still valid, and legitimate pending owner refunds. Do not rescale already-correct records on subsequent reloads, reset a partial unit to full, resurrect fuel already paid out, or pull a pending refund back into active fuel.
+
+If older pre-polish records exceed the ten-unit limit, reuse the existing safe one-time owner-refund mechanism for excess whole queued units. Keep the active partial unit and current ownership/recovery rules. Do not discard excess silently, create world drops during chunk load, duplicate pending claims on re-deeding, or refund an ignited partial unit as a fresh tinder. Unknown/corrupt data needs the established explicit recovery path, not speculative fuel grants.
+5. Focused validation
+Add/update meaningful tests through the actual implementation and player-use paths:
+1. Cold appliance accepts ten tinder exactly; ten produce 24,000 ticks, stage 10, and an eleventh remains in the held stack. Validate both hands/repeated action handling.
+2. One/five/ten unit cases produce stages 1/5/10 and 2,400/12,000/24,000 ticks.
+3. Check exact boundaries: a single unit remains active at tick 2,399 and expires at 2,400; a full load moves from stage 10 to 9 after 2,400 active ticks and exhausts at 24,000. Advance controlled ticks in tests instead of waiting twenty real minutes.
+4. Feeding during combustion adds exactly 2,400 ticks without resetting the partial unit. At 21,600 remaining ticks one item fits; at 21,601 it does not. Cover full/partial queue rollover and final-tick feeding.
+5. Extinguish/reignite, invalidity/pause, unload/reload, and dedicated restart conserve remaining time under the corrected rule.
+6. Old-version partial/queued migration runs once; already-correct saves remain unchanged; existing pending refunds and owner re-deeding cannot pay twice or grant additional fuel.
+7. Server/client stage and chimney smoke remain consistent for the four variants, including a late joiner; lower ember and higher flame behaviors still match their stages.
+Run targeted fuel/migration/interaction tests, relevant GameTests and normal build/package checks appropriate to the change. Reuse unaffected visual evidence honestly; do not rerun an entire art-qualification project unnecessarily. Perform a compact native smoke test through real controls showing one, five and ten tinder, refusal of the eleventh, and stage/smoke agreement. Clearly label accelerated/debug timer checks separately from ordinary client interactions.
+
+Verify the produced JAR contains the corrected compiled code/resources; do not rely solely on unchanged production asset hashes to prove a code change shipped. Report source and artifact identities. The prior packaged JAR was byte-verified but not separately launched; retain that distinction if still true.
+6. Documentation, commit and clean next-feature baseline
+Update current decisions/progress/handoff and active guidance to state 2,400 ticks per tinder, ten tinder, ten stages, 24,000 total ticks. Add a clearly marked supersession to older playbook/polish instructions that still prescribe 6,000 ticks; preserve historical results rather than rewriting them as though the correction had already passed.
+
+After validation, review and stage only the intended correction, tests and associated docs, including this prompt if repository conventions track it. Commit locally on patch-19 with a clear message such as Fix appliance tinder duration and ten-stage capacity. Do not leave the work only in an uncommitted diff or an unmerged side branch.
+
+Verify git branch --show-current, git log -1 --oneline, git status --short and git diff --check. If the starting tree was clean, finish clean, including intended untracked project artifacts; keep temporary test outputs in the repository's approved ignored locations. Never delete, stash or commit unrelated pre-existing changes merely to manufacture a clean status. If unrelated changes prevent a fully clean tree, preserve them and report their exact effect on next-feature readiness.
+
+Do not push, merge into another branch, publish/deploy, change live worlds, bump release versions or start the next feature. This task authorizes the local corrective commit and verification on patch-19.
+
+Final response must include the branch and new corrective commit SHA, clean/dirty status, exact fuel/stage values, migration/refund behavior, commands/results, native smoke-test scope, artifact identity and any remaining qualification limitations. State whether the next feature can start from this local commit, supported by the final status. Do not claim completion if the code still uses 6,000 ticks per tinder.
+
+Begin by verifying the actual Patch 19 baseline, then implement, test and commit this correction.

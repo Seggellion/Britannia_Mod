@@ -252,7 +252,7 @@ public final class ApplianceLoopRecorder {
         void verify(){
             require(!finished&&allowed(mc)&&mc.level==level&&owner.equals(mc.player.getUUID())&&world.equals(mc.getSingleplayerServer().getWorldData().getLevelName()),"World/player/dimension changed");
             ApplianceBlockEntity data=controller();double units=data.predictedFuelUnits(0);
-            require(data.effectsBurning()&&data.fireLevel()==band&&Double.isFinite(units)&&units>0&&Math.max(1,(int)Math.ceil(Math.min(10,units*2.5)))==band,"Burning state/band changed");
+            require(data.effectsBurning()&&data.fireLevel()==band&&Double.isFinite(units)&&units>0&&Math.max(1,(int)Math.ceil(com.seggellion.britannia_mod.appliance.ApplianceHeat.intensityForUnits(units)))==band,"Burning state/band changed");
             require(mc.getMainRenderTarget().width==width&&mc.getMainRenderTarget().height==height,"Framebuffer size changed");
             require(mc.options.fov().get()==fov,"Field of view changed");
             require(mc.options.hideGui&&!mc.options.pauseOnLostFocus,"Recorder-owned display options changed");

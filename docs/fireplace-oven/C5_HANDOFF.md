@@ -1,5 +1,8 @@
 Historical C0–C5 handoff: the later P0–P3 polish supersedes its geometry/fuel/fire defaults. Current results and package identity are in [POLISH_HANDOFF.md](POLISH_HANDOFF.md). Original C5 measurements, test counts and artifact hashes below are preserved.
 
+> **Fuel rule superseded on 2026-10-27.** The current rule is **2,400 active server ticks per tinder, ten full equivalents, 24,000 ticks total, stages 1–10 with one equivalent per stage**. The older five-minute/6,000-tick, four-unit or 64-unit instructions and results below are historical and do not govern current implementation. See [the fuel correction handoff](FUEL_CORRECTION_HANDOFF.md) and the [authoritative correction request](FUEL_CORRECTION_REQUEST_20261027.txt). This also supersedes the fuel prescriptions in the archived corrective/polish requests; their visual requirements remain applicable.
+
+
 # Corrective fireplace/oven handoff
 
 Implementation/runtime source: `46206daa9be82de6b7e14d9596821c66de7df6d5` on `patch-19`; production geometry/fire/material changes last changed at `5916270e15b2081e9b77b64982648abd8999bebf`. Later qualification and handoff documentation are separate from that immutable runtime identity. Mod version remains `0.1.8c`. Everything is local; nothing was pushed, published, deployed, merged or applied to a live world. Cooking and temperature remain deferred.

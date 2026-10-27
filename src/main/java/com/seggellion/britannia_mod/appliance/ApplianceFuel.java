@@ -2,11 +2,15 @@ package com.seggellion.britannia_mod.appliance;
 
 /** Server-confined tinder accounting, independent of level time and client animation. */
 public final class ApplianceFuel {
-    public static final int TICKS_PER_TINDER = 6_000;
+    public static final int TICKS_PER_TINDER = 2_400;
     public static final int MAX_ACTIVE_TICKS = 24_000;
     public static final int MAX_UNITS = MAX_ACTIVE_TICKS / TICKS_PER_TINDER;
+    public static final int SCHEMA = 3;
     public static final int LEGACY_MAX_UNITS = 64;
-    public static final int MAX_PENDING_TINDER = LEGACY_MAX_UNITS - MAX_UNITS;
+    private static final int LEGACY_TICKS_PER_TINDER = 6_000;
+    private static final int POLISH_MAX_UNITS = 4;
+    // Schema 2 already issued claims of 60. Increasing active capacity cannot revoke them.
+    public static final int MAX_PENDING_TINDER = 60;
 
     private int queuedTinder;
     private int currentFuelTicks;
@@ -51,13 +55,26 @@ public final class ApplianceFuel {
         return new ApplianceFuel(state);
     }
 
-    /** One-time schema1 migration. Current partial is never converted into a whole refund. */
+    /** Unversioned pre-polish saves used 64 units of 6,000 ticks, without pending claims. */
     public static ApplianceFuel migrateLegacy(int queued, int current, boolean ignited) {
-        if (queued < 0 || queued > LEGACY_MAX_UNITS || current < 0 || current > TICKS_PER_TINDER
-                || queued + (current > 0 ? 1 : 0) > LEGACY_MAX_UNITS || ignited && current == 0)
+        return migrateOld(queued, current, ignited, 0, LEGACY_MAX_UNITS);
+    }
+
+    /** Identified schema 2 saves used four 6,000-tick units and persisted owner refunds. */
+    public static ApplianceFuel migratePolish(int queued, int current, boolean ignited, int pending) {
+        return migrateOld(queued, current, ignited, pending, POLISH_MAX_UNITS);
+    }
+
+    private static ApplianceFuel migrateOld(int queued, int current, boolean ignited, int pending, int oldLimit) {
+        if (queued < 0 || queued > oldLimit || current < 0 || current > LEGACY_TICKS_PER_TINDER
+                || queued + (current > 0 ? 1 : 0) > oldLimit || ignited && current == 0
+                || pending < 0 || pending > MAX_PENDING_TINDER)
             throw new IllegalArgumentException("Invalid legacy appliance fuel");
-        int admitted = Math.min(queued, (MAX_ACTIVE_TICKS - current) / TICKS_PER_TINDER);
-        return restore(new Snapshot(admitted, current, ignited, queued - admitted));
+        // Round positive fractions up to one active tick rather than extinguishing them early.
+        int converted = (int) (((long) current * TICKS_PER_TINDER + LEGACY_TICKS_PER_TINDER - 1)
+                / LEGACY_TICKS_PER_TINDER);
+        int admitted = Math.min(queued, (MAX_ACTIVE_TICKS - converted) / TICKS_PER_TINDER);
+        return restore(new Snapshot(admitted, converted, ignited, pending + queued - admitted));
     }
 
     /** The single authoritative overflow-safe active budget. Pending claims are excluded. */
@@ -90,7 +107,7 @@ public final class ApplianceFuel {
 
     /**
      * The caller first validates owner/flue/tool and damages flint and steel only on true.
-     * Relighting a paused partial unit resumes its remaining ticks, never a fresh 6,000 ticks.
+     * Relighting a paused partial unit resumes its remaining ticks, never a fresh unit.
      */
     public boolean ignite() {
         if (ignited || !hasWood()) {

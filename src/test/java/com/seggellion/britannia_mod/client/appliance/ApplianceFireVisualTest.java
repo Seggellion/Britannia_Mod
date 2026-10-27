@@ -42,7 +42,7 @@ class ApplianceFireVisualTest {
     void everyAnimatedShellVertexStaysInsideItsActualFireboxAtEveryBand() {
         for (ApplianceKind kind : ApplianceKind.values()) for (int version : new int[]{2, 3, 4}) {
             var envelope = ApplianceFireShape.envelope(kind, version);
-            for (double intensity : new double[]{1.0 / 6_000, .25, 1, 2, 4, 5, 7, 9, 10}) {
+            for (double intensity : new double[]{1.0 / com.seggellion.britannia_mod.appliance.ApplianceFuel.TICKS_PER_TINDER, .25, 1, 2, 4, 5, 7, 9, 10}) {
                 var volume = ApplianceFireShape.volume(kind, version, intensity);
                 for (int tick = 0; tick < 256; tick += 7) for (int tongue = 0; tongue < ApplianceFireShape.TONGUES; tongue++) {
                     for (int ring = 0; ring < ApplianceFireShape.RINGS; ring++) for (int side = 0; side < ApplianceFireShape.SIDES; side++) {
@@ -76,25 +76,25 @@ class ApplianceFireVisualTest {
     void lateJoinInitializesAtCurrentFuelInsteadOfAColdVisualRamp() {
         var active = new ApplianceFireVisualState(90, 2.3, true);
         active.update(90, 2.3, true);
-        assertEquals(5.75, active.intensity(0), EPSILON);
-        assertEquals(5.75, active.intensity(1), EPSILON);
-        assertEquals(5.75, active.woodUnits(.5f), EPSILON);
+        assertEquals(2.3, active.intensity(0), EPSILON);
+        assertEquals(2.3, active.intensity(1), EPSILON);
+        assertEquals(2.3, active.woodUnits(.5f), EPSILON);
         var cold = new ApplianceFireVisualState(90, 2.3, false);
         assertEquals(0, cold.intensity(1));
-        assertEquals(5.75, cold.woodUnits(1), EPSILON);
+        assertEquals(2.3, cold.woodUnits(1), EPSILON);
     }
 
     @Test
     void repeatedRenderFramesCannotAdvanceSmoothingMoreThanOncePerClientTick() {
         var visual = new ApplianceFireVisualState(10, 2, true);
         for (int frame = 0; frame < 200; frame++) visual.update(10, 3.6, true);
-        assertEquals(5, visual.intensity(1));
+        assertEquals(2, visual.intensity(1));
         visual.update(11, 3.6, true);
-        assertEquals(5.04, visual.intensity(1), EPSILON);
+        assertEquals(2.04, visual.intensity(1), EPSILON);
         for (int frame = 0; frame < 200; frame++) visual.update(11, 3.6, true);
-        assertEquals(5.04, visual.intensity(1), EPSILON);
+        assertEquals(2.04, visual.intensity(1), EPSILON);
         visual.update(12, .8, true);
-        assertEquals(5, visual.intensity(1), EPSILON);
+        assertEquals(2, visual.intensity(1), EPSILON);
     }
 
     @Test
@@ -115,7 +115,7 @@ class ApplianceFireVisualTest {
         visual.update(10, 6, true);
         assertEquals(.04, visual.intensity(1), EPSILON);
         assertTrue(visual.intensity(0) > 0);
-        visual.update(11, 1.0 / 6_000, true);
+        visual.update(11, 1.0 / com.seggellion.britannia_mod.appliance.ApplianceFuel.TICKS_PER_TINDER, true);
         assertEquals(ApplianceHeat.MIN_ACTIVE_INTENSITY, visual.intensity(1), EPSILON);
         visual.update(11, 0, true);
         assertEquals(0, visual.intensity(0));
@@ -126,7 +126,7 @@ class ApplianceFireVisualTest {
     void coldStokingGrowsThePileGraduallyWithoutCreatingFireOrReserveLevelsAboveTen() {
         var visual = new ApplianceFireVisualState(10, .4, false);
         visual.update(11, .8, false);
-        assertEquals(1.04, visual.woodUnits(1), EPSILON);
+        assertEquals(.44, visual.woodUnits(1), EPSILON);
         assertEquals(0, visual.intensity(1));
         var reserve = new ApplianceFireVisualState(10, 64, true);
         assertEquals(10, reserve.intensity(1));
@@ -139,7 +139,7 @@ class ApplianceFireVisualTest {
     void offscreenElapsedTicksRemainBoundedAndBadVisualInputCannotProduceInvalidMeshes() {
         var visual = new ApplianceFireVisualState(10, .4, true);
         visual.update(60, 10, true);
-        assertEquals(3, visual.intensity(1), EPSILON);
+        assertEquals(2.4, visual.intensity(1), EPSILON);
         visual.update(310, 10, true);
         assertEquals(10, visual.intensity(1));
         visual.update(311, Double.NaN, true);

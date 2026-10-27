@@ -1,5 +1,8 @@
 # Appliance polish P0–P3
 
+> **Fuel rule superseded on 2026-10-27.** The current rule is **2,400 active server ticks per tinder, ten full equivalents, 24,000 ticks total, stages 1–10 with one equivalent per stage**. The older five-minute/6,000-tick, four-unit or 64-unit instructions and results below are historical and do not govern current implementation. See [the fuel correction handoff](FUEL_CORRECTION_HANDOFF.md) and the [authoritative correction request](FUEL_CORRECTION_REQUEST_20261027.txt). This also supersedes the fuel prescriptions in the archived corrective/polish requests; their visual requirements remain applicable.
+
+
 **Complete within the qualified scope.** See [POLISH_HANDOFF.md](POLISH_HANDOFF.md) for current measurements, behavior, checks, native review and limitations. The authoritative request is [POLISH_REQUEST_20261026.txt](POLISH_REQUEST_20261026.txt). Earlier M0–M8/C0–C5 records remain historical.
 
 | Stage | Result |

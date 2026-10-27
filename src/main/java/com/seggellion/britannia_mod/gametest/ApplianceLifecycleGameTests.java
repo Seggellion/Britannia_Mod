@@ -47,6 +47,7 @@ public final class ApplianceLifecycleGameTests {
         check(!data.quarantined(), "Journal is quarantined before lifecycle test");
         for(int slot=0;slot<ApplianceVariant.values().length;slot++) {
             BlockPos root=position(slot);
+            int expectedQueue=new int[]{9,3,1,5}[slot], expectedTicks=new int[]{1729,1200,480,1234}[slot], expectedPending=new int[]{54,60,10,60}[slot];
             // Explicit fixture loading, never performed by the production planner/lifecycle logic.
             for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++)level.getChunk((root.getX()>>4)+dx,(root.getZ()>>4)+dz);
             ServerPlayer owner=ManagedResourceTestPlayers.survival(level,"appliance-restart-"+slot);
@@ -77,10 +78,12 @@ public final class ApplianceLifecycleGameTests {
                     ApplianceBlockEntity controller=(ApplianceBlockEntity)level.getBlockEntity(root);
                     var legacy=controller.saveWithoutMetadata(level.registryAccess());
                     legacy.remove("FuelSchema");legacy.remove("PendingTinder");
-                    legacy.putInt("Queued",63);legacy.putInt("CurrentTicks",4321);legacy.putBoolean("Ignited",false);
+                    legacy.putInt("Queued",new int[]{63,3,1,5}[slot]);
+                    legacy.putInt("CurrentTicks",new int[]{4321,3000,1200,1234}[slot]);legacy.putBoolean("Ignited",false);
+                    if(slot>0){legacy.putInt("FuelSchema",slot==3?ApplianceFuel.SCHEMA:2);legacy.putInt("PendingTinder",expectedPending);}
                     controller.loadWithComponents(legacy,level.registryAccess());controller.serverTick();
-                    check(!controller.invalidFuel&&controller.fuel.queuedTinder()==3
-                            &&controller.fuel.currentFuelTicks()==4321&&controller.fuel.pendingTinder()==60,
+                    check(!controller.invalidFuel&&controller.fuel.queuedTinder()==expectedQueue
+                            &&controller.fuel.currentFuelTicks()==expectedTicks&&controller.fuel.pendingTinder()==expectedPending,
                             "Write phase did not migrate the legacy partial and persist excess whole tinder");
                     controller.synchronize();
                     ApplianceService.refresh(level,entry,false);
@@ -89,15 +92,15 @@ public final class ApplianceLifecycleGameTests {
                 } else {
                     ApplianceBlockEntity controller=(ApplianceBlockEntity)level.getBlockEntity(root);
                     check(controller!=null&&entry.id.equals(controller.installationId),"Restart lost root UUID");
-                    check(!controller.invalidFuel&&controller.fuel.queuedTinder()==3&&controller.fuel.currentFuelTicks()==4321
-                            &&controller.fuel.pendingTinder()==60
+                    check(!controller.invalidFuel&&controller.fuel.queuedTinder()==expectedQueue&&controller.fuel.currentFuelTicks()==expectedTicks
+                            &&controller.fuel.pendingTinder()==expectedPending
                             &&!controller.fuel.ignited(),"Real restart replenished/burned paused partial fuel");
                     check(ApplianceService.matchesAll(level,entry),"Reloaded members differ from saved installation");
                     check(!ApplianceService.smoking(level.getBlockState(entry.terminal)),"Paused restart has stale terminal smoke");
                     check(!entry.creator.equals(owner.getUUID()),"Read phase must exercise a different current owner");
                     owner.setShiftKeyDown(true);use(owner,root,ItemStack.EMPTY);owner.setShiftKeyDown(false);
-                    check(controller.fuel.pendingTinder()==0&&controller.fuel.currentFuelTicks()==4321
-                            &&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==60,
+                    check(controller.fuel.pendingTinder()==0&&controller.fuel.currentFuelTicks()==expectedTicks
+                            &&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==expectedPending,
                             "Current owner did not claim the saved pending refund exactly once");
                     // The test gesture helper equips the main hand; preserve the actual delivered stack first.
                     owner.getInventory().setItem(1,owner.getMainHandItem().copy());
@@ -105,23 +108,23 @@ public final class ApplianceLifecycleGameTests {
                     var claimed=controller.saveWithoutMetadata(level.registryAccess());
                     controller.loadWithComponents(claimed,level.registryAccess());controller.serverTick();
                     owner.setShiftKeyDown(true);use(owner,root,ItemStack.EMPTY);owner.setShiftKeyDown(false);
-                    check(controller.fuel.pendingTinder()==0&&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==60,
+                    check(controller.fuel.pendingTinder()==0&&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==expectedPending,
                             "Claim acknowledgment reload or repeat gesture duplicated the persisted refund");
                     ItemStack flint=new ItemStack(Items.FLINT_AND_STEEL);
                     use(owner,root,flint);
-                    check(flint.getDamageValue()==1&&controller.fuel.ignited()&&controller.fuel.currentFuelTicks()==4321
-                            &&controller.fuel.queuedTinder()==3,"Current owner did not resume the exact saved partial unit");
+                    check(flint.getDamageValue()==1&&controller.fuel.ignited()&&controller.fuel.currentFuelTicks()==expectedTicks
+                            &&controller.fuel.queuedTinder()==expectedQueue,"Current owner did not resume the exact saved partial unit");
                     for(int tick=0;tick<37;tick++)controller.serverTick();
-                    check(controller.fuel.currentFuelTicks()==4284,"Post-restart ticks were not active-tick exact");
+                    check(controller.fuel.currentFuelTicks()==expectedTicks-37,"Post-restart ticks were not active-tick exact");
                     use(owner,root,new ItemStack(Items.IRON_AXE));
                     check(data.byId(entry.id)==null&&owner.getInventory().countItem(ApplianceRegistry.DEEDS.get(entry.variant).get())==1
-                            &&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==63,"Restart teardown duplicated the claimed refund or returned a partial unit");
+                            &&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==expectedQueue+expectedPending,"Restart teardown duplicated the claimed refund or returned a partial unit");
                     for(var row:entry.cells.entrySet())check(level.getBlockState(row.getKey()).equals(row.getValue().original())
                             &&ApplianceRoofAdapter.capture(level.getBlockEntity(row.getKey())).equals(row.getValue().roofData())
                             &&data.at(row.getKey())==null,"Restart teardown changed original state/BottomTexture or retained membership");
                     use(owner,root,new ItemStack(Items.IRON_AXE));
                     check(owner.getInventory().countItem(ApplianceRegistry.DEEDS.get(entry.variant).get())==1
-                            &&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==63,"Repeated restarted teardown duplicated deed or tinder");
+                            &&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==expectedQueue+expectedPending,"Repeated restarted teardown duplicated deed or tinder");
                 }
             } finally {
                 StructureRegionManager.unregisterStructure(house);
@@ -130,7 +133,7 @@ public final class ApplianceLifecycleGameTests {
             }
         }
         level.getServer().saveEverything(false,true,true);
-        System.out.println("APPLIANCE_LIFECYCLE phase="+phase+" four actual Anvil + journal records; migrated paused4321ticks +3queued +60pending; current-owner claim once, relight37ticks, chunk-edge and exact roof payload checked");
+        System.out.println("APPLIANCE_LIFECYCLE phase="+phase+" four actual Anvil + journal records; versioned pre-polish/schema2/schema3 fractions, unchanged queues and pending claims; current-owner claim once, relight37ticks, chunk-edge and exact roof payload checked");
         helper.succeed();
     }
 

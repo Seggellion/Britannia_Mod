@@ -100,7 +100,7 @@ public final class ApplianceVisualFixture {
                 .then(Commands.literal("install").executes(c -> run(c.getSource(), "install", -1, "")))
                 .then(Commands.literal("status").executes(c -> run(c.getSource(), "status", -1, "")))
                 .then(Commands.literal("decay").then(Commands.argument("slot",IntegerArgumentType.integer(0,3))
-                        .then(Commands.argument("ticks",IntegerArgumentType.integer(1,24000))
+                        .then(Commands.argument("ticks",IntegerArgumentType.integer(1,ApplianceFuel.MAX_ACTIVE_TICKS))
                                 .executes(c->run(c.getSource(),"decay",IntegerArgumentType.getInteger(c,"slot"),Integer.toString(IntegerArgumentType.getInteger(c,"ticks")))))))
                 .then(Commands.literal("arm").then(Commands.argument("slot",IntegerArgumentType.integer(0,3))
                         .then(Commands.argument("gesture",StringArgumentType.word()).executes(c->run(c.getSource(),"arm",IntegerArgumentType.getInteger(c,"slot"),StringArgumentType.getString(c,"gesture"))))))
@@ -433,9 +433,9 @@ public final class ApplianceVisualFixture {
                 if(state.startsWith("level")){
                     int target=Integer.parseInt(state.substring(5));
                     // State preparation is explicitly accelerated simulation, not player-transition evidence.
-                    long desired=target*2400L;
-                    for(int added=0;controller.fuel.remainingActiveTicks()<desired&&added<4;added++){
-                        if(controller.fuel.remainingActiveTicks()>18000)break;
+                    long desired=(long)target*ApplianceFuel.TICKS_PER_TINDER;
+                    for(int added=0;controller.fuel.remainingActiveTicks()<desired&&added<ApplianceFuel.MAX_UNITS;added++){
+                        if(controller.fuel.remainingActiveTicks()>ApplianceFuel.MAX_ACTIVE_TICKS-ApplianceFuel.TICKS_PER_TINDER)break;
                         click(player,e,new ItemStack(ApplianceRegistry.TINDER.get()));
                     }
                     int consumed=0;
@@ -461,7 +461,7 @@ public final class ApplianceVisualFixture {
 
     private static void decay(ServerPlayer player,FixtureData data,int slot,int ticks){
         var e=requiredEntry(player,data,slot);var root=controller(player.serverLevel(),e);
-        require(ticks>0&&ticks<=24000&&ApplianceService.validateWithBudget(player.serverLevel(),e),"Controlled decay requires a validated loaded fixture");
+        require(ticks>0&&ticks<=ApplianceFuel.MAX_ACTIVE_TICKS&&ApplianceService.validateWithBudget(player.serverLevel(),e),"Controlled decay requires a validated loaded fixture");
         long before=root.fuel.remainingActiveTicks();int used=0;
         while(used<ticks&&root.fuel.tick(true))used++;
         root.synchronize();ApplianceService.refresh(player.serverLevel(),e,root.fuel.ignited());

@@ -1,5 +1,8 @@
 # Appliance polish handoff
 
+> **Fuel rule superseded on 2026-10-27.** The current rule is **2,400 active server ticks per tinder, ten full equivalents, 24,000 ticks total, stages 1–10 with one equivalent per stage**. The older five-minute/6,000-tick, four-unit or 64-unit instructions and results below are historical and do not govern current implementation. See [the fuel correction handoff](FUEL_CORRECTION_HANDOFF.md) and the [authoritative correction request](FUEL_CORRECTION_REQUEST_20261027.txt). This also supersedes the fuel prescriptions in the archived corrective/polish requests; their visual requirements remain applicable.
+
+
 P0–P3 are complete within the scope below. Work remains local on `patch-19` in `tmp/medallion-patch19-port`. Production source is `d11060690c4b91f1fe85b6c32caf74511dd9753d`; the later evidence/helper commit does not change packaged production bytes. The clean starting baseline was `962dca22e6dd0a06e3c2d13f71c375b2d20367a9`.
 
 ## Final changes and measurements

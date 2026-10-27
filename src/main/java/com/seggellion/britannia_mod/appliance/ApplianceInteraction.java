@@ -30,7 +30,7 @@ public final class ApplianceInteraction {
         if(!(server.getBlockEntity(e.root) instanceof ApplianceBlockEntity root)||root.invalidFuel)return ItemInteractionResult.FAIL;
         if(root.fuel.pendingTinder()>0)ApplianceService.tell(player,root.fuel.pendingTinder()+" excess legacy tinder are saved. Shift-use empty-handed to extinguish and claim them, or reclaim them on removal.");
         if(tinder){
-            if(!root.fuel.addTinder()){ApplianceService.tell(player,"Not enough room for a whole five-minute tinder: "+root.fuel.remainingActiveTicks()+" of 24000 active ticks remain. Held tinder preserved.");return ItemInteractionResult.FAIL;}
+            if(!root.fuel.addTinder()){ApplianceService.tell(player,"Not enough room for a whole two-minute tinder ("+ApplianceFuel.TICKS_PER_TINDER+" ticks): "+root.fuel.remainingActiveTicks()+" of "+ApplianceFuel.MAX_ACTIVE_TICKS+" active ticks remain. Held tinder preserved.");return ItemInteractionResult.FAIL;}
             if(!player.hasInfiniteMaterials())held.shrink(1);
         }else{
             if(!ApplianceService.validateWithBudget(server,e)){

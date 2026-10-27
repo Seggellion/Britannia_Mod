@@ -312,7 +312,7 @@ public final class ApplianceSmokeSampler {
                     if (!installation.equals(data.installationId) || kind != data.kind) problem = "terminal UUID/kind mismatch";
                     else if (!data.burning || level < 1 || level > 10) problem = "not burning";
                     else if (!Double.isFinite(units) || units <= 0 || units > 4 || syncTime < 0 || syncTime > world.getGameTime()+20) problem = "invalid fuel/time snapshot";
-                    else if (units-Math.max(0, world.getGameTime()-syncTime)/6000.0 <= 0) problem = "predicted exhaustion";
+                    else if (units-Math.max(0, world.getGameTime()-syncTime)/(double)com.seggellion.britannia_mod.appliance.ApplianceFuel.TICKS_PER_TINDER <= 0) problem = "predicted exhaustion";
                 }
             }
             lastProblem = problem;

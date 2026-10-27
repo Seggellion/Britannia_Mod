@@ -1,5 +1,8 @@
 # Implementation decisions
 
+> **Fuel rule superseded on 2026-10-27.** The current rule is **2,400 active server ticks per tinder, ten full equivalents, 24,000 ticks total, stages 1–10 with one equivalent per stage**. The older five-minute/6,000-tick, four-unit or 64-unit instructions and results below are historical and do not govern current implementation. See [the fuel correction handoff](FUEL_CORRECTION_HANDOFF.md) and the [authoritative correction request](FUEL_CORRECTION_REQUEST_20261027.txt). This also supersedes the fuel prescriptions in the archived corrective/polish requests; their visual requirements remain applicable.
+
+
 Current qualified polish: **P0–P3 complete within the recorded scope**. See [POLISH_HANDOFF.md](POLISH_HANDOFF.md), [POLISH_PROGRESS.md](POLISH_PROGRESS.md) and the [retained native evidence index](evidence/polish-final/index.json). Geometry4, the24,000-tick cap, distinct native fire motion and separate-client root/terminal agreement are qualified there. M0–M8/C0–C5 results below remain historical.
 
 Historical corrective results (before P0–P3): **C0–C5 complete within the recorded qualified scope**. See [C5_HANDOFF.md](C5_HANDOFF.md) and [CORRECTIVE_ACCEPTANCE.md](CORRECTIVE_ACCEPTANCE.md). The checkpoint and one-block-shaft statements below remain historical; new placement uses geometry3. All qualification clients and the disposable dedicated server saved and exited normally. No push/deployment/live-world/version change.

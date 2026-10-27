@@ -90,3 +90,7 @@ docs/fireplace-oven/POLISH_REQUEST_20261026.txt -text
 
 # Exact native capture metadata and evidence hashes survive checkout byte-for-byte.
 docs/fireplace-oven/evidence/polish-final/** -text whitespace=cr-at-eol
+
+# Fuel correction request and exact qualification metadata.
+docs/fireplace-oven/FUEL_CORRECTION_REQUEST_20261027.txt -text
+docs/fireplace-oven/evidence/fuel-correction/** -text whitespace=cr-at-eol
