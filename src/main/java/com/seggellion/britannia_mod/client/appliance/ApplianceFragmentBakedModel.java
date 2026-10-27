@@ -134,7 +134,8 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
     }
 
     private List<BakedQuad> pieceQuads(String id, Direction facing,BlockPos origin) {
-        PieceKey key = new PieceKey(id, facing,id.startsWith("p4_")?origin:BlockPos.ZERO);
+        boolean physicalUV=id.startsWith("p4_")||id.startsWith("p5_");
+        PieceKey key = new PieceKey(id, facing,physicalUV?origin:BlockPos.ZERO);
         synchronized (cache) {
             List<BakedQuad> found = cache.get(key);
             if (found != null) return found;
@@ -142,7 +143,7 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
         if (!ApplianceCorrectedGeometry.pieceIds().contains(id)) return List.of();
         List<BakedQuad> built = new ArrayList<>();
         for (ApplianceCorrectedGeometry.Face face : ApplianceCorrectedGeometry.piece(id).faces()) {
-            if(id.startsWith("p4_")&&!face.texture().equals("polish_arch")){
+            if(physicalUV&&!face.texture().equals("polish_arch")){
                 double[][] xyz=new double[4][3];
                 int turns=switch(facing){case EAST->1;case SOUTH->2;case WEST->3;default->0;};
                 for(int i=0;i<4;i++){var v=face.vertices().get(i);double x=v.x(),z=v.z();for(int t=0;t<turns;t++){double next=1-z;z=x;x=next;}xyz[i]=new double[]{x,v.y(),z};}
