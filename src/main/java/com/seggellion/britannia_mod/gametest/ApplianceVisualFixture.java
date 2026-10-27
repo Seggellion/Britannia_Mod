@@ -19,6 +19,7 @@ import com.seggellion.britannia_mod.appliance.ApplianceVariant;
 import com.seggellion.britannia_mod.block.VariantTopOnlySlabBlock;
 import com.seggellion.britannia_mod.block.entity.AdaptiveRoofBlockEntity;
 import com.seggellion.britannia_mod.registry.BlockRegistry;
+import com.seggellion.britannia_mod.registry.ItemRegistry;
 import com.seggellion.britannia_mod.structure.StructureRecord;
 import com.seggellion.britannia_mod.structure.StructureRegionManager;
 import com.seggellion.britannia_mod.structure.SurvivalZoneHandler;
@@ -537,7 +538,9 @@ public final class ApplianceVisualFixture {
             target=hearth?ApplianceGeometry.world(root,facing,new BlockPos(0,0,-1)):root;face=facing;
             hit=hearth?Vec3.atLowerCornerOf(target).add(.5,.125,.5):Vec3.atCenterOf(root).relative(facing,.5).multiply(1,0,1).add(0,root.getY()+.125,0);
         }
-        ItemStack held=switch(gesture){case "deed"->new ItemStack(ApplianceRegistry.DEEDS.get(ApplianceVariant.values()[slot]).get());case "tinder"->new ItemStack(ApplianceRegistry.TINDER.get());case "flint"->new ItemStack(Items.FLINT_AND_STEEL);case "axe"->new ItemStack(Items.IRON_AXE);default->ItemStack.EMPTY;};
+        // Real players lose iron axes to RestrictedEquipmentControl on the next tick.
+        // Use the normal project axe so the wire test exercises a supported inventory.
+        ItemStack held=switch(gesture){case "deed"->new ItemStack(ApplianceRegistry.DEEDS.get(ApplianceVariant.values()[slot]).get());case "tinder"->new ItemStack(ApplianceRegistry.TINDER.get());case "flint"->new ItemStack(Items.FLINT_AND_STEEL);case "axe"->new ItemStack(ItemRegistry.TWO_HANDED_AXE.get());default->ItemStack.EMPTY;};
         player.setItemInHand(InteractionHand.MAIN_HAND,held);player.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
         player.lookAt(EntityAnchorArgument.Anchor.EYES,hit);player.setOldPosAndRot();player.containerMenu.broadcastChanges();
         data.armedPos=target;data.armedFace=face;data.armedHit=hit;data.armedGesture=gesture;

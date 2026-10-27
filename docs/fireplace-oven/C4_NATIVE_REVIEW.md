@@ -1,0 +1,24 @@
+# Corrective native review, 2026-10-26
+
+The 58-image gallery `run/appliance-boundary-native/screenshots/appliance-corrective2-20261027T002054Z-28a101ed` completed at 1920×1080 on runtime `23ff2f5d`. All images were inspected through five labeled contact sheets; the sandstone empty hearth, live levels 1/5/10, empty oven floor, cake and pot images were also inspected individually at full resolution. Reduced sheets are in `build/appliance-corrective-native-review/boundary-variants`.
+
+Both materials render with distinct appliance-specific masonry. The sandstone retains its warm fitted-brick character. Each oven has a visibly independent, quiet baking floor; real cake and flower-pot blocks fit while the lower fire remains below the floor. Both fireplace hearths project in front of the jambs. All four outlets are open and straight, and their observed smoke increases from intermittent level 1 to sustained level 10. No missing textures or obvious cell-edge holes were observed in these north-facing views. This establishes these cameras only, not all-facing wall or exposed upslope acceptance.
+
+The discovery gallery showed excessively regular coal nuggets that resembled small cylinders. A subsequent renderer refinement uses broader, flattened, irregular facets and interrupted hot patches. The actual emitter probe passes all 44 cases after that refinement; its native appearance and loop recordings still require a new runtime. The immutable 58-image gallery deliberately retains the discovery appearance.
+
+The fixture roots are `(15,108,15)`, `(31,108,15)`, `(47,108,15)` and `(63,108,15)`. Body and shaft fragments cross horizontal chunk corners and the Y=112 section boundary. All-facing views and the dedicated wall matrix remain separate checks. Cleared-content images can contain normal dropped pot entities; the initial empty-floor frames are the clean floor evidence.
+
+## Actual client controls
+
+`run/appliance-boundary-native/appliance-wire-947c1ca2-f6eb-4373-bded-c2c6ec321fdb.json` verified 14 native client uses: deed, tinder, ignition, nine live stokes, shifted-empty-hand extinction and reignition. Server acknowledgements confirmed levels 1 through 10 and exact item/durability consumption. It failed before the fifteenth use because the fixture armed an iron axe, which existing `RestrictedEquipmentControl` removes every player tick. The fixture now equips the normal project two-handed axe. Full sequence/removal remains pending rerun; this failed run is not reported as a full pass.
+
+The older-scene deed consumption assertion was isolated successfully: the fresh scene consumed its single deed and produced an empty client hand. Old dropped-item pickups had refilled the selected slot in the earlier scene.
+
+## Corrected automated lifecycle and performance
+
+- `build-appliance-corrective-lifecycle-write.log` and `build-appliance-corrective-lifecycle-read.log`: both separate JVMs passed their required GameTest. All four geometry-3 variants retained 4,321 paused current-unit ticks plus two queued tinder; a different current owner resumed fuel, consumed 37 exact ticks and restored original states/recognized roof payloads without repeated payouts.
+- The write invocation also ran 84 common appliance JUnit tests, with zero failures, errors or skips. The previously reported 94-test set includes additional client/pure checks and must not be confused with this narrower invocation.
+- `build-appliance-corrective-performance.log`: required 100-loaded/25-lit scene passed. JSON: `run/appliance-corrective-performance/world/appliance-performance-a608a20f-a0fd-423d-8c62-a6debf12f856.json`. It measured 7,850 owned cells, a 1,744,386-byte journal increase, placement p95 33.8506 ms, explicit revalidation p95 0.1158 ms/max 718 actual block-state reads, and whole-level active p95 14.5073 ms over 300 ticks. An embedded connection observed zero owned state/BE updates during the steady active phase; ignition/extinction produced positive updates. This elevated short-column scene excludes generation/setup and establishes neither client graphics capacity nor isolated appliance CPU/bandwidth.
+- Material preparation verified all 26 outputs unchanged. Corrected geometry generation verified unchanged outputs and equal two-block upper/lower widths. The refined actual renderer emitter probe passed 44 bounded, active-only glow and UV cases using recording consumers, not a native renderer.
+
+Remaining native work: supported-axe wire completion, refined coal/loop recordings, all-facing wall/free boundary views, exposed roof joins, multiple-chimney particle settings/cost, dedicated late join/exterior observer, legacy removal and final package reconciliation.

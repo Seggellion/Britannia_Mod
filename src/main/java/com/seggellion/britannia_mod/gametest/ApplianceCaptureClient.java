@@ -63,6 +63,8 @@ public final class ApplianceCaptureClient {
                 .then(Commands.literal("facings").executes(c -> start(true, true)))
                 .then(Commands.literal("corrective").executes(c -> start(true,false,1)))
                 .then(Commands.literal("correctiveall").executes(c -> start(true,false,2)))
+                .then(Commands.literal("walls").executes(c -> start(true,false,3)))
+                .then(Commands.literal("joins").executes(c -> start(true,false,4)))
                 .then(Commands.literal("stop").executes(c -> {
                     if (active != null) active.abort("Stopped explicitly by operator");
                     else message("No appliance capture suite is active.");
@@ -218,14 +220,16 @@ public final class ApplianceCaptureClient {
             }
             provenance.add("fixture_boundary_coordinates", boundaryCoordinates);
             provenance.addProperty("boundary_scope", "Declared fixture mode and measured coordinates only; native boundary visibility/frustum acceptance requires inspecting the actual captured images.");
-            provenance.addProperty("capture_mode", facings ? "all-placement-facings" : repairs ? "targeted-repairs" : "full-suite");
+            provenance.addProperty("capture_mode", corrective == 3 ? "boundary-wall-matrix" : corrective == 4 ? "exposed-roof-joins" : corrective > 0 ? "corrective-variants" : facings ? "all-placement-facings" : repairs ? "targeted-repairs" : "full-suite");
             provenance.addProperty("screenshot_api", "Minecraft1.21.1 Screenshot.grab(gameDirectory,relativeName,mainRenderTarget,callback)");
             provenance.addProperty("native_settle_ticks_per_command", SETTLE_TICKS);
-            provenance.addProperty("orientation_scope", facings ? "All four placement facings per variant; each is reinstalled through the fixture native intent and recorded in frame metadata."
+            provenance.addProperty("orientation_scope", facings || corrective == 3 ? "All four placement facings per variant; each is reinstalled through the fixture native intent and recorded in frame metadata."
                     : "Prepared fixture is north-facing. Side/back camera views do not establish other placement facings.");
             provenance.addProperty("interaction_scope", "Fixture actions traverse server native interaction APIs; this suite sends fixture/TP commands, not a client deed-use packet.");
             provenance.addProperty("review_status", "Captured pixels require visual inspection; capture success alone is not visual acceptance.");
-            if(corrective>0)planCorrective();
+            if(corrective==3)planWalls();
+            else if(corrective==4)planJoins();
+            else if(corrective>0)planCorrective();
             else if (facings) planFacings();
             else if (repairs) planRepairs();
             else plan();
@@ -294,6 +298,48 @@ public final class ApplianceCaptureClient {
                 if(slot>=2)for(String content:List.of("cake","pot","clear"))close("corrective-content-"+content,slot,"level10",content,List.of(fixture("content "+slot+" "+content)));
                 close("corrective-extinguished",slot,"loaded",null,List.of(fixture("state "+slot+" extinguished")));
                 add("corrective-owner-restoration",slot,null,"inside",null,false,fixture("redeed "+slot),fixture("view "+slot+" inside"));
+            }
+        }
+
+        private void planWalls() {
+            for (int slot = 0; slot < 4; slot++) {
+                for (String facing : List.of("north", "east", "south", "west")) {
+                    List<Action> setup = new ArrayList<>();
+                    if (slot == 0 && facing.equals("north")) {
+                        setup.add(new Action("time set day", null, null, null, null, 1000L));
+                        setup.add(new Action("weather clear 600s", null, null, null, null, null));
+                        setup.add(fixture("content 2 clear"));
+                        setup.add(fixture("content 3 clear"));
+                    }
+                    setup.add(fixture("facing " + slot + " " + facing));
+                    setup.add(fixture("state " + slot + " level5"));
+                    setup.add(fixture("view " + slot + " oblique"));
+                    add("boundary-" + facing + "-freestanding", slot, "level5", "oblique", null, true, setup.toArray(Action[]::new));
+                    add("boundary-" + facing + "-wall-contact", slot, "level5", "outside", null, true,
+                            fixture("redeed " + slot), fixture("wall " + slot + " on"), fixture("install"),
+                            fixture("state " + slot + " level5"), fixture("view " + slot + " outside"));
+                    add("boundary-" + facing + "-wall-inside", slot, "level5", "inside", null, true,
+                            fixture("view " + slot + " inside"));
+                    add("boundary-" + facing + "-wall-restored", slot, null, "inside", null, false,
+                            fixture("redeed " + slot), fixture("view " + slot + " inside"));
+                    add("boundary-" + facing + "-originals-restored", slot, null, "outside", null, false,
+                            fixture("wall " + slot + " off"), fixture("view " + slot + " outside"));
+                    // The next facing and the following slot start with normal installations.
+                    // Include this as an acknowledged final action before its own fresh frame.
+                    add("boundary-" + facing + "-replaced", slot, "empty", "outside", null, true,
+                            fixture("install"), fixture("state " + slot + " empty"), fixture("view " + slot + " outside"));
+                }
+            }
+        }
+
+        private void planJoins() {
+            for (String family : List.of("cedar", "thatch", "tile", "slate")) {
+                int slot = family.equals("cedar") || family.equals("tile") ? 2 : 3;
+                add(family + "-lit-roof-exposed-upslope", slot, "level5", "upslope", null, true,
+                        fixture("content " + slot + " clear"), fixture("facing " + slot + " north"),
+                        fixture("roof " + slot + " " + family), fixture("state " + slot + " level5"), fixture("view " + slot + " upslope"));
+                add(family + "-lit-roof-inside", slot, "level5", "inside", null, true, fixture("view " + slot + " inside"));
+                add(family + "-lit-roof-outside", slot, "level5", "outside", null, true, fixture("view " + slot + " outside"));
             }
         }
 
@@ -518,6 +564,17 @@ public final class ApplianceCaptureClient {
             if (repairs) require(!mc.level.isRaining() && mc.level.getRainLevel(1.0F) < .01F,
                     "Native repair capture lost its confirmed clear weather");
             JsonObject row = row(metadata, step.slot);
+            if (corrective == 3) {
+                require(metadata.get("boundary_scene").getAsBoolean(), "Wall matrix needs the explicit boundary scene");
+                String facing = step.label.split("-")[1];
+                require(facing.equals(row.get("facing").getAsString()), "Wall matrix facing differs");
+                if (step.label.endsWith("wall-contact") || step.label.endsWith("wall-inside") || step.label.endsWith("wall-restored")) {
+                    require("on".equals(row.get("wall_mode").getAsString())
+                            && row.get("wall_exact_authored_cells").getAsInt() == 20, "Authored wall changed");
+                    if (step.installed) require(row.get("wall_retained_contacts").getAsInt() > 0
+                            && row.get("wall_owned_contacts").getAsInt() == 0, "Wall was replaced rather than retained");
+                } else require("off".equals(row.get("wall_mode").getAsString()), "Unexpected active wall in free/restored view");
+            }
             if (step.label.startsWith("facing-")) {
                 String facing = step.label.split("-")[1];
                 require(facing.equals(row.get("facing").getAsString()), "Placement facing was not confirmed before capture");
@@ -621,7 +678,7 @@ public final class ApplianceCaptureClient {
             finished = true;
             active = null;
             message("Native capture suite complete: " + captures.size() + " PNGs at " + directory
-                    + (corrective>0?". Selected slots end in verified owner restoration; no loop recording is implied.":". Slot 0 is lit in the final native view for separate loop recording; inspect captures before visual signoff."));
+                    + (corrective==1||corrective==2?". Selected slots end in verified owner restoration; no loop recording is implied.":". Inspect the recorded final fixture state and all native images; no loop recording is implied."));
         }
 
         void abort(String reason) {

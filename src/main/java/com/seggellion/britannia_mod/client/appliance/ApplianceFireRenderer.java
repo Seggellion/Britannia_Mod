@@ -172,36 +172,40 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
                     : maximum.centerZ() + (row == 1 ? -1 : 1) * maximum.depth() * .82 * .11;
             x += Math.sin(seed + index * 2.1) * .027 * presence;
             z += Math.cos(seed + index * 1.7) * .025 * presence;
-            double radius = (.055 + .022 * (1 + Math.sin(index * 1.3 + seed)) / 2) * presence;
+            double radius = (.085 + .040 * (1 + Math.sin(index * 1.3 + seed)) / 2) * presence;
             // The oven's lower grille rail ends at floor+.0625. Grounded live nuggets rise
             // above it, including the final ember fraction, instead of hiding all heat below.
-            double height = burning ? Math.max(.085, radius * (1.45 + .15 * Math.cos(index + seed)))
-                    : radius * (.65 + .20 * Math.cos(index + seed));
+            double railClearance = envelope.floorY() > .3 ? .085 : .045;
+            double height = burning ? Math.max(railClearance, radius * (.45 + .12 * Math.cos(index + seed)))
+                    : radius * (.35 + .12 * Math.cos(index + seed));
             Point center = new Point(x, envelope.floorY() + height, z);
+            Point[] rim = new Point[6];
             for (int side = 0; side < 6; side++) {
-                double a = (side + .17) * Math.PI / 3, b = (side + 1.17) * Math.PI / 3;
-                Point topA = new Point(x + Math.cos(a) * radius, center.y(), z + Math.sin(a) * radius);
-                Point topB = new Point(x + Math.cos(b) * radius, center.y(), z + Math.sin(b) * radius);
-                Point lowA = new Point(topA.x(), envelope.floorY(), topA.z());
-                Point lowB = new Point(topB.x(), envelope.floorY(), topB.z());
+                double angle = (side + .17 + index * .31) * Math.PI / 3;
+                double jagged = .77 + .23 * (.5 + .5 * Math.sin(seed + index * 2.3 + side * 1.77));
+                rim[side] = new Point(x + Math.cos(angle) * radius * jagged,
+                        envelope.floorY() + height * (.48 + .24 * (.5 + .5 * Math.cos(seed + index + side * 2.1))),
+                        z + Math.sin(angle) * radius * jagged);
+            }
+            for (int side = 0; side < 6; side++) {
+                Point topA = rim[side], topB = rim[(side + 1) % 6];
+                Point lowA = new Point(x + (topA.x() - x) * .76, envelope.floorY(), z + (topA.z() - z) * .76);
+                Point lowB = new Point(x + (topB.x() - x) * .76, envelope.floorY(), z + (topB.z() - z) * .76);
                 quad(pose, vertices, coal, lowA, lowB, topB, topA, 0, 0, 1, 1, 0xffb2a99f, light, overlay);
                 triangle(pose, vertices, coal, center, topA, topB, 0xff9c938b, light, overlay);
-                if (burning) {
+                if (burning && (side + index) % 3 != 0) {
                     int tint = emberColor(time, seed + index * 1.71);
                     Point glowCenter = new Point(x, center.y() + .002, z);
-                    Point glowA = new Point(x + (topA.x() - x) * .79, center.y() + .002, z + (topA.z() - z) * .79);
-                    Point glowB = new Point(x + (topB.x() - x) * .79, center.y() + .002, z + (topB.z() - z) * .79);
+                    Point glowA = new Point(x + (topA.x() - x) * .72, center.y() + (topA.y() - center.y()) * .72 + .002, z + (topA.z() - z) * .72);
+                    Point glowB = new Point(x + (topB.x() - x) * .66, center.y() + (topB.y() - center.y()) * .66 + .002, z + (topB.z() - z) * .66);
                     quad(pose, vertices, heat, glowCenter, glowA, glowB, glowCenter, .15, .15, .85, .85,
                             tint, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
                     // Opaque hot patches on the coal facets remain visible from low front views,
                     // not only the top view that is hidden behind the grounded logs/grille.
-                    Point edgeA = new Point(x + (topA.x() - x) * 1.012, envelope.floorY() + height * .22,
-                            z + (topA.z() - z) * 1.012);
-                    Point edgeB = new Point(x + (topB.x() - x) * 1.012, envelope.floorY() + height * .22,
-                            z + (topB.z() - z) * 1.012);
-                    Point edgeTopA = new Point(edgeA.x(), envelope.floorY() + height * .72, edgeA.z());
-                    Point edgeTopB = new Point(edgeB.x(), envelope.floorY() + height * .82, edgeB.z());
-                    quad(pose, vertices, heat, edgeA, edgeB, edgeTopB, edgeTopA,
+                    Point edgeA = new Point(lowA.x() + (topA.x() - lowA.x()) * .4, envelope.floorY() + (topA.y() - envelope.floorY()) * .4, lowA.z() + (topA.z() - lowA.z()) * .4 - .001);
+                    Point edgeB = new Point(lowB.x() + (topB.x() - lowB.x()) * .4, envelope.floorY() + (topB.y() - envelope.floorY()) * .4, lowB.z() + (topB.z() - lowB.z()) * .4 - .001);
+                    // Broken triangular hot facets avoid a continuous bright band around a cylinder.
+                    quad(pose, vertices, heat, edgeA, edgeB, topB, edgeA,
                             .2, .3, .8, .7, tint, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
                 }
             }
