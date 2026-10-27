@@ -1,6 +1,6 @@
 # Appliance confirmation and permissions correction
 
-Correction implemented and native qualification completed, 2026-10-27. Clean-source packaging is the final gate; its identity will be recorded after the source-bearing commit. Pending package rows are not passes.
+Correction, native qualification and clean-source packaging completed on 2026-10-27. Source-bearing commit: **`a070fae8a61aa15301777580b926f83648c46e02`** on `patch-19`. The subsequent local documentation-only record commit does not change the code or the JAR source identity.
 
 ## Contract and source
 
@@ -30,7 +30,8 @@ The shared warning display adds typed action and mode fields. Open-warning, Conf
 - **Native dedicated/client checks passed.** All four material/kind warnings were opened through real held-axe use and the registered network path. Cancel, Escape and dev-only F8 removal of an already-open view preserved installation/fuel/items. Across the Escape interval, the same committed fireplace spent exactly 1,042 fuel ticks over 1,042 server ticks while remaining ignited. Sandstone oven Confirm returned one matching deed with an undamaged axe. A permission-zero Adventure house owner could request the warning; a permission-zero creative player could not place in wilderness and retained the deed. An actual permission-2 Adventure operator placed at protected spawn (radius 16) outside every house, consuming one deed.
 - **Actual DedicatedServer restart and post-reload UI removal passed.** Saved journal explicitly contains creator/installation UUID and no House field. The new JVM preserved UUID `9f574e2f-7683-4b90-9b2c-feec355987f4`, queue 2 and paused partial 1,234. A real outlet hit opened the creative/infinite-materials copy. Demotion denied operation; restored level-2 authority then opened the real warning and Confirm returned one cobblestone fireplace deed plus exactly two tinder, without refunding the used partial. Root air and original stone support were verified. Both clients and both dedicated JVMs exited normally.
 - Native captures, actual server diagnostics, before/after state, raw inventory and restart comparisons are indexed in [native/index.json](evidence/confirmation-permissions/native/index.json). First-phase feedback was too long at the small native window size; only concise action-bar strings changed before phase two. Final readable refusal/success were recaptured. The first and final runtime maps preserve this two-class distinction. Older unrelated model/refmap warnings remain outside this correction.
-- Clean-source 0.1.9 package identity and compiled/localization/unchanged-assets comparison: pending.
+- **Clean-source normal build/package PASS** from `a070fae8a61aa15301777580b926f83648c46e02` with a clean worktree. The normal 4,595-case unit suite (560 suites, zero failures/errors, 23 existing skips) and all 33 required appliance Minecraft tests were rerun in the same successful command before `check`, `build`, `verifyDeployableJar` and `artifactIdentity` completed. `build-confirmation-clean-package.log` records BUILD SUCCESSFUL in 3m57s.
+- **Native/package linkage PASS:** all 87 recorded production classes and 180 resources match the JAR byte-for-byte, including the changed warning payloads, client/server handlers, sessions, authority classes and localization. Relative to the preceding 0.1.9 package there are seven added classes, sixteen changed entries and no removals. All art assets are unchanged; the only changed asset entry is English localization. The fuel class is identical. GameTest code/data and the F8 probe are excluded from the deployable package.
 
 No push, deployment, live-world change, version bump, art redesign or cooking is part of this correction. Historical appearance/fuel evidence is retained with its original identities; it does not substitute for new warning wire/UI evidence. Fuel schema 3, 2,400 active ticks/tinder, ten equivalents/stages and 24,000 total ticks are unchanged.
 
@@ -39,3 +40,19 @@ No push, deployment, live-world change, version bump, art redesign or cooking is
 Native capture exercised the actual request/UI/response path; no screen was constructed directly. The F8 probe closes an existing view through `removed()` and ships only in the excluded GameTest package. Exact UUID cancellation, every member/facing/legacy path, stale target/tool/owner/cavity/role changes, competing actors, payout failure and aggregate veto are covered by the focused automated fixtures; native screenshots are representative, not a claim that every combination was manually repeated. The legacy Grabby diagnostic `isAdministrator` label still includes creative by design; the recorded effective permission level and actual appliance behavior demonstrate the separate pure server-admin predicate.
 
 The supported dimension remains conventional Overworld sky. Live external rank synchronization/protection plugins were not exercised; their vetoes remain enforced. Hard-crash exactly-once payouts and a full Minecraft launch from the packaged JAR are not claimed. Runtime-to-package class/resource byte comparison is the package linkage. No qualification process remains running, and source worlds were copied rather than modified in place.
+
+## Final package and local baseline
+
+- Deployable artifact: `build/libs/britannia_mod-0.1.9-all.jar` — **37,641,200 bytes**.
+- SHA256: **`aac71c94fc13eed1692f259ac0aa5dbf1f3bca0d16ad23b99b0418028c50f03b`**.
+- Embedded identity: `mod.version=0.1.9`, `git.head=a070fae8a61aa15301777580b926f83648c46e02`, `git.branch=patch-19`, `git.dirty=false`; NeoForge metadata also declares 0.1.9.
+- GeckoLib 4.6.6 and nanohttpd 2.2.0 remain bundled. The separate thin JAR is not the deployable artifact.
+- [Exact package and entry comparison](evidence/confirmation-permissions/package.json), [final unit counts](evidence/confirmation-permissions/unit-results.json), [native evidence](evidence/confirmation-permissions/native/index.json), [lifecycle](evidence/confirmation-permissions/lifecycle.json), [full local log hashes](evidence/confirmation-permissions/log-index.json).
+
+Actual clean-source command:
+
+```powershell
+.\gradlew.bat test runGameTestServer build artifactIdentity -PgameTestNamespaces=britannia_appliances -PgameTestRunDirectory=build/confirmation-package-gametest --no-configuration-cache --console=plain
+```
+
+The source commit was clean before that command and remained clean through artifact verification. This subsequent record changes documentation/evidence only, so the JAR correctly embeds the source-bearing commit above rather than the later record commit. Do not rebuild merely to embed the documentation SHA. The next feature can start from the committed local baseline within the qualified scope and limits above. No push, merge into another branch, deployment, live-world change or next feature occurred.

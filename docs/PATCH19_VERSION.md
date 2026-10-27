@@ -1,5 +1,7 @@
 # Patch 19 version policy
 
+Latest local 0.1.9 package: appliance confirmation/permissions correction, clean source `a070fae8a61aa15301777580b926f83648c46e02`, 37,641,200 bytes, SHA256 `aac71c94fc13eed1692f259ac0aa5dbf1f3bca0d16ad23b99b0418028c50f03b`. See [the current correction handoff](fireplace-oven/CONFIRMATION_PERMISSIONS_HANDOFF.md) and [exact package record](fireplace-oven/evidence/confirmation-permissions/package.json). The earlier version-only package qualification below remains historical; the release/version policy is unchanged.
+
 The user's 2026-10-27 instruction supersedes earlier Patch 19 records that retained `0.1.8c`: **Patch 19 is version `0.1.9`**. Keep `mod_version=0.1.9` in `gradle.properties` for subsequent Patch 19 changes unless the user explicitly requests another version. [Repository instructions](../AGENTS.md) retain this policy for future work.
 
 Gradle uses that version for the actual built artifact, embedded build properties and NeoForge mod metadata. The deployable filename is **`build/libs/britannia_mod-0.1.9-all.jar`**. The `-thin.jar` remains a separate artifact. A branch-specific configuration check rejects a different declared or effective version on `patch-19`, including `-Pmod_version` overrides; it also tracks branch/properties changes as configuration-cache inputs.

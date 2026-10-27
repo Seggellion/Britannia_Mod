@@ -1,5 +1,7 @@
 # Fireplace/oven confirmation and permissions discovery
 
+> Historical discovery at `701d3c00409dcc559cccab7f2fdcc5ee95d17cd1`. This report was untracked then and was subsequently archived with implementation commit `a070fae8a61aa15301777580b926f83648c46e02`. Statements about discovery-only edits/uncommitted state describe that earlier task; [the corrective handoff](CONFIRMATION_PERMISSIONS_HANDOFF.md) records the implementation and qualification.
+
 2026-10-27. Discovery only; no feature implementation.
 
 ## 1. Findings and inspected checkout
