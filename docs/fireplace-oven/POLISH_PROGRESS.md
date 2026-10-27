@@ -1,0 +1,30 @@
+# Appliance polish P0â€“P3
+
+Authoritative new request: POLISH_REQUEST_20261026.txt. Baseline verified: clean `patch-19`, HEAD `962dca22e6dd0a06e3c2d13f71c375b2d20367a9`, actual checkout `tmp/medallion-patch19-port`. The previously qualified JAR embeds46206daa; older C0â€“C5 results remain historical and do not qualify this polish.
+
+| Stage | Current status |
+| --- | --- |
+| P0 inspect/pin | Current source, journal/fuel schema, material generator, geometry3 and native captures inspected; contract below adopted |
+| P1 material/proportions | Prototype 58-view native gallery complete; cake/pot and all four kinds/materials captured. Arch/front-floor refinement under verification; final native acceptance pending |
+| P2 capacity/behavior | Implemented; 101 focused tests and 24 appliance GameTests passed on first prototype. Two-JVM pending-claim restart and final behavior recordings pending |
+| P3 integrated/native | Pending; no new visual pass claimed |
+
+Baseline measurements: sandstone derived tile repeats generated source2Ã—2; cobble1Ã—1, both at128px. Current meshes restart planar UVs per occupied cell. Fireplace wood mantel is Xâˆ’1â€¦2,Y1.8125â€¦2,Z0â€¦0.25: depth0.25, forward projection0. Oven floor is Y1.875â€¦2: thickness0.125; lower clear height1.5, width2. Upper support remainsY2 and guaranteed cavity (âˆ’0.5,2,0)â€¦(1.5,3,2). Shaft is1.5square and remains unchanged. Fuel stores Queued/CurrentTicks/Ignited, up to64total units; no existing migrated-fuel pending claim field.
+
+Initial design: geometry4 new placements, freeze geometry2/3 exact meshes/collision/membership until owner removal/replacement. Mantel Zâˆ’0.225â€¦0.25 gives depth0.475 (1.9Ã—), preserving its back, width and thickness. Oven floor thickens downward toY1.5â€¦2 (0.5thick), leaving lower clear height1.125 and support/cavity unchanged. New oven flame envelope stays belowY1.5. All changed cells receive the existing full-footprint authorization/entity checks.
+
+Materials reuse the actual retained generated source/runtime PNGs; no new concept image or shared world-texture overwrite. Bake a shared world-coordinate masonry convention with coherent vertical courses across cells/shaft segments and isotropic apparent scale factors: sandstone2.5Ã—, cobble initial1.35Ã— (refine only after native review). Arches receive intentional cut-stone treatment independent from wall coursing; baking floor keeps its own material.
+
+Fuel schema2: authoritative remaining ticks=current+6000Ã—queued, long arithmetic, cap24000; whole tinder admission only when6000fits. Legacy schema validates the old bounded64unit invariant, preserves current partial, trims queue to floor((24000-current)/6000), and persists excess whole tinder as bounded PendingTinder. No load-time drops. Owner shift-empty interaction may extinguish and claim pending tinder through existing all-or-none delivery; successful claim clears once, failed payout preserves claim. Owner removal includes queued+pending whole tinder exactly once; rollback snapshots include pending. No arbitrary hard-crash transaction guarantee.
+
+Normalized live target=10Ã—remaining/24000, integer stage=ceil(target) with positive ember floor until exact exhaustion. Cold wood has zero heat/flame/smoke. Distinct procedural temporal bands will vary ignition locations, pauses, tongue breakup/rise and ember pulse using continuous transitions, beyond scale/speed/tint changes. Existing64distinct animated source frames remain available; no per-tick terrain mesh regeneration.
+
+Comparable baseline captures: both material cake views in appliance-corrective2-20261027T002054Z-28a101ed; 96wall/facing views in appliance-corrective3-20261027T004240Z-ec07f709; final native medium/high recordings and dedicated1/5/10same-camera stoking frames are indexed in C5_HANDOFF.md. New P1/P3 evidence must pin its own source/resources and graphics/camera state.
+
+No push/merge/deploy/version/live-world/backend changes; cooking/temperature deferred. Direct Gradle/resource workflows, isolated marked worlds, one graphical client at a time, no classpath rebuild while clients/servers run. Chrome only if browser testing is needed.
+
+P1 prototype evidence: `run/appliance-polish-native/screenshots/appliance-corrective2-20261027T034715Z-cba6a544/manifest.json` completed58/58, geometry4 resource SHA256 `51b3f69834077664b9445f70c528e3a9b5d1b668cc53a5307fd327b21e5e43bc`. Compiled source snapshot: `build/appliance-polish-p1-source.json`. Sandstone front mapped view inspected:2.5× larger courses; cake visibly fits in the preserved upper oven cavity. The initial arch looked continuous, so final candidate adds recessed1/16-block joints and independent angular/radial coordinates per stone. Floor edge/sides now retain the dedicated baking-stone material, underside dedicated fire-floor. This refinement has not yet received a native visual pass. Prototype gallery saved/exited normally; no build occurred while its client was alive.
+
+Verification logs: `build-appliance-polish-focused-gametest-assertions.log` passed101 focused tests/0 failed and24 required GameTests. Earlier compile/assertion failures remain recorded with their fixes; these counts do not reuse historical C0–C5 results. Current two-JVM lifecycle test now migrates legacy63 queued +4321 paused ticks to3 queued +60 pending, saves actual Anvil/journal files, and checks owner claim/reload/removal conservation after restart. Native recording helpers are excluded from the production jar.
+
+P2 restart proof passed in two separate real JVMs (`build-appliance-polish-lifecycle-write.log`, `build-appliance-polish-lifecycle-read.log`): four actual Anvil/SavedData installations preserve4321paused ticks +3queued +60pending; a different current owner claims60 once, serialized acknowledgment/repeated use pays0, relight consumes37exact ticks, axe returns3more whole tinder and one matching deed, and every original block/roof BottomTexture is restored. No arbitrary hard-crash atomicity claim. Scoped resource validation passed0errors/0warnings (`build-appliance-polish-resource-check.log`); all three asset generators passed exact-byte `--verify`.

@@ -25,7 +25,7 @@ class ApplianceCorrectedGeometryTest {
 
     @Test
     void lowerAndUpperOvenClearWidthsAreTwoBlocksInEveryFacing() {
-        var layout = ApplianceCorrectedGeometry.body(ApplianceKind.OVEN);
+        var layout = ApplianceCorrectedGeometry.body(ApplianceKind.OVEN,3);
         for (Direction facing : FACINGS) {
             List<AABB> boxes = placedBoxes(layout, facing);
             var sample = localPoint(.5, 1.125, 1.25, facing);
@@ -46,7 +46,7 @@ class ApplianceCorrectedGeometryTest {
 
     @Test
     void ovenContentAndAccessRemainRealUnownedCellsWithAFullSupportAtY2() {
-        var layout = ApplianceCorrectedGeometry.body(ApplianceKind.OVEN);
+        var layout = ApplianceCorrectedGeometry.body(ApplianceKind.OVEN,3);
         for (Direction facing : FACINGS) {
             var occupied = new HashSet<BlockPos>();
             for (var row : layout) occupied.add(rotatedOffset(row.offset(), facing));
@@ -63,7 +63,7 @@ class ApplianceCorrectedGeometryTest {
 
     @Test
     void grilleIsRealNarrowGeometryRatherThanAnInvisibleSolidDoor() {
-        List<AABB> boxes = placedBoxes(ApplianceCorrectedGeometry.body(ApplianceKind.OVEN), Direction.NORTH);
+        List<AABB> boxes = placedBoxes(ApplianceCorrectedGeometry.body(ApplianceKind.OVEN,3), Direction.NORTH);
         assertTrue(boxes.stream().anyMatch(box -> box.contains(.15625, 1, .09)), "expected an actual thin grille bar");
         assertFalse(boxes.stream().anyMatch(box -> box.contains(.25, 1, .09)), "gap between grille bars became solid");
         assertFalse(boxes.stream().anyMatch(box -> box.contains(.5, 1, 1)), "firebox interior became a full cube");
@@ -71,7 +71,7 @@ class ApplianceCorrectedGeometryTest {
 
     @Test
     void projectingFireplaceHearthIsThreeWideHalfForwardAndQuarterThickInEveryFacing() {
-        var hearth = ApplianceCorrectedGeometry.body(ApplianceKind.FIREPLACE).stream()
+        var hearth = ApplianceCorrectedGeometry.body(ApplianceKind.FIREPLACE,3).stream()
                 .filter(row -> row.offset().getY() == 0 && row.offset().getZ() == -1).toList();
         assertEquals(3, hearth.size(), "front fragments must have their own real membership");
         for (Direction facing : FACINGS) {
@@ -93,7 +93,7 @@ class ApplianceCorrectedGeometryTest {
     @Test
     void shaftAndOutletHaveExactOneAndAHalfSquareBoundsAndAnOpenThreeQuarterThroat() {
         for (boolean terminal : new boolean[]{false, true}) for (Direction facing : FACINGS) {
-            var layout = ApplianceCorrectedGeometry.shaft(terminal);
+            var layout = ApplianceCorrectedGeometry.shaft(terminal,3);
             assertEquals(9, layout.size());
             List<AABB> boxes = placedBoxes(layout, facing);
             assertBox(new AABB(-.25, 0, -.25, 1.25, 1, 1.25), bounds(boxes));
@@ -110,7 +110,7 @@ class ApplianceCorrectedGeometryTest {
 
     @Test
     void terminalHasOnlyASameHeightOpenAnnulusWithoutLipLidCrownOrBottom() {
-        var layout = ApplianceCorrectedGeometry.shaft(true);
+        var layout = ApplianceCorrectedGeometry.shaft(true,3);
         double topArea = 0;
         for (var row : layout) for (var face : ApplianceCorrectedGeometry.piece(row.piece()).faces()) {
             List<ApplianceCorrectedGeometry.Vertex> vertices = face.vertices();
@@ -127,7 +127,7 @@ class ApplianceCorrectedGeometryTest {
             }
         }
         assertEquals(1.5 * 1.5 - .75 * .75, topArea, EPSILON);
-        for (var row : ApplianceCorrectedGeometry.shaft(false)) {
+        for (var row : ApplianceCorrectedGeometry.shaft(false,3)) {
             for (var face : ApplianceCorrectedGeometry.piece(row.piece()).faces()) {
                 double minY = face.vertices().stream().mapToDouble(ApplianceCorrectedGeometry.Vertex::y).min().orElseThrow();
                 double maxY = face.vertices().stream().mapToDouble(ApplianceCorrectedGeometry.Vertex::y).max().orElseThrow();
@@ -167,8 +167,8 @@ class ApplianceCorrectedGeometryTest {
     @Test
     void flatAndAllSlopeProfilesKeepAContinuousBoundedCoreAcrossThreeCellRows() {
         List<List<ApplianceCorrectedGeometry.PlacedPiece>> profiles = new ArrayList<>();
-        profiles.add(ApplianceCorrectedGeometry.profile(null));
-        for (Direction slope : FACINGS) profiles.add(ApplianceCorrectedGeometry.profile(slope));
+        profiles.add(ApplianceCorrectedGeometry.profile(null,3));
+        for (Direction slope : FACINGS) profiles.add(ApplianceCorrectedGeometry.profile(slope,3));
         for (var profile : profiles) {
             assertEquals(27, profile.size());
             var offsets = new HashSet<BlockPos>();
@@ -181,7 +181,7 @@ class ApplianceCorrectedGeometryTest {
                 VoxelShape actual = Shapes.empty();
                 for (AABB box : placedBoxes(profile, facing)) actual = Shapes.or(actual, Shapes.create(box));
                 VoxelShape requiredCore = Shapes.empty();
-                for (AABB box : placedBoxes(ApplianceCorrectedGeometry.shaft(false), facing)) {
+                for (AABB box : placedBoxes(ApplianceCorrectedGeometry.shaft(false,3), facing)) {
                     requiredCore = Shapes.or(requiredCore, Shapes.box(box.minX, -1, box.minZ, box.maxX, 2, box.maxZ));
                 }
                 assertFalse(Shapes.joinIsNotEmpty(requiredCore, actual, BooleanOp.ONLY_FIRST),
@@ -193,7 +193,7 @@ class ApplianceCorrectedGeometryTest {
     @Test
     void bakingSupportUsesItsOwnSurfaceMaterialAtTheRealContentFloor() {
         boolean foundBakingSurface = false;
-        for (var row : ApplianceCorrectedGeometry.body(ApplianceKind.OVEN)) {
+        for (var row : ApplianceCorrectedGeometry.body(ApplianceKind.OVEN,3)) {
             for (var face : ApplianceCorrectedGeometry.piece(row.piece()).faces()) {
                 if (!face.texture().equals("baking_floor")) continue;
                 for (var vertex : face.vertices()) assertEquals(2, row.offset().getY() + vertex.y(), EPSILON);
@@ -206,10 +206,10 @@ class ApplianceCorrectedGeometryTest {
     @Test
     void lowRoofLayoutsOwnTheExactCombinedCellsOnceAndKeepTheRoot() {
         for (ApplianceKind kind : ApplianceKind.values()) for (Direction slope : slopes()) {
-            var combined = ApplianceCorrectedGeometry.lowRoof(kind, slope);
+            var combined = ApplianceCorrectedGeometry.lowRoof(kind, slope,3);
             var expected = new HashSet<BlockPos>();
-            for (var row : ApplianceCorrectedGeometry.body(kind)) expected.add(row.offset());
-            for (var row : ApplianceCorrectedGeometry.profile(slope)) expected.add(row.offset().offset(0, 4, 1));
+            for (var row : ApplianceCorrectedGeometry.body(kind,3)) expected.add(row.offset());
+            for (var row : ApplianceCorrectedGeometry.profile(slope,3)) expected.add(row.offset().offset(0, 4, 1));
             var actual = new HashSet<BlockPos>();
             for (var row : combined) {
                 assertTrue(actual.add(row.offset()), "body/profile collision was left as duplicate membership");
@@ -231,12 +231,12 @@ class ApplianceCorrectedGeometryTest {
     @Test
     void lowRoofUnionsPreserveFloorHearthAndRealOvenContentInEveryFacing() {
         for (ApplianceKind kind : ApplianceKind.values()) for (Direction slope : slopes()) {
-            var combined = ApplianceCorrectedGeometry.lowRoof(kind, slope);
+            var combined = ApplianceCorrectedGeometry.lowRoof(kind, slope,3);
             Map<BlockPos, String> merged = new HashMap<>();
             combined.forEach(row -> merged.put(row.offset(), row.piece()));
             for (Direction facing : FACINGS) {
                 // Profile starts at root+3; every lower body/support/hearth cell must be exact.
-                for (var body : ApplianceCorrectedGeometry.body(kind)) {
+                for (var body : ApplianceCorrectedGeometry.body(kind,3)) {
                     if (body.offset().getY() >= 3) continue;
                     assertTrue(merged.containsKey(body.offset()));
                     VoxelShape before = ApplianceCorrectedGeometry.shape(List.of(body.piece()), facing);
@@ -268,7 +268,7 @@ class ApplianceCorrectedGeometryTest {
         for (ApplianceKind kind : ApplianceKind.values()) for (Direction slope : slopes()) {
             for (Direction facing : FACINGS) {
                 Map<String, List<PlanarFace>> planes = new HashMap<>();
-                for (var row : ApplianceCorrectedGeometry.lowRoof(kind, slope)) {
+                for (var row : ApplianceCorrectedGeometry.lowRoof(kind, slope,3)) {
                     for (var face : ApplianceCorrectedGeometry.piece(row.piece()).faces()) {
                         List<double[]> points = new ArrayList<>();
                         for (var point : face.vertices()) points.add(localPoint(row.offset().getX() + point.x(),

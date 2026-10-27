@@ -89,7 +89,7 @@ public final class ApplianceCaptureClient {
         Suite suite = null;
         try {
             Minecraft mc = Minecraft.getInstance();
-            require(allowedWorld(mc), "Use an unpublished singleplayer Overworld named Appliance…");
+            require(allowedWorld(mc), "Use an unpublished singleplayer Overworld named Applianceâ€¦");
             suite = new Suite(mc, repairs, facings,corrective);
             suite.prepare();
             active = suite;
@@ -296,6 +296,20 @@ public final class ApplianceCaptureClient {
                     add("corrective-level"+level+"-outlet-smoke",slot,"level"+level,"cap",null,true,fixture("view "+slot+" cap"));
                 }
                 if(slot>=2)for(String content:List.of("cake","pot","clear"))close("corrective-content-"+content,slot,"level10",content,List.of(fixture("content "+slot+" "+content)));
+                add("polish-side-proportion",slot,"level10","side",slot>=2?"clear":null,true,fixture("view "+slot+" side"));
+                BlockPos root=roots[slot];
+                if(slot<2){
+                    custom("polish-mantel-depth",slot,"mantel-depth",null,
+                            new Vec3(root.getX()+3.4,root.getY()+1.7,root.getZ()-2.8),
+                            new Vec3(root.getX()+.5,root.getY()+1.9,root.getZ()),List.of());
+                }else{
+                    custom("polish-floor-underside",slot,"floor-underside","clear",
+                            new Vec3(root.getX()+2.8,root.getY()-.6,root.getZ()-2.6),
+                            new Vec3(root.getX()+.5,root.getY()+1.5,root.getZ()+.8),List.of());
+                    custom("polish-floor-top",slot,"floor-top","clear",
+                            new Vec3(root.getX()+2.7,root.getY()+2.1,root.getZ()-2.6),
+                            new Vec3(root.getX()+.5,root.getY()+2,root.getZ()+1.2),List.of());
+                }
                 close("corrective-extinguished",slot,"loaded",null,List.of(fixture("state "+slot+" extinguished")));
                 add("corrective-owner-restoration",slot,null,"inside",null,false,fixture("redeed "+slot),fixture("view "+slot+" inside"));
             }
@@ -596,7 +610,7 @@ public final class ApplianceCaptureClient {
             }
             require("COMMITTED".equals(row.get("status").getAsString()) && !row.get("dirty").getAsBoolean()
                             && row.get("controller_present").getAsBoolean(), "Unreconciled controller/route before capture");
-            if(corrective>0)require(row.get("geometry_version").getAsInt()==3,"Corrective frame was not normally replaced with geometry3");
+            if(corrective>0)require(row.get("geometry_version").getAsInt()>=3,"Corrective frame was not normally replaced with geometry3");
             boolean ignited = row.get("ignited").getAsBoolean();
             int units = row.get("queued_tinder").getAsInt() + (row.get("current_fuel_ticks").getAsInt() > 0 ? 1 : 0);
             if ("empty".equals(step.expectedState)) require(!ignited && units == 0, "Empty/exhausted capture still has fuel/fire");
@@ -748,6 +762,10 @@ public final class ApplianceCaptureClient {
             require(Files.isRegularFile(correctiveManifest),"Missing corrective runtime resource manifest");
             byte[] corrected=Files.readAllBytes(correctiveManifest);
             JsonParser.parseString(new String(corrected,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject().entrySet().forEach(e->manifest.add(e.getKey(),e.getValue()));
+            Path polishManifest=source.getParent().resolve("polish/generated-manifest.json");
+            require(Files.isRegularFile(polishManifest),"Missing polish runtime resource manifest");
+            byte[] polished=Files.readAllBytes(polishManifest);
+            JsonParser.parseString(new String(polished,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject().entrySet().forEach(e->manifest.add(e.getKey(),e.getValue()));
             String prefix = "src/main/resources/assets/britannia_mod/";
             int checked = 0;
             JsonArray mismatch = new JsonArray();
@@ -765,6 +783,7 @@ public final class ApplianceCaptureClient {
             JsonObject result = new JsonObject(); result.addProperty("source_manifest_path", source.toString());
             result.addProperty("source_manifest_sha256", sha(raw)); result.addProperty("resolved_native_resources_checked", checked);
             result.addProperty("corrective_manifest_path",correctiveManifest.toString());result.addProperty("corrective_manifest_sha256",sha(corrected));
+            result.addProperty("polish_manifest_path",polishManifest.toString());result.addProperty("polish_manifest_sha256",sha(polished));
             result.add("resolved_resource_mismatches", mismatch); result.addProperty("qualification", "Current resource bytes match; this does not identify a clean packaged release jar");
             return result;
         }

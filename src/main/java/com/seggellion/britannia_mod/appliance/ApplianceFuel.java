@@ -3,11 +3,16 @@ package com.seggellion.britannia_mod.appliance;
 /** Server-confined tinder accounting, independent of level time and client animation. */
 public final class ApplianceFuel {
     public static final int TICKS_PER_TINDER = 6_000;
-    public static final int MAX_UNITS = 64;
+    public static final int MAX_ACTIVE_TICKS = 24_000;
+    public static final int MAX_UNITS = MAX_ACTIVE_TICKS / TICKS_PER_TINDER;
+    public static final int LEGACY_MAX_UNITS = 64;
+    public static final int MAX_PENDING_TINDER = LEGACY_MAX_UNITS - MAX_UNITS;
 
     private int queuedTinder;
     private int currentFuelTicks;
     private boolean ignited;
+    private int pendingTinder;
+    private boolean claiming;
 
     public enum Visual {
         EMPTY,
@@ -16,10 +21,15 @@ public final class ApplianceFuel {
     }
 
     /** Only queued units are refundable; currentFuelTicks belongs to an already ignited unit. */
-    public record Snapshot(int queuedTinder, int currentFuelTicks, boolean ignited) {
+    public record Snapshot(int queuedTinder, int currentFuelTicks, boolean ignited, int pendingTinder) {
+        public Snapshot(int queuedTinder, int currentFuelTicks, boolean ignited) {
+            this(queuedTinder, currentFuelTicks, ignited, 0);
+        }
         public Snapshot {
             validate(queuedTinder, currentFuelTicks, ignited);
+            if (pendingTinder < 0 || pendingTinder > MAX_PENDING_TINDER) throw new IllegalArgumentException("Invalid pending tinder claim");
         }
+        public long remainingActiveTicks() { return remainingTicks(queuedTinder, currentFuelTicks); }
     }
 
     public ApplianceFuel() {
@@ -29,6 +39,7 @@ public final class ApplianceFuel {
         queuedTinder = state.queuedTinder();
         currentFuelTicks = state.currentFuelTicks();
         ignited = state.ignited();
+        pendingTinder = state.pendingTinder();
     }
 
     /** Reject malformed persisted state rather than silently replenishing or losing fuel. */
@@ -40,9 +51,37 @@ public final class ApplianceFuel {
         return new ApplianceFuel(state);
     }
 
+    /** One-time schema1 migration. Current partial is never converted into a whole refund. */
+    public static ApplianceFuel migrateLegacy(int queued, int current, boolean ignited) {
+        if (queued < 0 || queued > LEGACY_MAX_UNITS || current < 0 || current > TICKS_PER_TINDER
+                || queued + (current > 0 ? 1 : 0) > LEGACY_MAX_UNITS || ignited && current == 0)
+            throw new IllegalArgumentException("Invalid legacy appliance fuel");
+        int admitted = Math.min(queued, (MAX_ACTIVE_TICKS - current) / TICKS_PER_TINDER);
+        return restore(new Snapshot(admitted, current, ignited, queued - admitted));
+    }
+
+    /** The single authoritative overflow-safe active budget. Pending claims are excluded. */
+    public static long remainingTicks(int queued, int current) {
+        if (queued < 0 || current < 0) throw new IllegalArgumentException("Negative fuel");
+        return Math.addExact((long) current, Math.multiplyExact((long) queued, TICKS_PER_TINDER));
+    }
+    public long remainingActiveTicks() { return remainingTicks(queuedTinder, currentFuelTicks); }
+    public int pendingTinder() { return pendingTinder; }
+
+    /** Normal-operation idempotence, including refused/reentrant delivery; not hard-crash atomicity. */
+    public boolean claimPending(java.util.function.IntPredicate deliver) {
+        if (pendingTinder == 0 || claiming) return false;
+        claiming = true;
+        try {
+            if (!deliver.test(pendingTinder)) return false;
+            pendingTinder = 0;
+            return true;
+        } finally { claiming = false; }
+    }
+
     /** The caller consumes one held tinder only when this returns true. */
     public boolean addTinder() {
-        if (units() >= MAX_UNITS) {
+        if (remainingActiveTicks() > MAX_ACTIVE_TICKS - TICKS_PER_TINDER) {
             return false;
         }
         queuedTinder++;
@@ -122,7 +161,7 @@ public final class ApplianceFuel {
     }
 
     public Snapshot snapshot() {
-        return new Snapshot(queuedTinder, currentFuelTicks, ignited);
+        return new Snapshot(queuedTinder, currentFuelTicks, ignited, pendingTinder);
     }
 
     private void takeQueuedUnit() {
@@ -133,7 +172,7 @@ public final class ApplianceFuel {
     private static void validate(int queued, int current, boolean ignited) {
         if (queued < 0 || queued > MAX_UNITS
                 || current < 0 || current > TICKS_PER_TINDER
-                || queued + (current > 0 ? 1 : 0) > MAX_UNITS
+                || remainingTicks(queued, current) > MAX_ACTIVE_TICKS
                 || ignited && current == 0) {
             throw new IllegalArgumentException("Invalid appliance tinder state");
         }

@@ -47,7 +47,7 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
             MultiBufferSource buffers, int packedLight, int packedOverlay) {
         if (entity.isRemoved() || entity.getLevel() == null
                 || !(entity.getBlockState().getBlock() instanceof AppliancePartBlock part)
-                || entity.geometryVersion != 2 && entity.geometryVersion != 3) return;
+                || entity.geometryVersion != 2 && entity.geometryVersion != 3 && entity.geometryVersion != 4) return;
         double units = entity.predictedFuelUnits(partialTick);
         boolean burning = entity.effectsBurning() && Double.isFinite(units) && units > 0;
         long tick = entity.getLevel().getGameTime();
@@ -194,7 +194,7 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
                 quad(pose, vertices, coal, lowA, lowB, topB, topA, 0, 0, 1, 1, 0xffb2a99f, light, overlay);
                 triangle(pose, vertices, coal, center, topA, topB, 0xff9c938b, light, overlay);
                 if (burning && (side + index) % 3 != 0) {
-                    int tint = emberColor(time, seed + index * 1.71);
+                    int tint = emberColor(time, seed + index * 1.71,woodUnits);
                     Point glowCenter = new Point(x, center.y() + .002, z);
                     Point glowA = new Point(x + (topA.x() - x) * .72, center.y() + (topA.y() - center.y()) * .72 + .002, z + (topA.z() - z) * .72);
                     Point glowB = new Point(x + (topB.x() - x) * .66, center.y() + (topB.y() - center.y()) * .66 + .002, z + (topB.z() - z) * .66);
@@ -235,7 +235,10 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
     }
 
     private static int emberColor(double time, double seed) {
-        double pulse = .5 + .5 * Math.sin(time * .105 + seed);
+        return emberColor(time,seed,5);
+    }
+    private static int emberColor(double time,double seed,double intensity){
+        double pulse = ApplianceFireShape.emberPulse(intensity,time,seed);
         return 0xffff0000 | ((int) (100 + 68 * pulse) << 8) | (int) (14 + 26 * pulse);
     }
 
@@ -246,6 +249,7 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
         double fill = ApplianceFireShape.smooth((volume.intensity() - 5) / 5);
         double topV = .25 * fill, bottomV = 1 - .02 * fill;
         for (int tongue = 0; tongue < ApplianceFireShape.TONGUES; tongue++) {
+            if(ApplianceFireShape.tonguePresence(volume.intensity(),tongue,time,seed)<.003)continue;
             TextureAtlasSprite sprite = tongue % 2 == 0 ? fire : depth;
             for (int ring = 0; ring < ApplianceFireShape.RINGS - 1; ring++) {
                 double lower = ring / (double) (ApplianceFireShape.RINGS - 1);

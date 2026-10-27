@@ -118,9 +118,9 @@ class ApplianceFuelTest {
     }
 
     @Test
-    void loadedAndPartialUnitsTogetherCannotExceed64() {
+    void activeAndQueuedTimeCannotExceedTwentyMinutes() {
         var fuel = new ApplianceFuel();
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < 4; i++) {
             assertTrue(fuel.addTinder());
         }
         var full = fuel.snapshot();
@@ -128,33 +128,33 @@ class ApplianceFuelTest {
         assertEquals(full, fuel.snapshot());
         fuel.ignite();
         burn(fuel, 1);
-        assertEquals(64, fuel.units());
-        assertEquals(63, fuel.queuedTinder());
+        assertEquals(4, fuel.units());
+        assertEquals(3, fuel.queuedTinder());
         assertFalse(fuel.addTinder(), "a partial active unit still occupies capacity");
         burn(fuel, 5_999);
-        assertEquals(63, fuel.units());
+        assertEquals(3, fuel.units());
         assertTrue(fuel.addTinder());
-        assertEquals(64, fuel.units());
+        assertEquals(4, fuel.units());
     }
 
     @Test
     void snapshotRoundtripCannotAddOfflineTimeOrResetCurrentUnit() {
-        var original = ApplianceFuel.restore(5, 1_234, true);
+        var original = ApplianceFuel.restore(2, 1_234, true);
         var saved = original.snapshot();
         var reloaded = ApplianceFuel.restore(saved);
         assertEquals(saved, reloaded.snapshot());
         burn(reloaded, 1_233);
         assertEquals(1, reloaded.currentFuelTicks());
-        assertEquals(5, reloaded.queuedTinder());
+        assertEquals(2, reloaded.queuedTinder());
         assertEquals(1_234, original.currentFuelTicks(), "snapshot restoration is independent");
     }
 
     @Test
     void teardownRefundIsQueueOnlyIncludingWhenCurrentWasExtinguished() {
-        var fuel = ApplianceFuel.restore(4, 6_000, true);
+        var fuel = ApplianceFuel.restore(3, 6_000, true);
         fuel.extinguish();
-        assertEquals(4, fuel.queuedTinder());
-        assertEquals(5, fuel.units());
+        assertEquals(3, fuel.queuedTinder());
+        assertEquals(4, fuel.units());
         assertEquals(6_000, fuel.currentFuelTicks(), "ignited current cannot turn into refundable new tinder");
     }
 
@@ -167,5 +167,46 @@ class ApplianceFuelTest {
         assertThrows(IllegalArgumentException.class, () -> ApplianceFuel.restore(64, 1, false));
         assertThrows(IllegalArgumentException.class, () -> ApplianceFuel.restore(1, 0, true));
         assertThrows(IllegalArgumentException.class, () -> ApplianceFuel.restore(0, 0, true));
+    }
+
+    @Test void partialRoomRejectsWholeTinderWithoutChangingAnything() {
+        var fuel=ApplianceFuel.restore(3,5999,true);
+        assertEquals(23999,fuel.remainingActiveTicks());var before=fuel.snapshot();
+        assertFalse(fuel.addTinder());assertEquals(before,fuel.snapshot());
+        burn(fuel,5999);assertEquals(18000,fuel.remainingActiveTicks());
+        assertTrue(fuel.addTinder());assertEquals(24000,fuel.remainingActiveTicks());
+        burn(fuel,24000);assertEquals(0,fuel.remainingActiveTicks());assertFalse(fuel.ignite());
+    }
+    @Test void allLegacyQueueAndPartialBoundariesMigrateWithoutLostOrHiddenFuel() {
+        for(int c:new int[]{0,1,27,3000,5999,6000})for(int q=0;q<=64-(c>0?1:0);q++) {
+            var fuel=ApplianceFuel.migrateLegacy(q,c,c>0);
+            assertEquals(c,fuel.currentFuelTicks());
+            assertEquals(c>0,fuel.ignited());
+            assertTrue(fuel.remainingActiveTicks()<=24000);
+            assertEquals(ApplianceFuel.remainingTicks(q,c),fuel.remainingActiveTicks()+6000L*fuel.pendingTinder());
+            var reloaded=ApplianceFuel.restore(fuel.snapshot());assertEquals(fuel.snapshot(),reloaded.snapshot());
+            int pending=fuel.pendingTinder();int[] delivered={0};
+            assertFalse(reloaded.claimPending(n->false));assertEquals(pending,reloaded.pendingTinder());
+            assertEquals(pending>0,reloaded.claimPending(n->{delivered[0]+=n;assertFalse(reloaded.claimPending(k->true));return true;}));
+            assertEquals(pending,delivered[0]);assertEquals(0,reloaded.pendingTinder());
+            assertFalse(ApplianceFuel.restore(reloaded.snapshot()).claimPending(n->true));
+        }
+    }
+    @Test void migrationCurrentUnitIsNeverAWholeRefundOrActiveReserve() {
+        var fuel=ApplianceFuel.migrateLegacy(63,4321,true);
+        assertEquals(3,fuel.queuedTinder());assertEquals(60,fuel.pendingTinder());
+        assertEquals(22321,fuel.remainingActiveTicks());burn(fuel,22321);
+        assertFalse(fuel.hasWood());assertFalse(fuel.ignited());assertEquals(60,fuel.pendingTinder());
+        assertFalse(fuel.tick(true));assertFalse(fuel.ignite());
+        assertTrue(fuel.claimPending(n->n==60));assertEquals(0,fuel.pendingTinder());
+    }
+    @Test void overflowAndMalformedCurrentSchemaCannotBecomeMigratedFuel() {
+        assertEquals(12_884_901_882_000L,ApplianceFuel.remainingTicks(Integer.MAX_VALUE,0));
+        assertThrows(IllegalArgumentException.class,()->ApplianceFuel.restore(Integer.MAX_VALUE,0,false));
+        assertThrows(IllegalArgumentException.class,()->ApplianceFuel.migrateLegacy(Integer.MAX_VALUE,0,false));
+        assertThrows(IllegalArgumentException.class,()->ApplianceFuel.restore(new ApplianceFuel.Snapshot(0,0,false,61)));
+        var fuel=ApplianceFuel.migrateLegacy(64,0,false);
+        assertThrows(IllegalStateException.class,()->fuel.claimPending(n->{throw new IllegalStateException("blocked");}));
+        assertEquals(60,fuel.pendingTinder());assertEquals(24000,fuel.remainingActiveTicks());
     }
 }

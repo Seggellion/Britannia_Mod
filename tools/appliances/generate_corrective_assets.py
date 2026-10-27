@@ -460,7 +460,14 @@ def build(source):
             output[TEXTURE + f"{material}_{name}.png"] = texture_bytes(image)
         aliases = {name: f"britannia_mod:block/appliance/corrective/{material}_{name}" for name in ("stone", "inner", "baking_floor", "fire_floor")}
         aliases.update({"mantel": "britannia_mod:block/appliance/log_bark", "iron": "britannia_mod:block/appliance/iron", "particle": aliases["stone"]})
-        output[MODEL + material + "_fragment.json"] = json_bytes({"loader": "britannia_mod:appliance_fragment", "geometry": "britannia_mod:appliance/geometry_v3.json", "ambientocclusion": False, "textures": aliases})
+        # Geometry4 uses these aliases; geometry3 keeps exactly its original pixels/UVs.
+        aliases.update({"polish_"+name:value for name,value in list(aliases.items()) if name!="particle"})
+        aliases["arch"]=aliases["baking_floor"]
+        aliases["polish_arch"]=aliases["baking_floor"]
+        polish_source = ROOT / "content/appliances/polish/geometry-v4.json"
+        convention = json.loads(polish_source.read_text())["materials"]["coordinate_convention"] if polish_source.exists() else {}
+        scale = convention.get(material+"_linear_scale", 2.5 if material=="sandstone" else 1.35)
+        output[MODEL + material + "_fragment.json"] = json_bytes({"loader": "britannia_mod:appliance_fragment", "geometry": "britannia_mod:appliance/geometry_v3.json", "masonry_scale": scale, "ambientocclusion": False, "textures": aliases})
         output[ASSETS + f"blockstates/{material}_appliance_fragment.json"] = json_bytes({"variants": {"": {"model": "britannia_mod:block/appliance/corrective/" + material + "_fragment"}}})
         output[ASSETS + f"blockstates/{material}_appliance_baking_floor.json"] = json_bytes({"variants": {"": {"model": "britannia_mod:block/appliance/corrective/" + material + "_fragment"}}})
         for kind in ("fireplace", "oven"):
@@ -469,6 +476,7 @@ def build(source):
             output[MODEL + variant + "_root.json"] = json_bytes({
                 "loader": "britannia_mod:appliance_fragment",
                 "geometry": "britannia_mod:appliance/geometry_v3.json",
+                "masonry_scale": scale,
                 "legacy": f"britannia_mod:block/appliance/{variant}/part_1",
                 "ambientocclusion": False, "textures": aliases,
             })
@@ -519,7 +527,7 @@ def verify_geometry(library):
         for face in piece["faces"]:
             face_count += 1
             assert len(face["vertices"]) == 4
-            assert face["texture"] in {"stone", "inner", "baking_floor", "fire_floor", "mantel", "iron"}
+            assert face["texture"] in {"stone", "inner", "baking_floor", "fire_floor", "mantel", "iron", "arch"}
             for vertex in face["vertices"]:
                 assert all(0 <= value <= 1 for value in vertex[:3]), (name, vertex)
                 assert all(0 <= value <= 16 for value in vertex[3:]), (name, vertex)

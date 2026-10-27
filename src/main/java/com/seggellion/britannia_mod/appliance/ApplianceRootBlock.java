@@ -13,7 +13,7 @@ public final class ApplianceRootBlock extends AppliancePartBlock implements Enti
     public ApplianceRootBlock(ApplianceVariant variant) { super(variant); }
     @Override protected void createBlockStateDefinition(net.minecraft.world.level.block.state.StateDefinition.Builder<net.minecraft.world.level.block.Block,BlockState> b){super.createBlockStateDefinition(b);b.add(FIRE_LEVEL);}
     @Override protected net.minecraft.world.phys.shapes.VoxelShape getShape(BlockState s,net.minecraft.world.level.BlockGetter l,BlockPos p,net.minecraft.world.phys.shapes.CollisionContext c){
-        if(l.getBlockEntity(p) instanceof ApplianceBlockEntity a&&a.geometryVersion==3)return ApplianceCorrectedGeometry.shape(java.util.List.of(a.geometryPiece==null?ApplianceCorrectedGeometry.rootPiece(variant.kind()):a.geometryPiece),s.getValue(FACING));
+        if(l.getBlockEntity(p) instanceof ApplianceBlockEntity a&&a.geometryVersion>=3)return ApplianceCorrectedGeometry.shape(java.util.List.of(a.geometryPiece==null?ApplianceCorrectedGeometry.rootPiece(variant.kind(),a.geometryVersion):a.geometryPiece),s.getValue(FACING));
         return super.getShape(s,l,p,c);
     }
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new ApplianceBlockEntity(pos, state); }

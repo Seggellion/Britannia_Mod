@@ -1,0 +1,90 @@
+Continue the UltimaCraft appliance project on patch-19. Implement and verify this polish pass for cobblestone and sandstone fireplaces and ovens. These are corrections to the existing implementation, not a new discovery exercise. My newer instructions below supersede conflicting earlier defaults.
+1. Verify current state before editing
+Read applicable repository instructions, the existing fireplace/oven playbook, the visual/fire-level correction prompt if present, and current docs/fireplace-oven/ progress, decisions, evidence and acceptance records. Inspect current source, editable geometry/material sources, generators, persisted fuel schema, fire-level mapping, rendering and native captures.
+
+Verify branch, HEAD, worktree and status. Remain in the actual patch-19 checkout, preserve unrelated edits and do not reset to historical commits. Do not assume previous commit IDs, test counts, artwork, dimensions or qualification status are still current. Record the actual baseline and use comparable before/after camera views.
+
+Preserve existing working features: all four kind/material variants; usable upper oven content space; the dedicated oven-floor material; owner axe re-deeding and exact construction-block restoration; tinder creation/loading and flint-and-steel ignition; hearths; stage-linked chimney smoke; and the enlarged negatively offset 1.5-block chimney with its straight open termination. Cooking and temperature simulation remain deferred.
+2. Sandstone: substantially larger bricks and corrected UV alignment
+The sandstone bricks are too small. Increase their apparent physical dimensions by approximately 2–3×, using about 2.5× the current linear brick size as the first visual iteration. This means fewer, larger bricks across the same surface, not a higher-resolution PNG with the same apparent pattern size. Preserve believable brick proportions and mortar thickness; do not stretch only the horizontal axis or blur enlarged pixels.
+
+Texture alignment is wrong on both fireplaces and ovens. Audit and fix UV origins, orientation, repeat scale and seams across exterior faces, corners, front jambs, shoulders/hoods, arches, mantels, bases and chimney joins. Apply equivalent alignment checks to both materials, not sandstone alone. Keep masonry courses coherent across split block meshes and repeated chimney segments; neighboring faces must not randomly restart, mirror or rotate their pattern. Curved/stepped arch geometry needs intentional masonry/UV treatment rather than the wall texture stretched across every thin wedge.
+
+Define a shared material-coordinate/texel-density convention and implement it in the editable source/generator, not only hand-edited generated outputs. Distinguish intentional corner returns and arch cuts from accidental seams. Avoid oversized stones wrapping nonsensically around edges, cut-off mortar strips, repeated black line artifacts and inconsistent front/side stone sizes.
+
+Use the approved reference-guided material direction from the prior correction. Reuse/edit appliance-specific generated materials and retain their provenance. Do not overwrite sandstone textures shared by unrelated world blocks. If additional image editing/generation is needed, use the existing reference inputs and actual available image tools; integrate real runtime material outputs, not a concept picture. Judge scale on the mapped model in Minecraft with the player/block grid visible.
+3. Cobblestone: moderately larger stones
+Cobblestones are also too small, but need a subtler change than sandstone. Start around 1.25–1.5× the current linear stone size, approximately 1.35× initially, and refine in native views. Preserve a recognizable cobblestone appearance and readable mortar without reverting to the earlier excessively large rounded-boulder look.
+
+Keep scale coherent across fireplace, oven, hearth, applicable trims, and chimney. Different functional surfaces may retain their own material: do not automatically turn the oven baking floor into exterior cobblestone. Correct the same UV alignment issues on both appliance kinds. Report the final physical scale change for each material; image dimensions alone are not evidence that stones became larger.
+4. Fireplace mantel: almost twice as deep
+The mantel shelf above the fireplace opening is too shallow. Increase its front-to-back depth to approximately 1.8–2.0× the current measured depth, with the additional projection primarily extending toward the viewer. Preserve its back connection to the body, silhouette, appropriate thickness and existing material. Do not substitute vertical thickness or width for depth, extend it invisibly into the back wall, or mistake the lower hearth for the mantel.
+
+Apply to both fireplace materials. Measure and record before/after shelf depth and forward projection. Update all affected mesh fragments, UVs, outline/collision as appropriate, and placement envelope/clearance checks. Check nearby blocks/entities, all four facings, chunk-edge rendering, and complete owner re-deeding. Never silently expand an existing installation into an unrelated occupied space; use the project's geometry-version/validated-upgrade policy if the new projection changes physical occupancy.
+5. Ovens: shorter firebox and thicker floor above it
+Both ovens have an excessively tall lower firebox and a thin, visually insubstantial floor separating fire from the upper chamber. Reduce the lower opening's clear height and visibly thicken the actual separating oven floor/sill. Preserve its previously corrected width: lower and upper clear opening widths must still match.
+
+Prefer thickening the floor downward into the lower firebox, keeping the upper cooking/support surface and usable content volume stable. Do not simply lower the upper chamber's ceiling or raise its support surface until content stops fitting. Choose the final thickness from the reference and native review; report before/after lower clear height and actual floor thickness rather than inventing a binding block measurement in advance.
+
+Update underside/front edge/side faces, dedicated floor texture mapping, support and collision, content-placement transforms, flame/wood envelopes and interaction hit paths. A thicker-looking front strip with an unchanged paper-thin slab behind it is insufficient. Retain a believable broad, low combustion chamber with accessible visible wood/fire, and preserve real placement/rendering of cake, pots and future content blocks above it.
+
+Scale and reposition oven combustion to the new lower volume. At maximum stage, flames and tinder occupy that usable lower firebox without penetrating the thickened floor, covering the food area or leaking through masonry. Keep oven fire appropriately smaller than fireplace fire.
+6. Total burn capacity: 20 minutes
+Interpret 20 minutes as the maximum total remaining burn time stored in an appliance, including the current partial tinder unit and queued tinder. It is not 20 minutes per tinder, not just a display limit, and not a session limit that resets on ignition or reload.
+
+Retain five minutes per tinder: 6,000 active server ticks per unit, with a hard total capacity of 24,000 active ticks at nominal 20 TPS. This supersedes the former 64-unit burn reserve. No offline/wall-clock catch-up is introduced. Unloaded, extinguished or invalid installations retain the existing pause policy; lag may make simulation minutes longer in wall-clock time.
+
+Implement:
+- One authoritative overflow-safe calculation of remaining active plus queued fuel, used by feed validation, persistence, fire level, UI/query and tests.
+- Accept one whole tinder only when a full additional 6,000 ticks fits. Otherwise leave the held item unchanged and explain that capacity is reached or there is insufficient room. Do not consume a full tinder for a truncated amount, silently waste fuel, or extend above 24,000.
+- Feeding while lit extends duration smoothly; flint-and-steel ignition, extinguish/reignite, save/reload and invalid-flue recovery never reset or replenish time.
+- A cold empty appliance can accept four units for exactly 20 minutes. A partially burned appliance may have room for less than another whole unit even though its remaining time is below 20 minutes. Keep that distinction honest in feedback.
+- No hidden old reserve may remain available after the new cap or generate fire beyond it.
+Fuel migration and refunds
+Inspect existing saves and pending refund/removal records. Preserve the current partial unit, trim only excess whole queued units to fit the cap, and retain excess tinder as an owner-claimable, persisted refund rather than silently deleting it or forcing drops during chunk load. With current-unit remaining ticks c, an initial queue bound is floor((24,000 - c) / 6,000); use the actual schema and invariants, including cold queued-only installations.
+
+Do not rerun migration refunds after restart, duplicate them on re-deeding, return an already ignited partial unit as a new tinder, or count pending refunds toward active burn capacity. Reuse existing idempotent payout/recovery infrastructure where possible. If no safe automatic payout exists, persist a clear bounded pending claim and deliver it once through owner interaction/removal. Define and test the supported normal/reload behavior; do not claim database-like atomicity across an arbitrary hard crash.
+Re-map the full 1–10 range to the new capacity
+The previous rule of one tinder corresponding roughly to one level would make level 10 unreachable with a four-unit cap. Fix that conflict deliberately. Default normalized target intensity is 10 × remainingActiveTicks / 24,000, clamped to 0–10, with an active ember floor while fuel remains and bounded visual smoothing. A full 20-minute load can reach level 10; approximately half capacity reaches level 5. Additional tinder changes the target and behavior, not only a timer label.
+
+Preserve cold-loaded wood without flames/smoke; render no active fire at actual exhaustion. Re-tune wood tiers, flame envelopes, smoke and the future heat-output query against the revised intensity mapping. Document the integer gameplay stage and interpolated visual values without prematurely extinguishing a nearly exhausted current unit.
+7. Fire stages must change behavior, not only size
+Audit the existing renderer, animation strips, wood/ember layers and stage logic. A single animation played identically at ten scales does not satisfy this requirement. Use genuinely stage-specific motion, texture/frame content or sampling, temporal cadence, flame structure, and ember behavior. Geometry scaling can supplement those changes.
+
+Use these qualitative targets as an implementation guide:
+Stage band	Required observable character
+1	Glowing ember bed, slow uneven pulsing and only occasional tiny flickers; no continuously tall fire
+2–3	Small intermittent tongues emerging from a few fuel locations, uneven ignition and pauses
+4–6	Established flame with distinct rising tongues, moderate flutter and changing gaps; stage 5 remains near the earlier medium-fire benchmark
+7–8	Vigorous combustion with more simultaneous tongues, stronger upward movement and more frequent breakup/flicker
+9–10	A broad sustained high fire filling the usable firebox, overlapping tongues with varied phases, active tip breakup and a bounded ember/spark accent if appropriate
+
+
+Do not fake variation by merely changing playback speed, tint, opacity or a scale matrix on one unchanged strip. Use different authored/generated animation content and/or demonstrably different procedural temporal behavior for the bands. Preserve at least 32 distinct frames in each flame-bearing stage-band animation sequence when separate sequences are authored; ember-only stages may use a dedicated glow animation. Retain the original high-fidelity direction, smooth loops, clean alpha and bounded rendering cost. Shared source tooling and compact atlases are preferable to ten unrelated copies of every full model.
+
+Make transitions coherent: blend/morph/crossfade through appropriate supported rendering methods, or use carefully designed state transitions that avoid a visible reset/pop. New fuel should visibly invigorate the fire; falling fuel should settle it through the behavioral bands. The authoritative target may change immediately while visible motion responds smoothly. Avoid per-tick block mesh regeneration solely to animate flames.
+
+Apply the behavior system to both kinds with distinct envelopes. Fireplace maximum remains large and immersive; oven maximum stays inside its reduced lower chamber. Keep masonry naturally shaded and content untouched. Stage-linked smoke, sound/light and future heat query must agree with actual burning and level; preserve synchronized late-join state and correct independent chimney outlets. Cooking and temperature simulation are still out of scope.
+8. Focused implementation and verification
+Use four concise polish stages and continue autonomously after checks pass:
+1. P0 — Inspect and pin: current branch/HEAD, screenshots, material/UV scale measurements, mantel/floor dimensions, fuel schema, old open qualification rows, and exact planned touchpoints.
+2. P1 — Materials and proportions: fix both materials' apparent scale/alignment, deeper mantels and lower oven openings/thicker floors; verify one representative native view early, then complete both materials/kinds.
+3. P2 — Capacity and behavior: authoritative 24,000-tick cap, safe excess-fuel migration, full-range stage mapping and genuinely distinct fire behavior; integrate level-dependent effects.
+4. P3 — Integrated qualification: run focused tests/resource checks, native visual comparisons and stage/refueling recordings; verify actual player controls, save/restart, cavity content and restoration regressions affected by these changes.
+Keep progress/decisions/acceptance concise and current under docs/fireplace-oven/. Do not reclassify earlier unverified rows as passed or repeat broad suites without a relevant reason. Use direct repository Gradle/resource workflows and disposable worlds, not the harness by default. Do not push, merge, publish/deploy, bump release versions, modify live worlds or change unrelated world textures.
+
+Minimum automated/integration coverage:
+- Four variants and facings; UV/material reference closure; generated/editable sources remain consistent; changed collision/occupancy/selection matches geometry.
+- Full 24,000-tick load; exact full-tinder admission/rejection; partial-unit room; final fuel boundary; refueling near a stage boundary; no reset on relight/reload; no overflow or negative state.
+- Legacy over-cap queue migration, current partial preservation, pending-refund restart and one-time owner claim/re-deed handling; held stack/deed conservation.
+- Reachable stage 10 at full load, stage 5 near half, stage 1 embers, zero-state cleanup; normal controls, remote/late-join level and smoke agreement.
+- Oven content still places normally above the thicker floor; fire remains below it; mantel and existing hearth collision/clearance; owner axe restores construction and does not delete placed content.
+Native evidence must include comparable front/oblique/side views of both materials and kinds; sandstone and cobble at normal gameplay distance; aligned front/corner/arch/shaft joints; the deeper fireplace mantel; oven floor top/edge/underside and shorter firebox with content visible above. Use a fixed camera and equal geometry for material comparisons.
+
+Record stage 1, 3, 5, 8 and 10 behavior from comparable cameras and at least two complete animation cycles for each demonstrated flame band. Include a real-player stoking sequence and a controlled decay sequence; isolated stage-forcing/debug shots supplement but do not prove gameplay transitions. Demonstrate that motion changes are visible even when comparing equivalent cropped flame areas, so scale alone cannot masquerade as behavior. Capture corresponding chimney smoke. Confirm current source/jar/resources, graphics settings and camera positions in the evidence manifest.
+
+If native launch/capture fails, diagnose with bounded attempts and clean up processes. Finish independent work, identify the exact blocker and leave affected visual rows unverified. Passing tests or a large screenshot count do not prove visual quality.
+
+Finish with branch/HEAD, changes for all five requests, before/after material scale and physical measurements, exact capacity/stage/refund rules, checks and outcomes, native evidence paths, remaining limitations and any still-open earlier qualification. Do not claim complete polish until the native appearance and behavioral differences have actually been observed.
+
+Begin with P0 and proceed through implementation and verification on patch-19.

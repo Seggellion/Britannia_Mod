@@ -77,3 +77,13 @@ docs/hotfixes/combined-0.1.8d/evidence/*.log -diff
 
 # Appliance qualification summaries pin exact captured/recorded byte hashes.
 docs/fireplace-oven/evidence/corrective-final/*.json -text whitespace=cr-at-eol
+
+# Geometry4 generator and evidence hashes use canonical LF JSON bytes.
+content/appliances/polish/*.json text eol=lf
+src/main/resources/assets/britannia_mod/appliance/geometry_v4.json text eol=lf
+src/main/resources/assets/britannia_mod/models/block/appliance/corrective/*.json text eol=lf
+content/appliances/corrective/generated-manifest.json text eol=lf
+content/appliances/corrective/validation.json text eol=lf
+tools/appliances/generate_corrective_assets.py text eol=lf
+tools/appliances/generate_polish_assets.py text eol=lf
+docs/fireplace-oven/POLISH_REQUEST_20261026.txt -text

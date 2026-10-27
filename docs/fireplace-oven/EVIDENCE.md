@@ -1,5 +1,7 @@
 # Evidence index
 
+Current active work: the P0–P3 appliance polish pass is tracked in [POLISH_PROGRESS.md](POLISH_PROGRESS.md). Its native appearance/behavior qualification remains pending. C0–C5 results below are historical and do not qualify geometry4, the24,000-tick cap, or new behavior.
+
 Current corrective results: **C0–C5 complete within the recorded qualified scope**. See [C5_HANDOFF.md](C5_HANDOFF.md) and [CORRECTIVE_ACCEPTANCE.md](CORRECTIVE_ACCEPTANCE.md). The checkpoint and one-block-shaft statements below remain historical; new placement uses geometry3. All qualification clients and the disposable dedicated server saved and exited normally. No push/deployment/live-world/version change.
 
 Historical earlier corrective package checkpoint (superseded by the final identity above and below): Runtime/package source `5916270e15b2081e9b77b64982648abd8999bebf`, clean at build: `build-appliance-corrective-full-build.log` passed 4,577 tests/0 failures/0 errors/23 skipped. Deployable jar SHA256 `281e8f9e2acd41df534e19003254259560fcb3a1261e2a0393e0703a7473cf76`, 37,414,367 bytes. The earlier package check verified 178 unique manifest runtime entries and no gametest/authoring/documentation entries. Scoped resource validation: zero errors/warnings, 14,217 unrelated findings suppressed.

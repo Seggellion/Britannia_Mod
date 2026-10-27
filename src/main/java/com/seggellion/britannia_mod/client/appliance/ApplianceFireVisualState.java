@@ -59,7 +59,7 @@ public final class ApplianceFireVisualState {
     }
 
     private static double bounded(double units) {
-        return Double.isFinite(units) ? Math.max(0, Math.min(10, units)) : 0;
+        return ApplianceHeat.intensityForUnits(units);
     }
 
     private static double interpolate(double previous, double current, float partial) {

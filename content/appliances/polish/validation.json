@@ -1,0 +1,50 @@
+{
+  "pieces": 753,
+  "body_cells": {
+    "fireplace": 36,
+    "oven": 34
+  },
+  "visible_quads": 7073,
+  "coplanar_pairs_checked_without_positive_area_overlap": 10693,
+  "shaft_cells": 9,
+  "profile_cells": {
+    "flat": 27,
+    "north": 27,
+    "east": 27,
+    "south": 27,
+    "west": 27
+  },
+  "oven_upper_clear_width": 2,
+  "oven_lower_clear_width_except_real_grille": 2,
+  "low_roof_cells": {
+    "fireplace": {
+      "flat": 54,
+      "north": 54,
+      "east": 54,
+      "south": 54,
+      "west": 54
+    },
+    "oven": {
+      "flat": 52,
+      "north": 52,
+      "east": 52,
+      "south": 52,
+      "west": 52
+    }
+  },
+  "native_acceptance": "Not performed. Requires representative mapped slice, roof-join and boundary review.",
+  "source_sha256": "2e3265d589cfafcc0bb74cf9cd8c1670ecddee04f62cb3534f7839f35b262c17",
+  "geometry_contract": 4,
+  "mantel_depth": 0.5,
+  "mantel_forward_projection": 0.25,
+  "oven_floor_thickness": 0.5,
+  "oven_lower_clear_height": 1.125,
+  "material_coordinates": {
+    "masonry": "World-aligned vertical courses; U follows signed face tangent, V=-worldY; top/bottom use worldX/worldZ. Clip polygons at atlas repeat boundaries before baking. No per-cell or per-segment UV reset.",
+    "cobblestone_linear_scale": 1.35,
+    "sandstone_linear_scale": 2.5,
+    "arch": "Nine separate cut-stone fronts with 1/16-block recessed mortar joints, 4% inset at each radial edge, and stone-local angular/radial UVs continuous across cell fragments. Approved quiet baking-stone grain reused; dark recessed core retains the complete structural arch.",
+    "floor": "Dedicated baking/fire-floor materials retain their own one-block coordinate scale."
+  },
+  "output_sha256": "0152ab0fba483b1921597064c666046289f3d9899727fd1cc4326e35d6425487"
+}

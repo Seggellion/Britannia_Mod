@@ -148,7 +148,7 @@ public final class ApplianceService {
             }
             public boolean initializeRoot(){
                 if(!(level.getBlockEntity(e.root) instanceof ApplianceBlockEntity root)||root.installationId!=null)return false;
-                root.installationId=e.id;root.geometryVersion=e.geometryVersion;root.geometryPiece=e.geometryVersion==3?e.cells.get(e.root).fragment().getList("Pieces",net.minecraft.nbt.Tag.TAG_STRING).getString(0):null;root.setChanged();
+                root.installationId=e.id;root.geometryVersion=e.geometryVersion;root.geometryPiece=e.geometryVersion>=3?e.cells.get(e.root).fragment().getList("Pieces",net.minecraft.nbt.Tag.TAG_STRING).getString(0):null;root.setChanged();
                 return e.id.equals(root.installationId);
             }
             public boolean verifyAll(){
@@ -245,7 +245,7 @@ public final class ApplianceService {
         return current!=null&&e.house!=null&&e.house.equals(current.getHouseUuid())&&player.getUUID().equals(current.getOwnerUuid());
     }
     static Set<BlockPos> envelope(Installation e){
-        if(e.geometryVersion==3)return ApplianceStructures.allPositions(e);
+        if(e.geometryVersion>=3)return ApplianceStructures.allPositions(e);
         Set<BlockPos> positions=new LinkedHashSet<>(e.cells.keySet());
         e.cells.forEach((p,c)->{if(c.placed().hasProperty(ApplianceChimneyBlock.SECTION)&&c.placed().getValue(ApplianceChimneyBlock.SECTION)!=ApplianceChimneyBlock.Section.SHAFT)
             for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
@@ -280,8 +280,8 @@ public final class ApplianceService {
     public static boolean validateWithBudget(ServerLevel level,Installation e){
         long[] budget=BUDGETS.computeIfAbsent(level,l->new long[]{-1,0});long now=level.getGameTime();
         if(budget[0]!=now){budget[0]=now;budget[1]=0;}
-        int cost=e.cells.size()+(level.getMaxBuildHeight()-e.terminal.getY())*(e.geometryVersion==3?9:1)+envelope(e).size();
-        if(cost>(e.geometryVersion==3?8192:1024)||budget[1]+cost>65536){e.dirty=true;e.lastValidationReads=0;return false;}
+        int cost=e.cells.size()+(level.getMaxBuildHeight()-e.terminal.getY())*(e.geometryVersion>=3?9:1)+envelope(e).size();
+        if(cost>(e.geometryVersion>=3?8192:1024)||budget[1]+cost>65536){e.dirty=true;e.lastValidationReads=0;return false;}
         budget[1]+=cost;
         int reads=0;
         boolean valid=!ApplianceStructures.get(level).quarantined()&&e.status==Status.COMMITTED&&e.terminal.getY()+10<level.getMaxBuildHeight();
@@ -294,7 +294,7 @@ public final class ApplianceService {
             BlockPos p=new BlockPos(column.getX(),y,column.getZ());if(!available(level,p)){valid=false;break sky;}
             reads++;BlockState state=level.getBlockState(p);if(!state.isAir()||!state.getFluidState().isEmpty()){valid=false;break sky;}
         }
-        if(valid&&e.geometryVersion==3){reads+=e.retained.size();valid=contactsMatch(level,e);}
+        if(valid&&e.geometryVersion>=3){reads+=e.retained.size();valid=contactsMatch(level,e);}
         if(valid&&e.geometryVersion==2)for(BlockPos p:envelope(e))if(!e.cells.containsKey(p)){
             if(!available(level,p)){valid=false;break;}
             reads++;BlockState state=level.getBlockState(p);if(!state.isAir()&&!ApplianceRoofAdapter.supports(state,level.getBlockEntity(p))){valid=false;break;}
@@ -350,8 +350,11 @@ public final class ApplianceService {
                 if(!sameAuthority(level,player,e))throw new IllegalStateException("house ownership changed during restoration");
                 if(!player.hasInfiniteMaterials()){
                     List<ItemStack> payout=new ArrayList<>();payout.add(new ItemStack(ApplianceRegistry.DEEDS.get(e.variant).get()));
-                    if(fuel.queuedTinder()>0)payout.add(new ItemStack(ApplianceRegistry.TINDER.get(),fuel.queuedTinder()));
+                    int whole=fuel.queuedTinder()+fuel.pendingTinder();
+                    if(whole>0)payout.add(new ItemStack(ApplianceRegistry.TINDER.get(),whole));
                     if(!giveBatch(player,payout))throw new IllegalStateException("deed/tinder delivery refused");
+                }else if(fuel.pendingTinder()>0&&!giveBatch(player,List.of(new ItemStack(ApplianceRegistry.TINDER.get(),fuel.pendingTinder())))){
+                    throw new IllegalStateException("persisted migration claim delivery refused");
                 }
                 data.remove(e);
                 tell(player,"Installation re-deeded; floors and roof restored. Queued tinder returned.");return true;
@@ -377,6 +380,15 @@ public final class ApplianceService {
         });
     }
     public static boolean give(ServerPlayer player,ItemStack stack){return giveBatch(player,List.of(stack));}
+    public static boolean claimPending(ServerLevel level,ServerPlayer player,Installation entry,ApplianceBlockEntity root){
+        if(mutating()||root.invalidFuel||!canOperate(level,player,entry)||!entry.id.equals(root.installationId))return false;
+        int count=root.fuel.pendingTinder();
+        if(count==0)return false;
+        boolean paid=mutation(()->root.fuel.claimPending(n->giveBatch(player,List.of(new ItemStack(ApplianceRegistry.TINDER.get(),n)))));
+        root.setChanged();root.synchronize();
+        tell(player,paid?"Claimed "+count+" excess legacy tinder; active fuel unchanged.":"Tinder claim delivery blocked; the pending claim is preserved.");
+        return paid;
+    }
     /** Deliver the whole payout, or none. A denied item-entity spawn cannot lose a deed/queue. */
     private static boolean giveBatch(ServerPlayer player,List<ItemStack> stacks){
         var inventory=player.getInventory();

@@ -15,17 +15,20 @@ import static com.seggellion.britannia_mod.appliance.ApplianceStructures.*;
 final class ApplianceExpandedPlan {
     record LayoutCell(String piece,boolean body,boolean center){}
     static LinkedHashMap<BlockPos,LayoutCell> layout(BlockPos root,Direction facing,ApplianceKind kind,int terminalY,int profileY,Direction profileSlope){
+        return layout(root,facing,kind,terminalY,profileY,profileSlope,ApplianceCorrectedGeometry.VERSION);
+    }
+    static LinkedHashMap<BlockPos,LayoutCell> layout(BlockPos root,Direction facing,ApplianceKind kind,int terminalY,int profileY,Direction profileSlope,int version){
         LinkedHashMap<BlockPos,LayoutCell> out=new LinkedHashMap<>();
-        Set<BlockPos> body=new HashSet<>();for(var p:ApplianceCorrectedGeometry.body(kind))body.add(p.offset());
+        Set<BlockPos> body=new HashSet<>();for(var p:ApplianceCorrectedGeometry.body(kind,version))body.add(p.offset());
         boolean low=profileY==root.getY()+4;
-        for(var p:low?ApplianceCorrectedGeometry.lowRoof(kind,profileSlope):ApplianceCorrectedGeometry.body(kind))out.put(ApplianceGeometry.world(root,facing,p.offset()),new LayoutCell(p.piece(),body.contains(p.offset()),p.offset().getX()==0&&p.offset().getZ()==1&&p.offset().getY()>=3));
+        for(var p:low?ApplianceCorrectedGeometry.lowRoof(kind,profileSlope,version):ApplianceCorrectedGeometry.body(kind,version))out.put(ApplianceGeometry.world(root,facing,p.offset()),new LayoutCell(p.piece(),body.contains(p.offset()),p.offset().getX()==0&&p.offset().getZ()==1&&p.offset().getY()>=3));
         BlockPos shaft=ApplianceGeometry.world(root,facing,new BlockPos(0,4,1));
-        for(int y=shaft.getY();y<=terminalY;y++)for(var p:ApplianceCorrectedGeometry.shaft(y==terminalY)){
+        for(int y=shaft.getY();y<=terminalY;y++)for(var p:ApplianceCorrectedGeometry.shaft(y==terminalY,version)){
             BlockPos q=ApplianceGeometry.world(new BlockPos(shaft.getX(),y,shaft.getZ()),facing,p.offset());
             if(low&&y<=root.getY()+5)continue;
             if(out.put(q,new LayoutCell(p.piece(),false,p.offset().getX()==0&&p.offset().getZ()==0))!=null)throw new IllegalArgumentException("Body/shaft overlap");
         }
-        if(profileY!=Integer.MIN_VALUE&&!low)for(var p:ApplianceCorrectedGeometry.profile(profileSlope)){
+        if(profileY!=Integer.MIN_VALUE&&!low)for(var p:ApplianceCorrectedGeometry.profile(profileSlope,version)){
             BlockPos q=ApplianceGeometry.world(new BlockPos(shaft.getX(),profileY,shaft.getZ()),facing,p.offset());
             if(out.containsKey(q)&&out.get(q).body())throw new IllegalArgumentException("Roof transition needs clearance above hood");
             if(q.getY()>=terminalY||q.getY()<shaft.getY())throw new IllegalArgumentException("Roof transition reaches body/outlet");
@@ -78,7 +81,7 @@ final class ApplianceExpandedPlan {
         }
         if(variant.kind()==ApplianceKind.OVEN)for(BlockPos p:List.of(ApplianceGeometry.cavity(root,facing),ApplianceGeometry.access(root,facing)))
             if(!ApplianceService.available(l,p)||!l.getBlockState(p).isAir()||l.getBlockEntity(p)!=null||data.at(p)!=null||!ApplianceService.allowed(l,player,p,house))return fail(player,"The oven chamber and entrance must start empty.");
-        Installation e=new Installation(UUID.randomUUID(),player.getUUID(),house==null?null:house.getHouseUuid(),variant,root,facing,new BlockPos(shaft.getX(),cap,shaft.getZ()),cells,Status.PREPARING,3,retained,profileY,slope);e.planningColumnReads=reads;return e;
+        Installation e=new Installation(UUID.randomUUID(),player.getUUID(),house==null?null:house.getHouseUuid(),variant,root,facing,new BlockPos(shaft.getX(),cap,shaft.getZ()),cells,Status.PREPARING,ApplianceCorrectedGeometry.VERSION,retained,profileY,slope);e.planningColumnReads=reads;return e;
     }
     private static Direction localFacing(Direction facing,Direction world){for(Direction d:Direction.Plane.HORIZONTAL){BlockPos q=ApplianceGeometry.world(BlockPos.ZERO,facing,new BlockPos(d.getStepX(),0,d.getStepZ()));if(q.getX()==world.getStepX()&&q.getZ()==world.getStepZ())return d;}throw new IllegalArgumentException();}
     static boolean bodyContact(BlockPos root,Direction facing,ApplianceKind kind,int profileY,BlockPos p,BlockState original){

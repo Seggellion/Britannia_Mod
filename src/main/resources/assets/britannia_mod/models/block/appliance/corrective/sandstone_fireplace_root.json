@@ -1,6 +1,7 @@
 {
   "loader": "britannia_mod:appliance_fragment",
   "geometry": "britannia_mod:appliance/geometry_v3.json",
+  "masonry_scale": 2.5,
   "legacy": "britannia_mod:block/appliance/sandstone_fireplace/part_1",
   "ambientocclusion": false,
   "textures": {
@@ -10,6 +11,14 @@
     "fire_floor": "britannia_mod:block/appliance/corrective/sandstone_fire_floor",
     "mantel": "britannia_mod:block/appliance/log_bark",
     "iron": "britannia_mod:block/appliance/iron",
-    "particle": "britannia_mod:block/appliance/corrective/sandstone_stone"
+    "particle": "britannia_mod:block/appliance/corrective/sandstone_stone",
+    "polish_stone": "britannia_mod:block/appliance/corrective/sandstone_stone",
+    "polish_inner": "britannia_mod:block/appliance/corrective/sandstone_inner",
+    "polish_baking_floor": "britannia_mod:block/appliance/corrective/sandstone_baking_floor",
+    "polish_fire_floor": "britannia_mod:block/appliance/corrective/sandstone_fire_floor",
+    "polish_mantel": "britannia_mod:block/appliance/log_bark",
+    "polish_iron": "britannia_mod:block/appliance/iron",
+    "arch": "britannia_mod:block/appliance/corrective/sandstone_baking_floor",
+    "polish_arch": "britannia_mod:block/appliance/corrective/sandstone_baking_floor"
   }
 }

@@ -1,5 +1,7 @@
 # Implementation decisions
 
+Current active work: the P0–P3 appliance polish pass is tracked in [POLISH_PROGRESS.md](POLISH_PROGRESS.md). Its native appearance/behavior qualification remains pending. C0–C5 results below are historical and do not qualify geometry4, the24,000-tick cap, or new behavior.
+
 Current corrective results: **C0–C5 complete within the recorded qualified scope**. See [C5_HANDOFF.md](C5_HANDOFF.md) and [CORRECTIVE_ACCEPTANCE.md](CORRECTIVE_ACCEPTANCE.md). The checkpoint and one-block-shaft statements below remain historical; new placement uses geometry3. All qualification clients and the disposable dedicated server saved and exited normally. No push/deployment/live-world/version change.
 
 The approved playbook adopts the previously unresolved fresh-air/fuel/removal/location defaults. Follow it over the historical discovery report.

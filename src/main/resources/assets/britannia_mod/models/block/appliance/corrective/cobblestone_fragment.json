@@ -1,6 +1,7 @@
 {
   "loader": "britannia_mod:appliance_fragment",
   "geometry": "britannia_mod:appliance/geometry_v3.json",
+  "masonry_scale": 1.35,
   "ambientocclusion": false,
   "textures": {
     "stone": "britannia_mod:block/appliance/corrective/cobblestone_stone",
@@ -9,6 +10,14 @@
     "fire_floor": "britannia_mod:block/appliance/corrective/cobblestone_fire_floor",
     "mantel": "britannia_mod:block/appliance/log_bark",
     "iron": "britannia_mod:block/appliance/iron",
-    "particle": "britannia_mod:block/appliance/corrective/cobblestone_stone"
+    "particle": "britannia_mod:block/appliance/corrective/cobblestone_stone",
+    "polish_stone": "britannia_mod:block/appliance/corrective/cobblestone_stone",
+    "polish_inner": "britannia_mod:block/appliance/corrective/cobblestone_inner",
+    "polish_baking_floor": "britannia_mod:block/appliance/corrective/cobblestone_baking_floor",
+    "polish_fire_floor": "britannia_mod:block/appliance/corrective/cobblestone_fire_floor",
+    "polish_mantel": "britannia_mod:block/appliance/log_bark",
+    "polish_iron": "britannia_mod:block/appliance/iron",
+    "arch": "britannia_mod:block/appliance/corrective/cobblestone_baking_floor",
+    "polish_arch": "britannia_mod:block/appliance/corrective/cobblestone_baking_floor"
   }
 }

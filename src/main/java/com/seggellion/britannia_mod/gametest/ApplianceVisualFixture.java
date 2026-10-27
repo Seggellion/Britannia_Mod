@@ -77,6 +77,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
  */
 @EventBusSubscriber(modid = BritanniaMod.MODID)
 public final class ApplianceVisualFixture {
+    private static final org.slf4j.Logger LOG=com.mojang.logging.LogUtils.getLogger();
     private static final int FLAGS = Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS;
     private static final Set<Block> CLEARABLE = Set.of(
             Blocks.AIR, Blocks.CAVE_AIR, Blocks.STONE, Blocks.DIRT, Blocks.GRASS_BLOCK,
@@ -84,7 +85,7 @@ public final class ApplianceVisualFixture {
     private static final List<String> VIEWS = List.of(
             "front", "side", "back", "oblique", "inside", "outside", "cap", "upslope");
     private static final List<String> STATES = List.of(
-            "empty", "loaded", "lit", "extinguished", "exhausted", "level1", "level5", "level10");
+            "empty", "loaded", "lit", "extinguished", "exhausted", "level1", "level3", "level5", "level8", "level10");
     private static final List<String> SLOPE_FAMILIES = List.of("cedar", "thatch", "tile", "slate");
     private static final List<String> FACINGS = List.of("north", "east", "south", "west");
 
@@ -98,6 +99,9 @@ public final class ApplianceVisualFixture {
                 .then(Commands.literal("prepareboundary").executes(c -> run(c.getSource(), "prepareboundary", -1, "")))
                 .then(Commands.literal("install").executes(c -> run(c.getSource(), "install", -1, "")))
                 .then(Commands.literal("status").executes(c -> run(c.getSource(), "status", -1, "")))
+                .then(Commands.literal("decay").then(Commands.argument("slot",IntegerArgumentType.integer(0,3))
+                        .then(Commands.argument("ticks",IntegerArgumentType.integer(1,24000))
+                                .executes(c->run(c.getSource(),"decay",IntegerArgumentType.getInteger(c,"slot"),Integer.toString(IntegerArgumentType.getInteger(c,"ticks")))))))
                 .then(Commands.literal("arm").then(Commands.argument("slot",IntegerArgumentType.integer(0,3))
                         .then(Commands.argument("gesture",StringArgumentType.word()).executes(c->run(c.getSource(),"arm",IntegerArgumentType.getInteger(c,"slot"),StringArgumentType.getString(c,"gesture"))))))
                 .then(Commands.literal("wall")
@@ -146,7 +150,7 @@ public final class ApplianceVisualFixture {
         if ((!source.getServer().isSingleplayer()&&!disposableDedicated)
                 || !source.getServer().getWorldData().getLevelName().startsWith("Appliance")
                 || level.dimension() != Level.OVERWORLD) {
-            source.sendFailure(Component.literal("Fixture refused: use an Appliance… singleplayer world or explicitly marked loopback qualification copy."));
+            source.sendFailure(Component.literal("Fixture refused: use an Applianceâ€¦ singleplayer world or explicitly marked loopback qualification copy."));
             return 0;
         }
         FixtureData data = data(level);
@@ -165,6 +169,7 @@ public final class ApplianceVisualFixture {
                         view(player, data, 0, "oblique");
                     }
                     case "state" -> state(player, data, slot, argument);
+                    case "decay" -> decay(player,data,slot,Integer.parseInt(argument));
                     case "arm" -> arm(player,data,slot,argument);
                     case "view" -> view(player, data, slot, argument);
                     case "content" -> content(player, data, slot, argument);
@@ -427,9 +432,17 @@ public final class ApplianceVisualFixture {
                 require(controller.fuel.ignited(), "Ignition refused; inspect flue/ownership feedback.");
                 if(state.startsWith("level")){
                     int target=Integer.parseInt(state.substring(5));
-                    require(controller.fireLevel()<=target,"Clear/reset the fixture before requesting a lower level; no fuel is silently removed.");
-                    for(int added=0;controller.fireLevel()<target&&added<10;added++)click(player,e,new ItemStack(ApplianceRegistry.TINDER.get()));
-                    require(controller.fireLevel()==target,"Native stoking failed to reach the requested fuel-derived band.");
+                    // State preparation is explicitly accelerated simulation, not player-transition evidence.
+                    long desired=target*2400L;
+                    for(int added=0;controller.fuel.remainingActiveTicks()<desired&&added<4;added++){
+                        if(controller.fuel.remainingActiveTicks()>18000)break;
+                        click(player,e,new ItemStack(ApplianceRegistry.TINDER.get()));
+                    }
+                    int consumed=0;
+                    while(controller.fuel.remainingActiveTicks()>desired&&controller.fuel.ignited()) {controller.fuel.tick(true);consumed++;}
+                    controller.synchronize();ApplianceService.refresh(player.serverLevel(),e,controller.fuel.ignited());
+                    require(controller.fireLevel()==target,"Fuel-derived stage setup refused; reset the fixture if a whole unit cannot fit.");
+                    LOG.info("APPLIANCE_POLISH_STAGE_SETUP slot={} stage={} accelerated_active_ticks={} remaining={}",slot,target,consumed,controller.fuel.remainingActiveTicks());
                 }
                 if ("exhausted".equals(state)) {
                     // Deliberate state-setup acceleration, not a claim of wall-clock timing evidence.
@@ -444,6 +457,16 @@ public final class ApplianceVisualFixture {
             }
         }
         view(player, data, slot, "front");
+    }
+
+    private static void decay(ServerPlayer player,FixtureData data,int slot,int ticks){
+        var e=requiredEntry(player,data,slot);var root=controller(player.serverLevel(),e);
+        require(ticks>0&&ticks<=24000&&ApplianceService.validateWithBudget(player.serverLevel(),e),"Controlled decay requires a validated loaded fixture");
+        long before=root.fuel.remainingActiveTicks();int used=0;
+        while(used<ticks&&root.fuel.tick(true))used++;
+        root.synchronize();ApplianceService.refresh(player.serverLevel(),e,root.fuel.ignited());
+        require(before-root.fuel.remainingActiveTicks()==used,"Controlled decay changed more than consumed active ticks");
+        LOG.info("APPLIANCE_POLISH_CONTROLLED_DECAY slot={} requested={} consumed={} before={} after={}",slot,ticks,used,before,root.fuel.remainingActiveTicks());
     }
 
     private static void extinguish(ServerPlayer player, ApplianceStructures.Installation e) {
@@ -534,7 +557,7 @@ public final class ApplianceVisualFixture {
         standForUse(player,root,facing,0);BlockPos target;Direction face;Vec3 hit;
         if(gesture.equals("deed")){target=root.below();face=Direction.UP;hit=Vec3.atCenterOf(target).relative(Direction.UP,.5);}
         else{
-            boolean hearth=e.geometryVersion==3&&e.variant.kind()==ApplianceKind.FIREPLACE;
+            boolean hearth=e.geometryVersion>=3&&e.variant.kind()==ApplianceKind.FIREPLACE;
             target=hearth?ApplianceGeometry.world(root,facing,new BlockPos(0,0,-1)):root;face=facing;
             hit=hearth?Vec3.atLowerCornerOf(target).add(.5,.125,.5):Vec3.atCenterOf(root).relative(facing,.5).multiply(1,0,1).add(0,root.getY()+.125,0);
         }
@@ -853,6 +876,7 @@ public final class ApplianceVisualFixture {
                 if (player.serverLevel().getBlockEntity(e.root) instanceof ApplianceBlockEntity root) {
                     row.addProperty("controller_present", true);
                     row.addProperty("queued_tinder", root.fuel.queuedTinder());
+                    row.addProperty("remaining_active_ticks",root.fuel.remainingActiveTicks());row.addProperty("pending_tinder",root.fuel.pendingTinder());
                     row.addProperty("current_fuel_ticks", root.fuel.currentFuelTicks()); row.addProperty("ignited", root.fuel.ignited());
                     row.addProperty("fire_level",root.fireLevel());row.addProperty("heat_output_01",root.heatOutput01());
                 } else row.addProperty("controller_present", false);

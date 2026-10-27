@@ -28,8 +28,9 @@ public final class ApplianceInteraction {
         if(e==null||!ApplianceService.canOperate(server,player,e)){ApplianceService.tell(player,"Only the current owner can operate a reconciled installation.");return ItemInteractionResult.FAIL;}
         if(axe)return ApplianceService.redeed(server,player,e)?ItemInteractionResult.SUCCESS:ItemInteractionResult.FAIL;
         if(!(server.getBlockEntity(e.root) instanceof ApplianceBlockEntity root)||root.invalidFuel)return ItemInteractionResult.FAIL;
+        if(root.fuel.pendingTinder()>0)ApplianceService.tell(player,root.fuel.pendingTinder()+" excess legacy tinder are saved. Shift-use empty-handed to extinguish and claim them, or reclaim them on removal.");
         if(tinder){
-            if(!root.fuel.addTinder()){ApplianceService.tell(player,"This appliance already holds 64 tinder units.");return ItemInteractionResult.FAIL;}
+            if(!root.fuel.addTinder()){ApplianceService.tell(player,"Not enough room for a whole five-minute tinder: "+root.fuel.remainingActiveTicks()+" of 24000 active ticks remain. Held tinder preserved.");return ItemInteractionResult.FAIL;}
             if(!player.hasInfiniteMaterials())held.shrink(1);
         }else{
             if(!ApplianceService.validateWithBudget(server,e)){
@@ -49,7 +50,9 @@ public final class ApplianceInteraction {
         if(actor instanceof ServerPlayer player&&level instanceof ServerLevel server){
             ApplianceStructures.Installation e=ApplianceStructures.get(server).at(pos);
             if(e!=null&&ApplianceService.canOperate(server,player,e)&&server.getBlockEntity(e.root) instanceof ApplianceBlockEntity root){
-                root.fuel.extinguish();root.synchronize();ApplianceService.refresh(server,e,false);return InteractionResult.CONSUME;
+                root.fuel.extinguish();
+                if(root.fuel.pendingTinder()>0)ApplianceService.claimPending(server,player,e,root);
+                root.synchronize();ApplianceService.refresh(server,e,false);return InteractionResult.CONSUME;
             }
         }
         return InteractionResult.FAIL;

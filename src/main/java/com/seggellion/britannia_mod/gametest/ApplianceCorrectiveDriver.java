@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -55,9 +56,7 @@ public final class ApplianceCorrectiveDriver {
     private static final int SETTLE_TICKS = 35;
     private static final int TIMEOUT_TICKS = 1200;
     private static final long TIMEOUT_NANOS = 60_000_000_000L;
-    private static final List<String> GESTURES = List.of(
-            "deed", "tinder", "flint", "tinder", "tinder", "tinder", "tinder",
-            "tinder", "tinder", "tinder", "tinder", "tinder", "empty", "flint", "axe");
+    private static final List<String> GESTURES = List.of("deed","tinder","flint","tinder","tinder","tinder","empty","flint","axe");
     private static Run active;
     private static boolean started;
     private static int readyTicks;
@@ -97,7 +96,8 @@ public final class ApplianceCorrectiveDriver {
                 && mc.level.dimension() == Level.OVERWORLD;
     }
 
-    private enum Phase { INITIAL_STATUS, PREPARE_REMOVAL, ARM, AIM, PICK, AFTER_USE, OBSERVE, INSTALL, CAPTURE }
+    private enum Phase { INITIAL_STATUS, PREPARE_REMOVAL, ARM, AIM, PICK, AFTER_USE, OBSERVE, INSTALL, CAPTURE,
+        SHOT_VIEW, SHOT_CAMERA, SHOT_SAVED, DECAY_VIEW, DECAY_CAMERA, DECAY }
 
     private record Snapshot(JsonObject value, String hash) {}
 
@@ -127,6 +127,14 @@ public final class ApplianceCorrectiveDriver {
         JsonObject useEvent;
         boolean finished;
         boolean handedOff;
+        final boolean oldHideGui;
+        final Path shots;
+        int shotPose,decayIndex=-1;
+        boolean shotSaved;
+        String shotError;
+        String shotLabel;
+        JsonObject shotEvent;
+        static final int[] DECAY_TARGETS={18000,10800,6000,1200,0};
 
         Run(Minecraft mc) throws Exception {
             this.mc = mc;
@@ -138,6 +146,9 @@ public final class ApplianceCorrectiveDriver {
                     .resolve((MODE.equals("wire") ? "appliance-wire-" : "appliance-corrective-driver-") + UUID.randomUUID() + ".json");
             oldShift = mc.options.keyShift.isDown();
             oldPauseOnLostFocus = mc.options.pauseOnLostFocus;
+            oldHideGui=mc.options.hideGui;
+            shots=mc.gameDirectory.toPath().resolve("screenshots").resolve(output.getFileName().toString().replace(".json",""));
+            if(MODE.equals("wire"))Files.createDirectories(shots);
             report.addProperty("schema", 1);
             report.addProperty("mode", MODE);
             report.addProperty("status", "running");
@@ -240,6 +251,8 @@ public final class ApplianceCorrectiveDriver {
                     useEvent.addProperty("actual_pick_face", hit.getDirection().getName());
                     useEvent.addProperty("actual_pick_location", hit.getLocation().toString());
                     useEvent.addProperty("shift_down", mc.player.isShiftKeyDown());
+                    if(MODE.equals("wire")&&(gesture().equals("flint")||gesture().equals("empty")||gesture().equals("tinder")&&expectedBurning))
+                        ApplianceTransitionRecorder.begin(mc,shots.resolve("transition-use-"+gestureIndex+"-"+gesture()),useEvent);
                     InteractionResult result = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
                     useEvent.addProperty("client_result", result.toString());
                     useEvent.addProperty("result_scope", "Client return only; server outcome still pending status acknowledgment");
@@ -249,6 +262,8 @@ public final class ApplianceCorrectiveDriver {
                 }
                 case AFTER_USE -> {
                     if (phaseTicks >= 1) mc.options.keyShift.setDown(false);
+                    if(ApplianceTransitionRecorder.recording())return;
+                    if(useEvent.has("transition_manifest"))require(ApplianceTransitionRecorder.lastSucceeded,"Native action transition recording failed");
                     if (phaseTicks < SETTLE_TICKS) return;
                     change(Phase.OBSERVE); command("appliancefixture status", "observe-native-use");
                 }
@@ -262,8 +277,71 @@ public final class ApplianceCorrectiveDriver {
                     useEvent.addProperty("verified", true);
                     useEvent.addProperty("verified_utc", Instant.now().toString());
                     save();
-                    if (++gestureIndex == GESTURES.size()) { finish(true, "All fifteen native client uses verified, including live stoking1 to5 to10; no entry and bounded exact client state/BottomTexture restoration"); return; }
-                    arm();
+                    if(MODE.equals("wire")){shotEvent=useEvent;startShots("use-"+gestureIndex+"-"+gesture());}
+                    else advanceGesture();
+                }
+                case SHOT_VIEW -> {
+                    Snapshot snapshot=acknowledged("view 0 "+(shotPose==0?"front":"cap"),SETTLE_TICKS);
+                    if(snapshot==null)return;
+                    if(shotPose==0){
+                        require(facing==Direction.NORTH,"Fixed polish capture currently requires the north-facing disposable scene");
+                        double y=root.getY()+.9;
+                        double pitch=-Math.toDegrees(Math.atan2(root.getY()+1.7-(y+mc.player.getEyeHeight()),5.2));
+                        command(String.format(java.util.Locale.ROOT,"tp @s %.5f %.5f %.5f 0 %.5f",root.getX()+.5,y,root.getZ()-4.2,pitch),"fixed-stoking-camera");
+                    }
+                    change(Phase.SHOT_CAMERA);
+                }
+                case SHOT_CAMERA -> {
+                    if(phaseTicks<SETTLE_TICKS)return;
+                    mc.options.hideGui=true;shotSaved=false;shotError=null;
+                    String filename=shotLabel+"-"+(shotPose==0?"front":"smoke")+".png";
+                    Path png=shots.resolve(filename);require(!Files.exists(png),"Refusing to overwrite native stoking evidence");
+                    JsonObject frame=event("native-framebuffer");frame.addProperty("path",png.toAbsolutePath().toString());
+                    frame.addProperty("camera",mc.gameRenderer.getMainCamera().getPosition().toString());
+                    frame.addProperty("yaw",mc.player.getYRot());frame.addProperty("pitch",mc.player.getXRot());
+                    frame.addProperty("framebuffer_width",mc.getMainRenderTarget().width);frame.addProperty("framebuffer_height",mc.getMainRenderTarget().height);
+                    String relative=shots.getFileName()+"/"+filename;
+                    change(Phase.SHOT_SAVED);
+                    Screenshot.grab(mc.gameDirectory,relative,mc.getMainRenderTarget(),result->mc.execute(()->{
+                        try{require(Files.isRegularFile(png),"Native screenshot callback failed: "+result.getString());frame.addProperty("sha256",hash(Files.readAllBytes(png)));
+                            if(!shotEvent.has("native_frames"))shotEvent.add("native_frames",new JsonArray());
+                            shotEvent.getAsJsonArray("native_frames").add(frame);shotSaved=true;save();
+                        }catch(Exception ex){shotError=ex.toString();}
+                    }));
+                }
+                case SHOT_SAVED -> {
+                    require(shotError==null,"Screenshot failed: "+shotError);if(!shotSaved)return;
+                    if(++shotPose<2){change(Phase.SHOT_VIEW);command("appliancefixture view 0 cap","matching-smoke-camera");return;}
+                    mc.options.hideGui=oldHideGui;
+                    if(gestureIndex==7&&decayIndex<DECAY_TARGETS.length-1){beginDecay();return;}
+                    advanceGesture();
+                }
+                case DECAY -> {
+                    if(ApplianceTransitionRecorder.recording())return;
+                    require(ApplianceTransitionRecorder.lastSucceeded,"Native controlled decay recording failed");
+                    Snapshot snapshot=acknowledged("decay 0 "+shotLabel,SETTLE_TICKS);if(snapshot==null)return;
+                    JsonObject row=row(snapshot.value);long remaining=row.get("remaining_active_ticks").getAsLong();
+                    int expected=remaining==0?0:(int)Math.ceil(remaining/2400.0);
+                    require(row.get("fire_level").getAsInt()==expected&&remaining<=DECAY_TARGETS[decayIndex],"Controlled production decay disagrees with normalized stage");
+                    shotEvent.add("server_after",snapshot.value.deepCopy());shotEvent.addProperty("remaining_after",remaining);
+                    startShots("decay-"+decayIndex+"-stage"+expected);
+                }
+                case DECAY_VIEW -> {
+                    if(acknowledged("view 0 front",SETTLE_TICKS)==null)return;
+                    double y=root.getY()+.9;
+                    double pitch=-Math.toDegrees(Math.atan2(root.getY()+1.7-(y+mc.player.getEyeHeight()),5.2));
+                    command(String.format(java.util.Locale.ROOT,"tp @s %.5f %.5f %.5f 0 %.5f",root.getX()+.5,y,root.getZ()-4.2,pitch),"fixed-decay-camera");change(Phase.DECAY_CAMERA);
+                }
+                case DECAY_CAMERA -> {
+                    if(phaseTicks<SETTLE_TICKS)return;
+                    var entity=mc.level.getBlockEntity(root);
+                    require(entity instanceof com.seggellion.britannia_mod.appliance.ApplianceBlockEntity,"Decay controller missing");
+                    long remaining=Math.round(((com.seggellion.britannia_mod.appliance.ApplianceBlockEntity)entity).predictedFuelUnits(0)*6000);
+                    int consume=(int)Math.max(1,remaining-DECAY_TARGETS[decayIndex]);
+                    shotEvent=event("controlled-production-decay");shotEvent.addProperty("scope","Accelerated actual fuel.tick consumption; no wall-clock duration claim");
+                    shotEvent.addProperty("requested_ticks",consume);shotEvent.addProperty("target_remaining",DECAY_TARGETS[decayIndex]);events.add(shotEvent);
+                    ApplianceTransitionRecorder.begin(mc,shots.resolve("transition-decay-"+decayIndex),shotEvent);
+                    shotLabel=Integer.toString(consume);change(Phase.DECAY);command("appliancefixture decay 0 "+consume,"controlled-production-decay");
                 }
                 case INSTALL -> {
                     Snapshot snapshot = acknowledged("install -1", 80);
@@ -305,6 +383,18 @@ public final class ApplianceCorrectiveDriver {
             command("appliancefixture arm 0 " + gesture(), "arm-native-use");
         }
 
+        void advanceGesture()throws Exception{
+            if(++gestureIndex==GESTURES.size()){finish(true,"All nine actual client uses, live3/5/8/10 stoking, accelerated production decay, corresponding native frames/smoke and exact construction restoration verified");return;}
+            arm();
+        }
+        void startShots(String label)throws Exception{
+            mc.options.hideGui=true;
+            shotLabel=label;shotPose=0;change(Phase.SHOT_VIEW);command("appliancefixture view 0 front","native-stoking-evidence-camera");
+        }
+        void beginDecay()throws Exception{
+            decayIndex++;mc.options.hideGui=true;change(Phase.DECAY_VIEW);command("appliancefixture view 0 front","prepare-fixed-decay-camera");
+        }
+
         String gesture() { return GESTURES.get(gestureIndex); }
 
         void verifyHand() {
@@ -330,7 +420,7 @@ public final class ApplianceCorrectiveDriver {
                 require(differences.isEmpty(), "Native axe left changed client construction cells: " + differences);
                 return;
             }
-            require(row.get("installed").getAsBoolean() && row.get("geometry_version").getAsInt() == 3
+            require(row.get("installed").getAsBoolean() && row.get("geometry_version").getAsInt() >= 3
                     && "COMMITTED".equals(row.get("status").getAsString()) && !row.get("dirty").getAsBoolean()
                     && row.get("controller_present").getAsBoolean(), "Native use has no reconciled geometry3 controller");
             String id = row.get("installation_uuid").getAsString();
@@ -344,13 +434,13 @@ public final class ApplianceCorrectiveDriver {
                     && mc.player.getMainHandItem().isEmpty(), "Native deed did not create an empty appliance and consume its item");
             else if (gesture().equals("tinder")) {
                 tinderAdded++;
-                require(burning==expectedBurning&&queued==tinderAdded-(ticks>0?1:0)&&level==(expectedBurning?Math.min(10,tinderAdded):0)
+                require(burning==expectedBurning&&queued==tinderAdded-(ticks>0?1:0)&&level==(expectedBurning?(int)Math.ceil(Math.min(10,(queued+ticks/6000.0)*2.5)):0)
                     &&mc.player.getMainHandItem().isEmpty(),"Native stoke did not consume one tinder and raise the actual fuel-derived level");
             }
             else {
                 double units = queued+ticks/6000.0;
-                require(units > tinderAdded-.25 && units <= tinderAdded && ticks > 0, "Native controls lost/granted unexpected fuel");
-                if (gesture().equals("flint")) { require(burning && level == Math.min(10,tinderAdded)
+                require(units > tinderAdded-1 && units <= tinderAdded && ticks > 0, "Native controls lost/granted unexpected fuel");
+                if (gesture().equals("flint")) { require(burning && level == (int)Math.ceil(Math.min(10,(queued+ticks/6000.0)*2.5))
                         && mc.player.getMainHandItem().is(Items.FLINT_AND_STEEL)
                         && mc.player.getMainHandItem().getDamageValue() == useEvent.getAsJsonObject("client_hand_before").get("damage").getAsInt()+1,
                         "Native flint did not ignite the fuel-derived level and spend exactly one durability");expectedBurning=true;}
@@ -431,6 +521,7 @@ public final class ApplianceCorrectiveDriver {
             if (!handedOff) {
                 mc.options.keyShift.setDown(oldShift);
                 mc.options.pauseOnLostFocus = oldPauseOnLostFocus;
+                mc.options.hideGui=oldHideGui;
             }
             report.addProperty("status", passed ? (MODE.equals("wire") ? "passed" : "capture-dispatched") : "failed");
             report.addProperty("finished_utc", Instant.now().toString());

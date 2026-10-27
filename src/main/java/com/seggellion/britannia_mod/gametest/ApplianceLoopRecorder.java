@@ -51,11 +51,19 @@ import org.lwjgl.system.MemoryUtil;
 public final class ApplianceLoopRecorder {
     private static final Logger LOG = LogUtils.getLogger();
     private static final int FRAMES = 160;
-    private static final long MIN_SPAN_TICKS = 160;
-    private static final long MIN_SPAN_NANOS = 8_000_000_000L;
+    private static final long MIN_SPAN_TICKS = 256;
+    private static final long MIN_SPAN_NANOS = 12_800_000_000L;
     private static final long DEADLINE_NANOS = 20_000_000_000L;
     private static final byte[] PNG = {(byte)137,80,78,71,13,10,26,10};
     private static Recording active;
+    static Path lastDirectory;
+    static boolean lastSucceeded;
+
+    static void begin(Minecraft mc,int slot) throws Exception {
+        require(active==null,"Another loop is already active");
+        lastSucceeded=false;active=new Recording(mc,slot);lastDirectory=active.directory;
+    }
+    static boolean recording(){return active!=null;}
 
     private ApplianceLoopRecorder() {}
 
@@ -65,7 +73,7 @@ public final class ApplianceLoopRecorder {
                 .then(Commands.argument("slot", IntegerArgumentType.integer(0,3)).executes(c -> {
                     if (active != null) { message("A native loop recording is already active."); return 0; }
                     try {
-                        active = new Recording(Minecraft.getInstance(), IntegerArgumentType.getInteger(c,"slot"));
+                        begin(Minecraft.getInstance(), IntegerArgumentType.getInteger(c,"slot"));
                         message("Native loop recording armed; keep this camera fixed and run no other capture: " + active.directory);
                         return 1;
                     } catch (Exception ex) { message("Native loop recording refused: " + ex); LOG.error("APPLIANCE_LOOP start refused",ex); return 0; }
@@ -140,7 +148,7 @@ public final class ApplianceLoopRecorder {
         boolean finished;
 
         Recording(Minecraft mc,int slot) throws Exception {
-            require(allowed(mc),"Use an unpublished local singleplayer Appliance… Overworld");
+            require(allowed(mc),"Use an unpublished local singleplayer Applianceâ€¦ Overworld");
             this.mc=mc;this.slot=slot;level=mc.level;owner=mc.player.getUUID();
             world=mc.getSingleplayerServer().getWorldData().getLevelName();
             Path fixture=mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).resolve("appliance-fixture.json");
@@ -149,7 +157,7 @@ public final class ApplianceLoopRecorder {
             require(metadata.get("fixture_schema").getAsInt()==1&&world.equals(metadata.get("world").getAsString())
                     &&"minecraft:overworld".equals(metadata.get("dimension").getAsString())&&owner.toString().equals(metadata.get("fixture_owner").getAsString()),"Fixture identity mismatch");
             JsonObject row=null;for(var entry:metadata.getAsJsonArray("slots"))if(entry.getAsJsonObject().get("slot").getAsInt()==slot)row=entry.getAsJsonObject();
-            require(row!=null&&row.get("installed").getAsBoolean()&&row.get("geometry_version").getAsInt()==3
+            require(row!=null&&row.get("installed").getAsBoolean()&&row.get("geometry_version").getAsInt()>=3
                     &&"COMMITTED".equals(row.get("status").getAsString())&&!row.get("dirty").getAsBoolean(),"Slot is not a reconciled geometry3 installation");
             root=parsePos(row.get("root").getAsString());installation=UUID.fromString(row.get("installation_uuid").getAsString());
             ApplianceBlockEntity data=controller();band=data.fireLevel();require(band>0&&data.effectsBurning(),"Client root is not actually burning");
@@ -168,9 +176,9 @@ public final class ApplianceLoopRecorder {
             manifest.addProperty("fixture_sha256",hash(raw));manifest.add("initial_fixture",metadata.deepCopy());
             manifest.addProperty("runtime_code_location",String.valueOf(ApplianceLoopRecorder.class.getProtectionDomain().getCodeSource().getLocation()));
             manifest.add("build_properties",buildProperties());manifest.add("resources",resources(mc));manifest.add("graphics",graphics());
-            manifest.addProperty("target_png_frames",FRAMES);manifest.addProperty("minimum_game_tick_span",MIN_SPAN_TICKS);manifest.addProperty("minimum_wall_seconds",8);manifest.addProperty("deadline_seconds",20);
+            manifest.addProperty("target_png_frames",FRAMES);manifest.addProperty("minimum_game_tick_span",MIN_SPAN_TICKS);manifest.addProperty("minimum_wall_seconds",12.8);manifest.addProperty("deadline_seconds",20);
             manifest.addProperty("cadence_scope","At most one requested PNG per client tick and one outstanding screenshot callback; slow captures skip opportunities without a backlog. Actual frame timestamps define cadence; no constant FPS claim.");
-            manifest.addProperty("phase_scope","64 source frames at one atlas tick/frame; measured world tick span is recorded, not an inferred atlas phase. Two-loop/temporal aesthetic acceptance requires native frame/video review.");
+            manifest.addProperty("phase_scope","128-tick procedural behavioral period plus64 source frames at one atlas tick/frame; measured world tick span is recorded, not an inferred atlas phase. Two-loop/temporal aesthetic acceptance requires native frame/video review.");
             manifest.addProperty("concurrency_scope","Operator must keep appliancecapture/other recorders stopped; own concurrent commands refuse. Changed external running manifests suppress option restoration.");
             manifest.addProperty("native_visual_acceptance",false);manifest.add("frames",frames);
             Files.createDirectories(directory);Files.write(directory.resolve("initial-fixture.json"),raw,StandardOpenOption.CREATE_NEW);
@@ -187,8 +195,13 @@ public final class ApplianceLoopRecorder {
             require(view.same(View.now(mc)),"Camera moved during recording");
             if(pending||requested){busyTicks++;return;}
             if(level.getGameTime()<=lastGameTick){repeatedRenderTicks++;return;}
-            // Keep exactly160 PNGs; delay the last opportunity if needed to satisfy both spans.
-            if(frames.size()==FRAMES-1&&(level.getGameTime()-firstGameTick<MIN_SPAN_TICKS||now-firstCaptureNanos<MIN_SPAN_NANOS))return;
+            // Distribute every frame across both periods. A fast burst followed by a delayed
+            // final frame would span two loops without actually recording the second one.
+            if(firstGameTick>=0){
+                long targetTicks=(frames.size()*MIN_SPAN_TICKS+FRAMES-2)/(FRAMES-1);
+                long targetNanos=frames.size()*MIN_SPAN_NANOS/(FRAMES-1);
+                if(level.getGameTime()-firstGameTick<targetTicks||now-firstCaptureNanos<targetNanos)return;
+            }
             requested=true;requestGameTime=level.getGameTime();requestNanos=now;requestUtc=Instant.now().toString();
         }
 
@@ -233,13 +246,13 @@ public final class ApplianceLoopRecorder {
             require(level.getChunkSource().getChunk(root.getX()>>4,root.getZ()>>4,ChunkStatus.FULL,false)!=null,"Client root chunk unloaded");
             require(level.getBlockEntity(root) instanceof ApplianceBlockEntity,"Client root controller missing");
             ApplianceBlockEntity data=(ApplianceBlockEntity)level.getBlockEntity(root);
-            require(installation.equals(data.installationId)&&data.geometryVersion==3&&!data.invalidFuel,"Client installation identity/version changed");return data;
+            require(installation.equals(data.installationId)&&data.geometryVersion>=3&&!data.invalidFuel,"Client installation identity/version changed");return data;
         }
 
         void verify(){
             require(!finished&&allowed(mc)&&mc.level==level&&owner.equals(mc.player.getUUID())&&world.equals(mc.getSingleplayerServer().getWorldData().getLevelName()),"World/player/dimension changed");
             ApplianceBlockEntity data=controller();double units=data.predictedFuelUnits(0);
-            require(data.effectsBurning()&&data.fireLevel()==band&&Double.isFinite(units)&&units>0&&Math.max(1,(int)Math.ceil(Math.min(10,units)))==band,"Burning state/band changed");
+            require(data.effectsBurning()&&data.fireLevel()==band&&Double.isFinite(units)&&units>0&&Math.max(1,(int)Math.ceil(Math.min(10,units*2.5)))==band,"Burning state/band changed");
             require(mc.getMainRenderTarget().width==width&&mc.getMainRenderTarget().height==height,"Framebuffer size changed");
             require(mc.options.fov().get()==fov,"Field of view changed");
             require(mc.options.hideGui&&!mc.options.pauseOnLostFocus,"Recorder-owned display options changed");
@@ -274,6 +287,7 @@ public final class ApplianceLoopRecorder {
             if(another){complete=false;reason="Other capture activity/unknown option ownership detected; "+reason;manifest.addProperty("status","failed");manifest.addProperty("reason",reason);}
             if(!another){if(mc.options.hideGui)mc.options.hideGui=oldHideGui;if(!mc.options.pauseOnLostFocus)mc.options.pauseOnLostFocus=oldPauseOnLostFocus;}
             manifest.addProperty("options_restored_if_owned",!another);
+            lastSucceeded=complete;
             try{save();}catch(Exception ex){LOG.error("APPLIANCE_LOOP unable to save manifest {}",directory,ex);}
             message("Native loop "+(complete?"captured":"failed")+": "+reason+"; "+directory);active=null;
         }
@@ -284,7 +298,7 @@ public final class ApplianceLoopRecorder {
         for(int i=0;i<8&&ancestor!=null;i++,ancestor=ancestor.getParent())if(Files.isRegularFile(ancestor.resolve("content/appliances/generated-manifest.json"))){source=ancestor;break;}
         require(source!=null,"Cannot locate source resource manifests");
         JsonObject merged=new JsonObject(),result=new JsonObject();JsonArray manifests=new JsonArray();
-        for(String name:List.of("content/appliances/generated-manifest.json","content/appliances/corrective/generated-manifest.json")){
+        for(String name:List.of("content/appliances/generated-manifest.json","content/appliances/corrective/generated-manifest.json","content/appliances/polish/generated-manifest.json")){
             Path path=source.resolve(name);require(Files.isRegularFile(path)&&Files.size(path)<2*1024*1024,"Missing/oversized source manifest");byte[] bytes=Files.readAllBytes(path);
             JsonObject row=new JsonObject();row.addProperty("path",path.toString());row.addProperty("sha256",hash(bytes));manifests.add(row);
             JsonParser.parseString(new String(bytes,StandardCharsets.UTF_8)).getAsJsonObject().entrySet().forEach(e->merged.add(e.getKey(),e.getValue()));

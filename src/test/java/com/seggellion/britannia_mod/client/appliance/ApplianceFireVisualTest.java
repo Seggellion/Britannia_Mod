@@ -40,7 +40,7 @@ class ApplianceFireVisualTest {
 
     @Test
     void everyAnimatedShellVertexStaysInsideItsActualFireboxAtEveryBand() {
-        for (ApplianceKind kind : ApplianceKind.values()) for (int version : new int[]{2, 3}) {
+        for (ApplianceKind kind : ApplianceKind.values()) for (int version : new int[]{2, 3, 4}) {
             var envelope = ApplianceFireShape.envelope(kind, version);
             for (double intensity : new double[]{1.0 / 6_000, .25, 1, 2, 4, 5, 7, 9, 10}) {
                 var volume = ApplianceFireShape.volume(kind, version, intensity);
@@ -74,26 +74,26 @@ class ApplianceFireVisualTest {
 
     @Test
     void lateJoinInitializesAtCurrentFuelInsteadOfAColdVisualRamp() {
-        var active = new ApplianceFireVisualState(90, 5.75, true);
-        active.update(90, 5.75, true);
-        assertEquals(5.75, active.intensity(0));
-        assertEquals(5.75, active.intensity(1));
-        assertEquals(5.75, active.woodUnits(.5f));
-        var cold = new ApplianceFireVisualState(90, 5.75, false);
+        var active = new ApplianceFireVisualState(90, 2.3, true);
+        active.update(90, 2.3, true);
+        assertEquals(5.75, active.intensity(0), EPSILON);
+        assertEquals(5.75, active.intensity(1), EPSILON);
+        assertEquals(5.75, active.woodUnits(.5f), EPSILON);
+        var cold = new ApplianceFireVisualState(90, 2.3, false);
         assertEquals(0, cold.intensity(1));
-        assertEquals(5.75, cold.woodUnits(1));
+        assertEquals(5.75, cold.woodUnits(1), EPSILON);
     }
 
     @Test
     void repeatedRenderFramesCannotAdvanceSmoothingMoreThanOncePerClientTick() {
-        var visual = new ApplianceFireVisualState(10, 5, true);
-        for (int frame = 0; frame < 200; frame++) visual.update(10, 9, true);
+        var visual = new ApplianceFireVisualState(10, 2, true);
+        for (int frame = 0; frame < 200; frame++) visual.update(10, 3.6, true);
         assertEquals(5, visual.intensity(1));
-        visual.update(11, 9, true);
+        visual.update(11, 3.6, true);
         assertEquals(5.04, visual.intensity(1), EPSILON);
-        for (int frame = 0; frame < 200; frame++) visual.update(11, 9, true);
+        for (int frame = 0; frame < 200; frame++) visual.update(11, 3.6, true);
         assertEquals(5.04, visual.intensity(1), EPSILON);
-        visual.update(12, 2, true);
+        visual.update(12, .8, true);
         assertEquals(5, visual.intensity(1), EPSILON);
     }
 
@@ -124,8 +124,8 @@ class ApplianceFireVisualTest {
 
     @Test
     void coldStokingGrowsThePileGraduallyWithoutCreatingFireOrReserveLevelsAboveTen() {
-        var visual = new ApplianceFireVisualState(10, 1, false);
-        visual.update(11, 2, false);
+        var visual = new ApplianceFireVisualState(10, .4, false);
+        visual.update(11, .8, false);
         assertEquals(1.04, visual.woodUnits(1), EPSILON);
         assertEquals(0, visual.intensity(1));
         var reserve = new ApplianceFireVisualState(10, 64, true);
@@ -137,7 +137,7 @@ class ApplianceFireVisualTest {
 
     @Test
     void offscreenElapsedTicksRemainBoundedAndBadVisualInputCannotProduceInvalidMeshes() {
-        var visual = new ApplianceFireVisualState(10, 1, true);
+        var visual = new ApplianceFireVisualState(10, .4, true);
         visual.update(60, 10, true);
         assertEquals(3, visual.intensity(1), EPSILON);
         visual.update(310, 10, true);

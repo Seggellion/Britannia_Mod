@@ -41,10 +41,11 @@ public final class ApplianceFragmentGeometryLoader
     @Override
     public Geometry read(JsonObject json, JsonDeserializationContext context) {
         return new Geometry(json.has("legacy")
-                ? ResourceLocation.parse(json.get("legacy").getAsString()) : null);
+                ? ResourceLocation.parse(json.get("legacy").getAsString()) : null,
+                json.has("masonry_scale")?json.get("masonry_scale").getAsDouble():1);
     }
 
-    public record Geometry(@Nullable ResourceLocation legacy) implements IUnbakedGeometry<Geometry> {
+    public record Geometry(@Nullable ResourceLocation legacy,double masonryScale) implements IUnbakedGeometry<Geometry> {
         @Override
         public void resolveParents(Function<ResourceLocation, UnbakedModel> models,
                 IGeometryBakingContext context) {
@@ -56,14 +57,14 @@ public final class ApplianceFragmentGeometryLoader
                 Function<Material, TextureAtlasSprite> sprites, ModelState state,
                 ItemOverrides overrides) {
             Map<String, TextureAtlasSprite> materials = new HashMap<>();
-            for (String alias : new String[]{"stone", "inner", "baking_floor", "fire_floor", "mantel", "iron", "particle"}) {
+            for (String alias : new String[]{"stone", "inner", "baking_floor", "fire_floor", "mantel", "iron", "particle", "polish_stone", "polish_inner", "polish_baking_floor", "polish_fire_floor", "polish_mantel", "polish_iron", "polish_arch"}) {
                 materials.put(alias, sprites.apply(context.getMaterial(alias)));
             }
             BakedModel old = legacy == null ? null : baker.bake(legacy, state, sprites);
             // Geometry3 is already split into cells. Its own facing rotates the vertices;
             // applying the blockstate's external transform here would rotate it twice.
             return new ApplianceFragmentBakedModel(old, Map.copyOf(materials),
-                    context.getTransforms(), overrides);
+                    context.getTransforms(), overrides,masonryScale);
         }
     }
 }

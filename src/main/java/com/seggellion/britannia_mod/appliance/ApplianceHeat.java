@@ -10,7 +10,7 @@ public final class ApplianceHeat {
     public static final int MAX_LEVEL = 10;
     public static final double MAX_VISUAL_CHANGE_PER_TICK = .04;
     /** The smallest possible positive fuel fraction: one remaining active simulation tick. */
-    public static final double MIN_ACTIVE_INTENSITY = 1.0 / ApplianceFuel.TICKS_PER_TINDER;
+    public static final double MIN_ACTIVE_INTENSITY = 10.0 / ApplianceFuel.MAX_ACTIVE_TICKS;
     public static final double OVEN_SMOKE_RATE_FACTOR = .75;
 
     public record State(double effectiveUnits, double targetIntensity, int fireLevel, double heatOutput01) {}
@@ -49,12 +49,16 @@ public final class ApplianceHeat {
     /** Cold queued/partial wood remains present fuel, but has zero active heat and fire level. */
     public static State state(ApplianceFuel.Snapshot fuel) {
         Objects.requireNonNull(fuel, "fuel");
-        double units = fuel.queuedTinder()
-                + fuel.currentFuelTicks() / (double) ApplianceFuel.TICKS_PER_TINDER;
-        double target = fuel.ignited() ? Math.min(MAX_LEVEL, units) : 0;
+        double units = fuel.remainingActiveTicks() / (double) ApplianceFuel.TICKS_PER_TINDER;
+        double target = fuel.ignited() ? intensityForTicks(fuel.remainingActiveTicks()) : 0;
         int level = fuel.ignited() ? Math.max(1, (int) Math.ceil(target)) : 0;
         return new State(units, target, level, target / MAX_LEVEL);
     }
+
+    public static double intensityForTicks(double ticks) {
+        return Double.isFinite(ticks) ? Math.max(0, Math.min(MAX_LEVEL, MAX_LEVEL * ticks / ApplianceFuel.MAX_ACTIVE_TICKS)) : 0;
+    }
+    public static double intensityForUnits(double units) { return intensityForTicks(units * ApplianceFuel.TICKS_PER_TINDER); }
 
     /** Stable server query for future temperature logic; it does not implement cooking. */
     public static double heatOutput01(ApplianceFuel fuel) {

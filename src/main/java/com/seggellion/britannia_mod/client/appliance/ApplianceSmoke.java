@@ -171,7 +171,7 @@ public final class ApplianceSmoke {
         if (state.getBlock() instanceof ApplianceFragmentBlock) {
             if (chunk.getBlockEntity(terminal.pos) instanceof ApplianceFragmentBlockEntity data
                     && data.installationId != null && Double.isFinite(data.smokeUnits)
-                    && data.smokeUnits > 0 && data.smokeUnits <= 64 && data.fuelSyncGameTime >= 0
+                    && data.smokeUnits > 0 && data.smokeUnits <= ApplianceFuel.MAX_UNITS && data.fuelSyncGameTime >= 0
                     && data.kind != null) {
                 if (!terminal.modern || !data.installationId.equals(terminal.installation)) terminal.reset();
                 terminal.modern = true;
@@ -180,7 +180,7 @@ public final class ApplianceSmoke {
                 long elapsed = data.fuelSyncGameTime > now ? 0 : Math.min(384_000, now-data.fuelSyncGameTime);
                 double predicted = Math.max(0, data.smokeUnits-elapsed/(double)ApplianceFuel.TICKS_PER_TINDER);
                 active = data.burning && state.getValue(ApplianceFragmentBlock.LEVEL) > 0 && predicted > 0;
-                target = Math.min(10, predicted);
+                target = ApplianceHeat.intensityForUnits(predicted);
             }
         } else {
             if (terminal.modern) terminal.reset();

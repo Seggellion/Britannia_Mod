@@ -66,7 +66,7 @@ public final class ApplianceSmokeSampler {
         Minecraft mc = Minecraft.getInstance();
         ParticleStatus previous = mc.options.particles().get();
         try {
-            require(allowed(mc), "Use an unpublished local singleplayer Appliance… Overworld");
+            require(allowed(mc), "Use an unpublished local singleplayer Applianceâ€¦ Overworld");
             if (requested != null) mc.options.particles().set(requested);
             active = new Sample(mc);
             active.restoreSetting = requested == null ? null : previous;
@@ -131,7 +131,7 @@ public final class ApplianceSmokeSampler {
         boolean finished;
 
         Sample(Minecraft mc) throws Exception {
-            require(allowed(mc), "Use an unpublished local singleplayer Appliance… Overworld");
+            require(allowed(mc), "Use an unpublished local singleplayer Applianceâ€¦ Overworld");
             this.mc = mc; level = mc.level; owner = mc.player.getUUID();
             world = mc.getSingleplayerServer().getWorldData().getLevelName();
             setting = mc.options.particles().get();
@@ -152,7 +152,7 @@ public final class ApplianceSmokeSampler {
                 int slot = row.get("slot").getAsInt();
                 require(slot >= 0 && slot < 4 && slotNumbers.add(slot), "Duplicate/unknown fixture slot");
                 if (!row.get("installed").getAsBoolean()) continue;
-                require(row.get("geometry_version").getAsInt() == 3, "Sampler requires geometry3 terminal-local payloads");
+                require(row.get("geometry_version").getAsInt() >= 3, "Sampler requires geometry3 terminal-local payloads");
                 BlockPos pos = parsePos(row.get("terminal").getAsString());
                 require(positions.add(pos), "Fixture terminal positions overlap");
                 ApplianceKind kind = row.get("variant").getAsString().endsWith("_oven") ? ApplianceKind.OVEN : ApplianceKind.FIREPLACE;
@@ -282,7 +282,7 @@ public final class ApplianceSmokeSampler {
         int invalidTicks;
         int levelMin = 10;
         int levelMax;
-        double unitsMin = 64;
+        double unitsMin = 4;
         double unitsMax;
         long syncTime;
         UUID observedInstallation;
@@ -311,7 +311,7 @@ public final class ApplianceSmokeSampler {
                     observedInstallation = data.installationId; observedKind = data.kind; observedBurning = data.burning;
                     if (!installation.equals(data.installationId) || kind != data.kind) problem = "terminal UUID/kind mismatch";
                     else if (!data.burning || level < 1 || level > 10) problem = "not burning";
-                    else if (!Double.isFinite(units) || units <= 0 || units > 64 || syncTime < 0 || syncTime > world.getGameTime()+20) problem = "invalid fuel/time snapshot";
+                    else if (!Double.isFinite(units) || units <= 0 || units > 4 || syncTime < 0 || syncTime > world.getGameTime()+20) problem = "invalid fuel/time snapshot";
                     else if (units-Math.max(0, world.getGameTime()-syncTime)/6000.0 <= 0) problem = "predicted exhaustion";
                 }
             }

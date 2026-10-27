@@ -84,7 +84,7 @@ public final class ApplianceStructures extends SavedData {
     }
     public boolean hasHouse(UUID house) { return house!=null && installations.values().stream().anyMatch(e->house.equals(e.house)); }
     static Set<BlockPos> allPositions(Installation e){Set<BlockPos> out=new HashSet<>(e.cells.keySet());out.addAll(e.retained.keySet());return out;}
-    static List<BlockPos> skyPositions(Installation e){List<BlockPos> out=new ArrayList<>();int radius=e.geometryVersion==3?1:0;for(int x=-radius;x<=radius;x++)for(int z=-radius;z<=radius;z++)out.add(e.terminal.offset(x,0,z));return out;}
+    static List<BlockPos> skyPositions(Installation e){List<BlockPos> out=new ArrayList<>();int radius=e.geometryVersion>=3?1:0;for(int x=-radius;x<=radius;x++)for(int z=-radius;z<=radius;z++)out.add(e.terminal.offset(x,0,z));return out;}
     public static ApplianceStructures load(CompoundTag tag, HolderLookup.Provider provider) {
         ApplianceStructures data=new ApplianceStructures();
         if (!tag.contains("Schema",Tag.TAG_INT)||tag.getInt("Schema")!=1
@@ -106,8 +106,8 @@ public final class ApplianceStructures extends SavedData {
                 ListTag rows=e.getList("Cells",Tag.TAG_COMPOUND);
                 if(e.contains("Geometry")&&!e.contains("Geometry",Tag.TAG_INT))throw new IllegalArgumentException("geometry type");
                 int geometry=e.contains("Geometry",Tag.TAG_INT)?e.getInt("Geometry"):2;
-                if(geometry!=2&&geometry!=3)throw new IllegalArgumentException("geometry version");
-                if(rows.isEmpty()||rows.size()>(geometry==3?1024:128)) throw new IllegalArgumentException("cell count");
+                if(geometry!=2&&geometry!=3&&geometry!=4)throw new IllegalArgumentException("geometry version");
+                if(rows.isEmpty()||rows.size()>(geometry>=3?1024:128)) throw new IllegalArgumentException("cell count");
                 for(int j=0;j<rows.size();j++) {
                     CompoundTag c=rows.getCompound(j);BlockPos pos=BlockPos.of(c.getLong("Pos"));
                     if(!c.contains("Pos",Tag.TAG_LONG)||!c.contains("Original",Tag.TAG_COMPOUND)
@@ -115,14 +115,14 @@ public final class ApplianceStructures extends SavedData {
                         throw new IllegalArgumentException("malformed cell fields");
                     BlockState original=readState(provider,c.getCompound("Original"));
                     BlockState placed=readState(provider,c.getCompound("Placed"));
-                    if (!(placed.getBlock() instanceof AppliancePartBlock || placed.getBlock() instanceof ApplianceChimneyBlock||geometry==3&&placed.getBlock() instanceof ApplianceFragmentBlock)) throw new IllegalArgumentException("unknown installed block");
+                    if (!(placed.getBlock() instanceof AppliancePartBlock || placed.getBlock() instanceof ApplianceChimneyBlock||geometry>=3&&placed.getBlock() instanceof ApplianceFragmentBlock)) throw new IllegalArgumentException("unknown installed block");
                     if(!ApplianceRoofAdapter.validPayload(original,c.getCompound("Roof"))) throw new IllegalArgumentException("invalid original roof data");
                     if(cells.put(pos,new Cell(original,c.getCompound("Roof"),placed,c.getCompound("Fragment")))!=null) throw new IllegalArgumentException("duplicate cell");
                 }
                 Direction facing=Direction.byName(e.getString("Facing"));
                 if(facing==null || !facing.getAxis().isHorizontal()) throw new IllegalArgumentException("facing");
                 LinkedHashMap<BlockPos,Cell> retained=new LinkedHashMap<>();
-                if(geometry==3){
+                if(geometry>=3){
                     if(!(e.get("Retained") instanceof ListTag contacts)||!contacts.isEmpty()&&contacts.getElementType()!=Tag.TAG_COMPOUND||!e.contains("ProfileY",Tag.TAG_INT))throw new IllegalArgumentException("geometry3 metadata");
                     if(contacts.size()>1024||contacts.size()+cells.size()>1024)throw new IllegalArgumentException("contact count");
                     for(int j=0;j<contacts.size();j++){
@@ -135,7 +135,7 @@ public final class ApplianceStructures extends SavedData {
                 Direction profileSlope=e.contains("ProfileSlope",Tag.TAG_STRING)?Direction.byName(e.getString("ProfileSlope")):null;
                 if(e.contains("ProfileSlope")&&(profileSlope==null||!profileSlope.getAxis().isHorizontal()))throw new IllegalArgumentException("profile direction");
                 Installation entry=new Installation(e.getUUID("Id"),e.getUUID("Creator"),e.hasUUID("House")?e.getUUID("House"):null,
-                        ApplianceVariant.valueOf(e.getString("Variant")),BlockPos.of(e.getLong("Root")),facing,BlockPos.of(e.getLong("Terminal")),cells,Status.valueOf(e.getString("Status")),geometry,retained,geometry==3?e.getInt("ProfileY"):Integer.MIN_VALUE,profileSlope);
+                        ApplianceVariant.valueOf(e.getString("Variant")),BlockPos.of(e.getLong("Root")),facing,BlockPos.of(e.getLong("Terminal")),cells,Status.valueOf(e.getString("Status")),geometry,retained,geometry>=3?e.getInt("ProfileY"):Integer.MIN_VALUE,profileSlope);
                 if(!validContract(entry)||!data.add(entry)) throw new IllegalArgumentException("geometry/variant/membership conflict");
             } catch(RuntimeException ex) { data.rejected.add(entries.getCompound(i).copy());data.setDirty();LOG.error("Invalid appliance journal entry {} retained for manual recovery; no drops awarded: {}",i,ex.toString()); }
         }
@@ -143,7 +143,7 @@ public final class ApplianceStructures extends SavedData {
     }
     /** A saved record cannot redefine a deed's footprint, material, facing, or restoration scope. */
     private static boolean validContract(Installation e){
-        if(e.geometryVersion==3)return validExpandedContract(e);
+        if(e.geometryVersion>=3)return validExpandedContract(e);
         Set<BlockPos> expected=new HashSet<>();
         for(BlockPos local:ApplianceGeometry.cells(e.variant.kind())){
             BlockPos p=ApplianceGeometry.world(e.root,e.facing,local);expected.add(p);
@@ -177,7 +177,7 @@ public final class ApplianceStructures extends SavedData {
     private static boolean validExpandedContract(Installation e){
         BlockPos start=ApplianceGeometry.world(e.root,e.facing,new BlockPos(0,4,1));
         if(e.terminal.getX()!=start.getX()||e.terminal.getZ()!=start.getZ()||e.terminal.getY()<start.getY()+1||e.terminal.getY()-start.getY()+1>64)return false;
-        var expected=ApplianceExpandedPlan.layout(e.root,e.facing,e.variant.kind(),e.terminal.getY(),e.profileY,e.profileSlope);
+        var expected=ApplianceExpandedPlan.layout(e.root,e.facing,e.variant.kind(),e.terminal.getY(),e.profileY,e.profileSlope,e.geometryVersion);
         if(!expected.keySet().equals(allPositions(e)))return false;
         for(var row:expected.entrySet()){
             BlockPos p=row.getKey();var def=row.getValue();Cell c=e.cells.get(p);boolean retained=c==null;if(retained)c=e.retained.get(p);
@@ -206,7 +206,7 @@ public final class ApplianceStructures extends SavedData {
             if(e.house!=null)row.putUUID("House",e.house);
             row.putString("Variant",e.variant.name());row.putString("Facing",e.facing.getSerializedName());
             row.putLong("Root",e.root.asLong());row.putLong("Terminal",e.terminal.asLong());row.putString("Status",e.status.name());
-            if(e.geometryVersion==3){row.putInt("Geometry",3);row.putInt("ProfileY",e.profileY);if(e.profileSlope!=null)row.putString("ProfileSlope",e.profileSlope.getSerializedName());ListTag contacts=new ListTag();e.retained.forEach((p,c)->contacts.add(encodeCell(p,c)));row.put("Retained",contacts);}
+            if(e.geometryVersion>=3){row.putInt("Geometry",e.geometryVersion);row.putInt("ProfileY",e.profileY);if(e.profileSlope!=null)row.putString("ProfileSlope",e.profileSlope.getSerializedName());ListTag contacts=new ListTag();e.retained.forEach((p,c)->contacts.add(encodeCell(p,c)));row.put("Retained",contacts);}
             ListTag cells=new ListTag();
             e.cells.forEach((p,c)->cells.add(encodeCell(p,c)));
             row.put("Cells",cells);entries.add(row);

@@ -32,6 +32,7 @@ import net.neoforged.neoforge.client.model.pipeline.QuadBakingVertexConsumer;
 public final class ApplianceFragmentBakedModel implements BakedModel {
     private static final ChunkRenderTypeSet SOLID = ChunkRenderTypeSet.of(RenderType.solid());
     private static final ModelProperty<ModelData> UNDERLAY_DATA = new ModelProperty<>();
+    private static final ModelProperty<BlockPos> UV_ORIGIN = new ModelProperty<>();
     private static final int MAX_CACHE_ENTRIES = 1024;
     private static final int MAX_CACHE_QUADS = 65_536;
     private final LinkedHashMap<PieceKey, List<BakedQuad>> cache = new LinkedHashMap<>(16, .75f, true);
@@ -40,13 +41,20 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
     private final Map<String, TextureAtlasSprite> materials;
     private final ItemTransforms transforms;
     private final ItemOverrides overrides;
+    private final double masonryScale;
+    private final int uvPeriod;
 
     ApplianceFragmentBakedModel(@Nullable BakedModel legacy,
             Map<String, TextureAtlasSprite> materials, ItemTransforms transforms, ItemOverrides overrides) {
+        this(legacy,materials,transforms,overrides,1);
+    }
+    ApplianceFragmentBakedModel(@Nullable BakedModel legacy,
+            Map<String, TextureAtlasSprite> materials, ItemTransforms transforms, ItemOverrides overrides,double masonryScale) {
         this.legacy = legacy;
         this.materials = materials;
         this.transforms = transforms;
         this.overrides = overrides;
+        this.masonryScale=masonryScale;this.uvPeriod=ApplianceMasonryUV.period(masonryScale);
     }
 
     @Override
@@ -69,7 +77,9 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
             result.addAll(underlay.getQuads(fragment.underlay(), side, random, underlayData, layer));
         }
         if (side == null && (layer == null || layer == RenderType.solid())) {
-            for (String id : fragment.pieces()) result.addAll(pieceQuads(id, fragment.facing()));
+            BlockPos p=data.get(UV_ORIGIN);if(p==null)p=BlockPos.ZERO;
+            BlockPos phase=new BlockPos(Math.floorMod(p.getX(),uvPeriod),Math.floorMod(p.getY(),uvPeriod),Math.floorMod(p.getZ(),uvPeriod));
+            for (String id : fragment.pieces()) result.addAll(pieceQuads(id, fragment.facing(),phase));
         }
         return List.copyOf(result);
     }
@@ -87,7 +97,7 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
             if (bottom != null) original = original.derive()
                     .with(AdaptiveRoofBlockEntity.BOTTOM_TEXTURE_MODEL_PROPERTY, bottom).build();
         }
-        return data.derive().with(UNDERLAY_DATA, original).build();
+        return data.derive().with(UNDERLAY_DATA, original).with(UV_ORIGIN,pos.immutable()).build();
     }
 
     @Override
@@ -123,8 +133,8 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
         return ModelData.EMPTY;
     }
 
-    private List<BakedQuad> pieceQuads(String id, Direction facing) {
-        PieceKey key = new PieceKey(id, facing);
+    private List<BakedQuad> pieceQuads(String id, Direction facing,BlockPos origin) {
+        PieceKey key = new PieceKey(id, facing,id.startsWith("p4_")?origin:BlockPos.ZERO);
         synchronized (cache) {
             List<BakedQuad> found = cache.get(key);
             if (found != null) return found;
@@ -132,6 +142,18 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
         if (!ApplianceCorrectedGeometry.pieceIds().contains(id)) return List.of();
         List<BakedQuad> built = new ArrayList<>();
         for (ApplianceCorrectedGeometry.Face face : ApplianceCorrectedGeometry.piece(id).faces()) {
+            if(id.startsWith("p4_")&&!face.texture().equals("polish_arch")){
+                double[][] xyz=new double[4][3];
+                int turns=switch(facing){case EAST->1;case SOUTH->2;case WEST->3;default->0;};
+                for(int i=0;i<4;i++){var v=face.vertices().get(i);double x=v.x(),z=v.z();for(int t=0;t<turns;t++){double next=1-z;z=x;x=next;}xyz[i]=new double[]{x,v.y(),z};}
+                double[] n=normal(xyz);if(n==null)continue;
+                double scale=face.texture().equals("polish_stone")||face.texture().equals("polish_inner")?masonryScale:1;
+                for(double[][] quad:ApplianceMasonryUV.map(xyz,n,origin.getX(),origin.getY(),origin.getZ(),scale)){
+                    List<ApplianceCorrectedGeometry.Vertex> vs=new ArrayList<>();for(double[] v:quad)vs.add(new ApplianceCorrectedGeometry.Vertex(v[0],v[1],v[2],v[3],v[4]));
+                    BakedQuad baked=bakeFace(new ApplianceCorrectedGeometry.Face(face.texture(),vs,face.shade()),Direction.NORTH);if(baked!=null)built.add(baked);
+                }
+                continue;
+            }
             BakedQuad quad = bakeFace(face, facing);
             if (quad != null) built.add(quad);
         }
@@ -217,5 +239,5 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
     @Override public ItemTransforms getTransforms() { return transforms; }
     @Override public ItemOverrides getOverrides() { return overrides; }
 
-    private record PieceKey(String id, Direction facing) {}
+    private record PieceKey(String id, Direction facing,BlockPos uvPhase) {}
 }

@@ -21,12 +21,12 @@ public final class ApplianceFireShape {
     private ApplianceFireShape() {}
 
     public static Envelope envelope(ApplianceKind kind, int geometryVersion) {
-        if (geometryVersion != 2 && geometryVersion != 3) {
+        if (geometryVersion != 2 && geometryVersion != 3 && geometryVersion != 4) {
             throw new IllegalArgumentException("Unknown appliance fire geometry");
         }
         if (kind == ApplianceKind.FIREPLACE) return new Envelope(-.5, 1.5, .25, 1.625, 0, 1.625);
         return geometryVersion == 2 ? new Envelope(0, 1, 1, 1.84, .125, 2.5)
-                : new Envelope(-.5, 1.5, .375, 1.875, .125, 2.5);
+                : new Envelope(-.5, 1.5, .375, geometryVersion==4?1.5:1.875, .125, 2.5);
     }
 
     /** Level5 retains the previous fireplace's approximate .75/.65/1.1 flame volume. */
@@ -49,8 +49,8 @@ public final class ApplianceFireShape {
             lift = .025;
         } else {
             ember = new double[]{.20, .26, .10};
-            medium = new double[]{.85, .90, .72};
-            maximum = new double[]{1.8, 2.08, 1.32};
+            medium = new double[]{.85, .90, geometryVersion==4?.58:.72};
+            maximum = new double[]{1.8, 2.08, geometryVersion==4?1.0:1.32};
             centerZ = 1.25;
             lift = .045;
         }
@@ -74,19 +74,44 @@ public final class ApplianceFireShape {
     /** A curved, twisting, tapered shell; no crossing billboard planes or masonry intersection. */
     public static Point tonguePoint(Volume volume, int tongue, int ring, int side, double time, double seed) {
         double t = ring / (double) (RINGS - 1);
-        double phase = seed + tongue * 1.923 + time * .075;
-        double angle = side * Math.PI * 2 / SIDES + tongue * .37 + .09 * Math.sin(phase + t);
-        double taper = Math.pow(1 - t, .65) * (.82 + .18 * Math.sin(Math.PI * t));
-        double bendX = .028 * Math.sin(phase + t * 2.3) * t;
-        double bendZ = .026 * Math.cos(phase * .83 + t * 1.8) * t;
+        double cycle = Math.PI * 2 * time / 128;
+        double established=smooth((volume.intensity()-3)/2);
+        double vigorous=smooth((volume.intensity()-6)/2);
+        double high=smooth((volume.intensity()-8)/2);
+        double phase = seed + tongue * 1.923 + cycle;
+        double travelling=lerp(vigorous,Math.sin(phase+t*2.3),Math.sin(phase*4-t*11+side*.7));
+        double angle = side * Math.PI * 2 / SIDES + tongue * .37 + (.05+.13*vigorous)*travelling;
+        double breakup=1-high*(.12+.24*(.5+.5*Math.sin(phase*7-t*13+side*1.7)))*t*t;
+        double taper = Math.pow(1 - t, .65-.18*high) * (.82 + .18 * Math.sin(Math.PI * t))*breakup;
+        double bendX = (.016+.020*established)*travelling*t;
+        double bendZ = (.014+.020*vigorous)*Math.cos(phase*3-t*(2+7*vigorous))*t;
         double x = .5 + volume.width() * (X[tongue] + RADIUS[tongue] * taper * Math.cos(angle) + bendX);
         double z = volume.centerZ() + volume.depth() * (Z[tongue] + RADIUS[tongue] * taper * Math.sin(angle) + bendZ);
-        double emberPulse = .015 + .985 * Math.pow(Math.max(0, Math.sin(time * .09 + seed + tongue)), 8);
-        double established = smooth(Math.max(0, Math.min(1, volume.intensity() - 1)));
-        double presence = lerp(established, emberPulse, 1);
+        double presence = tonguePresence(volume.intensity(),tongue,time,seed);
         double y = volume.baseY() + volume.height() * HEIGHT[tongue]
-                * (.95 + .05 * Math.sin(phase)) * t * presence;
+                * (.92 + .08 * lerp(vigorous,Math.sin(phase),Math.sin(phase*4-t*5))) * t * presence;
         return new Point(x, y, z);
+    }
+
+    /** Continuous behavioral morph: ember flicker → isolated ignition/pauses → rising gaps → sustained breakup. */
+    public static double tonguePresence(double intensity,int tongue,double time,double seed){
+        double phase=Math.PI*2*time/128+seed+tongue*1.923;
+        double ember=tongue==0?Math.pow(Math.max(0,Math.sin(phase)),24):0;
+        double locations=tongue==0||tongue==3?1:tongue==6?.45:0;
+        double intermittent=locations*smooth((Math.sin(phase*2)+.05)/1.05);
+        double small=lerp(smooth((intensity-1)/2),ember,intermittent);
+        double rising=.04+.96*smooth((Math.sin(phase*3)+.32)/1.32);
+        double medium=lerp(smooth((intensity-3)/2),small,rising);
+        double vigorous=.60+.40*smooth((Math.sin(phase*5)+.5)/1.5);
+        double high=.84+.16*Math.pow(Math.max(0,Math.sin(phase*7)),2);
+        return lerp(smooth((intensity-8)/2),lerp(smooth((intensity-6)/2),medium,vigorous),high);
+    }
+
+    public static double emberPulse(double intensity,double time,double seed){
+        double phase=Math.PI*2*time/128+seed;
+        double slow=.45+.26*Math.sin(phase)+.13*Math.sin(phase*3+seed);
+        double active=.57+.22*Math.sin(phase*4+seed)+.17*Math.sin(phase*7-seed);
+        return Math.max(0,Math.min(1,lerp(smooth((intensity-2)/7),slow,active)));
     }
 
     public static double smooth(double value) {
