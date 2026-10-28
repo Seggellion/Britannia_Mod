@@ -2,7 +2,7 @@
 
 ## Low tapered vault correction - 2026-10-27
 
-Measured transverse/longitudinal sections and exact profile samples are in content/appliances/low-vault/. Focused119 units and all34 appliance GameTests pass, including all-facing real short content and oversized-cube refusal without consumption. Native appearance and final clean package remain pending. See [low vault handoff](LOW_VAULT_HANDOFF.md) and [baseline/retained logs](evidence/low-vault/log-index.json).
+The final low-vault record contains 121 passing focused units, unchanged-asset 34/34 appliance GameTests, clean normal 0.1.9 package gates, 20 directly reviewed final native originals and eight exact geometry6/7 camera pairs. Front light sampling was corrected after four retained rejected candidates and a live quad diagnosis. The accepted client saved/exited0; 75 production classes and 182 resolved resources link to the clean package. See [handoff](LOW_VAULT_HANDOFF.md), [per-frame review](evidence/low-vault/native/final/review.json), [qualification](evidence/low-vault/native/final/qualification.json), [package](evidence/low-vault/package.json) and [closed logs](evidence/low-vault/log-index.json).
 
 ## Oven dome and join correction — 2026-10-27
 

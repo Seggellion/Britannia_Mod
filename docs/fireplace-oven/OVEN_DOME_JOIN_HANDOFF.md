@@ -1,5 +1,7 @@
 # Oven vault and chimney join correction — 2026-10-27
 
+> Geometry6's appearance was subsequently rejected by the user as too tall/rectangular. Its fixed chimney join remains valid, while the full-cube chamber constraint is superseded by the [geometry7 low-vault correction](LOW_VAULT_HANDOFF.md). The results below retain their original source and historical scope.
+
 Baseline: clean `patch-19` at `ba6aa941`, in the existing Patch 19 checkout. The authoritative [request and screenshots](evidence/oven-dome-join/REQUEST_20261027.txt) reopen the geometry5 appearance acceptance. The user clarified that the approved **2-block exterior and 1.25-block clear opening** govern; the request's historical two-block clear-width wording does not enlarge the oven.
 
 ## Cause and geometry

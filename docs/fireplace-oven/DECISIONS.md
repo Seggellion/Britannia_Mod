@@ -1,5 +1,9 @@
 # Implementation decisions
 
+## Geometry7 terrain rendering and lighting - 2026-10-27
+
+Only explicit geometry7 supporting pieces admit local roof vertices up to y=2, using shared physical/baked bounds. Old versions retain y<=1. Cut-stone front faces span support-hosted and ordinary cells; host-cell AO and flat light created a rectangular seam. They now use flat diffuse shading with a native light minimum from the actual recessed face's physical cell. Cache identity includes sampled light. No emissive constant, per-frame stone renderer, texture replacement or dependency was added. The final native images and live quad values confirm the correction; rejected candidates remain preserved.
+
 ## Geometry7 short-content contract - 2026-10-27
 
 The .75-block low elliptical vault takes priority over a full-height cube. Content/access stay ordinary unowned cells; their physical roof overhang belongs to the structural cells below. Native placement validates prospective outline/collision against the shell; oversized states are canceled without consumption. No food whitelist or cooking inventory. Geometry2-6 stays immutable; owners remove contents and confirm re-deed/replacement. Exterior, floor, lower firebox, fixed join, fuel and fireplace layouts stay fixed. See [low vault handoff](LOW_VAULT_HANDOFF.md).

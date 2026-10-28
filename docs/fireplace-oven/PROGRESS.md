@@ -2,7 +2,7 @@
 
 ## Low tapered vault correction - 2026-10-27
 
-The user rejects geometry6's tall box-like chamber and explicitly supersedes full-cube clearance. Geometry7 uses a .75-block ellipse with .5-block crown masonry, early inward shoulders and real short-block content. 119 focused units and 34 appliance GameTests pass; clean package/native comparison remain pending. See [LOW_VAULT_HANDOFF.md](LOW_VAULT_HANDOFF.md).
+Geometry7 is complete within the focused scope: .75-block low curved chamber, .5-block crown masonry, 2x2 exterior and real short content. All 121 focused units, 34 appliance GameTests and normal clean 0.1.9 package gates pass. All 20 final native originals were inspected, with eight exact geometry6/7 camera pairs; both materials/all facings and repaired joins pass. Four earlier native candidates were rejected and retained. The accepted client saved/exited0; both legacy fireplace compounds remain identical. See [LOW_VAULT_HANDOFF.md](LOW_VAULT_HANDOFF.md) for source/JAR identities and scope limits.
 
 ## Oven dome and body join correction — 2026-10-27
 
