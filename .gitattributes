@@ -94,3 +94,9 @@ docs/fireplace-oven/evidence/polish-final/** -text whitespace=cr-at-eol
 # Fuel correction request and exact qualification metadata.
 docs/fireplace-oven/FUEL_CORRECTION_REQUEST_20261027.txt -text
 docs/fireplace-oven/evidence/fuel-correction/** -text whitespace=cr-at-eol
+
+# Geometry7 canonical assets and exact low-vault qualification evidence.
+content/appliances/low-vault/*.json text eol=lf
+content/appliances/low-vault/*.svg text eol=lf
+src/main/resources/assets/britannia_mod/appliance/geometry_v7.json text eol=lf
+docs/fireplace-oven/evidence/low-vault/** -text whitespace=cr-at-eol

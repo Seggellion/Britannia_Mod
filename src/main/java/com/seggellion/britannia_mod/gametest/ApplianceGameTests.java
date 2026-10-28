@@ -254,14 +254,14 @@ public final class ApplianceGameTests {
             f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));
             f.click(f.owner,e.root,new ItemStack(Items.FLINT_AND_STEEL));
             check(controller(f,e).fuel.ignited(),"Lit content fixture did not ignite");
-            for (Block content : List.of(Blocks.CAKE, Blocks.FLOWER_POT, Blocks.RED_WOOL, Blocks.BLUE_CARPET)) {
+            for (Block content : List.of(Blocks.CAKE, Blocks.FLOWER_POT, Blocks.SMOOTH_STONE_SLAB, Blocks.BLUE_CARPET)) {
                 // Stand one step higher to look onto the supported upper chamber floor.
                 f.stand(f.owner, e.facing, 1);
                 ItemStack held = new ItemStack(content);
                 clickFace(f, f.owner, cavity.below(), Direction.UP, held);
                 check(f.level.getBlockState(cavity).is(content) && held.isEmpty(),
                         "normal content block did not place with its own registered state: " + content);
-                if(content==Blocks.RED_WOOL){
+                if(content==Blocks.SMOOTH_STONE_SLAB){
                     var roofState=f.level.getBlockState(cavity.above());
                     check(!roofState.isAir(),"Thickened vault has no real owned roof cell");
                     ItemStack conflict=new ItemStack(Items.STONE);
@@ -281,6 +281,11 @@ public final class ApplianceGameTests {
                 check(f.level.getBlockState(cavity).isAir(), "content removal left an invisible substitute");
                 check(controller(f,e).fuel.ignited()&&!e.dirty,"Normal content removal invalidated the independent flue");
             }
+            f.stand(f.owner,e.facing,1);
+            ItemStack oversized=new ItemStack(Items.RED_WOOL,3);
+            clickFace(f,f.owner,cavity.below(),Direction.UP,oversized);
+            check(f.level.getBlockState(cavity).isAir()&&oversized.getCount()==3,
+                    "Oversized cube was not cleanly refused without item loss");
             f.stand(f.owner, e.facing, 0);
             f.click(f.owner, e.root, new ItemStack(Items.IRON_AXE));
             check(f.data().byId(e.id) == null, "empty real cavity still prevented clean teardown");
@@ -1169,7 +1174,7 @@ public final class ApplianceGameTests {
                 ItemStack.class,ApplianceStructures.Installation.class,ApplianceStructures.class,StructureRecord.class);
         var mutation=ApplianceService.class.getDeclaredMethod("mutation",java.util.function.Supplier.class);
         apply.setAccessible(true);mutation.setAccessible(true);
-        for(int legacyVersion:new int[]{4,5})for(var variant:List.of(ApplianceVariant.COBBLESTONE_OVEN,ApplianceVariant.SANDSTONE_OVEN))
+        for(int legacyVersion:new int[]{4,5,6})for(var variant:List.of(ApplianceVariant.COBBLESTONE_OVEN,ApplianceVariant.SANDSTONE_OVEN))
             for(Direction facing:Direction.Plane.HORIZONTAL)try(Fixture f=new Fixture(helper)){
                 f.prepareDeed(variant,facing);
                 BlockPos shaft=f.shaft(facing),terminal=shaft.above();

@@ -1,0 +1,79 @@
+{
+  "geometry_contract": 7,
+  "body_width": 2,
+  "body_depth": 2,
+  "dome_crown_y": 2.25,
+  "baking_floor_y": 1,
+  "upper_opening_width": 1.25,
+  "lower_opening_width": 1.25,
+  "body_cells": 34,
+  "pieces": 294,
+  "coplanar_pairs_without_positive_area_overlap": 8459,
+  "chimney_and_fireplace_layouts_unchanged": true,
+  "native_acceptance": "Requires review of the new packaged runtime; old oversized oven is not accepted.",
+  "output_sha256": "2a4dcceb3067ae0a02de18db9c2e37f2374e0448c365436a6b8823729ec64f04",
+  "content_and_access_cells_unowned": true,
+  "short_content_clear": true,
+  "full_cube_clear": false,
+  "inner_clear_height": 0.75,
+  "crown_thickness": 0.5,
+  "solid_join_samples": 448,
+  "width_at_three_quarters_height": 0.922671965568265,
+  "width_fraction_at_three_quarters_height": 0.738137572454612,
+  "topmost_flat_span": 0,
+  "content_policy": "Real independent short blocks; union of prospective outline/collision must fit masonry. Full cubes refused without consumption.",
+  "inner_profile_xy": [
+    [
+      -0.125,
+      1.1875
+    ],
+    [
+      -0.10370364143066757,
+      1.333085712870168
+    ],
+    [
+      -0.041265877365274206,
+      1.46875
+    ],
+    [
+      0.058058261758407836,
+      1.585247564417433
+    ],
+    [
+      0.1875000000000001,
+      1.6746392896287468
+    ],
+    [
+      0.3382380968109246,
+      1.730833277287601
+    ],
+    [
+      0.5,
+      1.75
+    ],
+    [
+      0.6617619031890755,
+      1.730833277287601
+    ],
+    [
+      0.8125,
+      1.6746392896287468
+    ],
+    [
+      0.9419417382415922,
+      1.585247564417433
+    ],
+    [
+      1.0412658773652743,
+      1.46875
+    ],
+    [
+      1.1037036414306676,
+      1.3330857128701679
+    ],
+    [
+      1.125,
+      1.1875
+    ]
+  ]
+}

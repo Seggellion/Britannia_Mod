@@ -37,6 +37,10 @@ public final class ApplianceFragmentBlock extends Block implements EntityBlock {
     }
     @Override public void animateTick(BlockState s,Level l,BlockPos p,net.minecraft.util.RandomSource r){if(s.getValue(TERMINAL))ApplianceClientEffects.terminalSeen.accept(l,p);}
     @Override protected VoxelShape getShape(BlockState s,BlockGetter l,BlockPos p,CollisionContext c){return l.getBlockEntity(p) instanceof ApplianceFragmentBlockEntity f?f.shape(l,p,c):Shapes.empty();}
+    @Override protected VoxelShape getBlockSupportShape(BlockState s,BlockGetter l,BlockPos p){
+        // An overhanging roof does not change the real floor's sturdy top at y=1.
+        return bakingSupport?Shapes.box(0,.8125,0,1,1,1):super.getBlockSupportShape(s,l,p);
+    }
     @Override protected List<ItemStack> getDrops(BlockState s,LootParams.Builder b){return List.of();}
     @Override protected ItemInteractionResult useItemOn(ItemStack s,BlockState state,Level l,BlockPos p,Player player,InteractionHand hand,BlockHitResult hit){return ApplianceInteraction.use(l,p,player,hand,s);}
     @Override protected InteractionResult useWithoutItem(BlockState s,Level l,BlockPos p,Player player,BlockHitResult hit){return ApplianceInteraction.empty(l,p,player);}

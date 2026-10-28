@@ -69,7 +69,7 @@ class ApplianceCompactOvenTest {
     }
     @Test void cutStoneUvsHaveAreaAndApplyOnlyToTheFrontArchRing(){
         int checked=0;
-        for(String id:ApplianceCorrectedGeometry.pieceIds())if(id.startsWith("p5_")||id.startsWith("p6_"))
+        for(String id:ApplianceCorrectedGeometry.pieceIds())if(id.startsWith("p5_")||id.startsWith("p6_")||id.startsWith("p7_"))
             for(var face:ApplianceCorrectedGeometry.piece(id).faces())if(face.texture().equals("polish_arch")){
                 var vs=face.vertices();double area=0;
                 for(int i=0;i<4;i++){

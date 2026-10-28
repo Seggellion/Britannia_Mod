@@ -66,7 +66,7 @@ def initial_source():
             'body': {'oven': oven}}
 
 
-def build(source, *, source_path=SOURCE):
+def build(source, *, source_path=SOURCE, rehome_content=False):
     version = source['geometry_contract']
     previous = json.loads((ROOT/'src/main/resources/assets/britannia_mod/appliance/geometry_v4.json').read_text())
     # Shared layouts deliberately keep p4 IDs. Only new oven pieces get p5 IDs.
@@ -105,6 +105,22 @@ def build(source, *, source_path=SOURCE):
                     v[4]=round(w*16,7)
                 face['texture']='arch'
             face['texture'] = 'polish_'+face['texture']
+    if rehome_content:
+        # The content and entrance remain ordinary independent world cells.
+        # Keep their clipped roof geometry on the supporting masonry below,
+        # with identical world coordinates and a bounded one-cell overhang.
+        for rows in [library['body']['oven'], *library['low_roof']['oven'].values()]:
+            for offset in (source['oven_content'], source['oven_access']):
+                row=next(r for r in rows if r['offset']==offset)
+                below=[offset[0],offset[1]-1,offset[2]]
+                host=next(r for r in rows if r['offset']==below)
+                incoming=pieces.pop(row['piece']);target=pieces[host['piece']]
+                for box in incoming['boxes']:
+                    box[1]+=1;box[4]+=1
+                for face in incoming['faces']:
+                    for vertex in face['vertices']:vertex[1]+=1
+                target['boxes'].extend(incoming['boxes']);target['faces'].extend(incoming['faces'])
+                rows.remove(row)
     library['metadata'].update({key: value for key, value in source.items() if key not in ('body','schema','units','geometry_contract')})
     library['metadata']['source_sha256'] = hashlib.sha256(source_path.read_bytes()).hexdigest()
     report = verify(library, previous, source)
@@ -143,7 +159,7 @@ def verify(library, previous, source):
             assert tuple(cell) not in {tuple(r['offset']) for r in rows}, ('Occupied content/access cell', cell)
         for row in rows:
             for box in library['pieces'][row['piece']]['boxes']:
-                assert all(0 <= v <= 1 for v in box)
+                assert all(0 <= v <= (2 if source['geometry_contract']>=7 and i in (1,4) else 1) for i,v in enumerate(box))
                 overlap = [min(box[i+3]+row['offset'][i],clear[i+3])-max(box[i]+row['offset'][i],clear[i]) for i in range(3)]
                 assert not all(v > legacy.EPS for v in overlap), ('Blocked content', row)
     for section in ('shaft','outlet','flat','slope'):

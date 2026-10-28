@@ -21,7 +21,7 @@ public final class ApplianceFireShape {
     private ApplianceFireShape() {}
 
     public static Envelope envelope(ApplianceKind kind, int geometryVersion) {
-        if (geometryVersion != 2 && geometryVersion != 3 && geometryVersion != 4 && geometryVersion != 5 && geometryVersion != 6) {
+        if (geometryVersion != 2 && geometryVersion != 3 && geometryVersion != 4 && geometryVersion != 5 && geometryVersion != 6 && geometryVersion != 7) {
             throw new IllegalArgumentException("Unknown appliance fire geometry");
         }
         if (kind == ApplianceKind.FIREPLACE) return new Envelope(-.5, 1.5, .25, 1.625, 0, 1.625);

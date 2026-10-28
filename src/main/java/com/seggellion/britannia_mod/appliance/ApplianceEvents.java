@@ -72,6 +72,29 @@ public final class ApplianceEvents {
             else ApplianceService.dirtyNear(level,event.getPos());
         }
     }
+    /** Native placement cancellation rolls back state/BE and preserves the held stack.
+     * Checking only the target air cell misses roof geometry hosted on its support. */
+    @SubscribeEvent(priority=EventPriority.HIGHEST)
+    public void contentFit(BlockEvent.EntityPlaceEvent event){
+        if(!(event.getLevel() instanceof ServerLevel level))return;
+        var positions=new java.util.ArrayList<net.minecraft.core.BlockPos>();
+        if(event instanceof BlockEvent.EntityMultiPlaceEvent multi)
+            multi.getReplacedBlockSnapshots().forEach(s->positions.add(s.getPos()));
+        else positions.add(event.getPos());
+        for(var pos:positions){
+            var e=ApplianceStructures.get(level).at(pos.below());
+            if(e==null||e.geometryVersion<7||e.variant.kind()!=ApplianceKind.OVEN
+                    ||!(pos.equals(ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion))
+                    ||pos.equals(ApplianceCorrectedGeometry.access(e.root,e.facing,e.geometryVersion))))continue;
+            var state=level.getBlockState(pos);
+            var prospective=net.minecraft.world.phys.shapes.Shapes.or(state.getShape(level,pos),state.getCollisionShape(level,pos));
+            if(!ApplianceContentFit.fits(prospective,pos.subtract(e.root),e.facing,e.geometryVersion)){
+                event.setCanceled(true);
+                if(event.getEntity() instanceof ServerPlayer player)ApplianceService.tell(player,"This block is too large for the low oven vault.");
+                return;
+            }
+        }
+    }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public void breaking(BlockEvent.BreakEvent event){if(event.getLevel() instanceof ServerLevel l)ApplianceService.dirtyNear(l,event.getPos());}
     @SubscribeEvent
