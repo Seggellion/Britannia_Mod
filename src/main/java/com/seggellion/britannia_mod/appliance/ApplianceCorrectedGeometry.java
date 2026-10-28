@@ -24,6 +24,7 @@ public final class ApplianceCorrectedGeometry {
     private static final JsonObject SOURCE=read(7);
     private static final Map<String,Piece> PIECES=pieces();
     private static final Map<String,VoxelShape> SHAPES=new ConcurrentHashMap<>();
+    public static double maximumLocalY(String id){return id.startsWith("p7_")&&id.matches(".*_0_0_[01]")?2:1;}
     private static JsonObject read(int version){
         try(InputStream in=ApplianceCorrectedGeometry.class.getResourceAsStream("/assets/britannia_mod/appliance/geometry_v"+version+".json")){
             if(in==null)throw new IllegalStateException("Missing appliance geometry3");
@@ -34,7 +35,7 @@ public final class ApplianceCorrectedGeometry {
         Map<String,Piece> out=new LinkedHashMap<>();
         for(JsonObject library:List.of(LEGACY,POLISH,COMPACT,DOME_JOIN,SOURCE))for(var row:library.getAsJsonObject("pieces").entrySet()){
             JsonObject p=row.getValue().getAsJsonObject();List<AABB> boxes=new ArrayList<>();List<Face> faces=new ArrayList<>();
-            for(JsonElement e:p.getAsJsonArray("boxes")){JsonArray b=e.getAsJsonArray();double[] n=new double[6];for(int i=0;i<6;i++){n[i]=b.get(i).getAsDouble();if(!Double.isFinite(n[i])||n[i]<-1e-7||n[i]>((row.getKey().startsWith("p7_")&&row.getKey().matches(".*_0_0_[01]")&&(i==1||i==4))?2.0000001:1.0000001))throw new IllegalArgumentException("Unclipped box");}boxes.add(new AABB(n[0],n[1],n[2],n[3],n[4],n[5]));}
+            for(JsonElement e:p.getAsJsonArray("boxes")){JsonArray b=e.getAsJsonArray();double[] n=new double[6];for(int i=0;i<6;i++){n[i]=b.get(i).getAsDouble();if(!Double.isFinite(n[i])||n[i]<-1e-7||n[i]>(((i==1||i==4)?maximumLocalY(row.getKey()):1)+1e-7))throw new IllegalArgumentException("Unclipped box");}boxes.add(new AABB(n[0],n[1],n[2],n[3],n[4],n[5]));}
             for(JsonElement e:p.getAsJsonArray("faces")){JsonObject f=e.getAsJsonObject();List<Vertex> vs=new ArrayList<>();for(JsonElement q:f.getAsJsonArray("vertices")){JsonArray a=q.getAsJsonArray();vs.add(new Vertex(a.get(0).getAsDouble(),a.get(1).getAsDouble(),a.get(2).getAsDouble(),a.get(3).getAsDouble(),a.get(4).getAsDouble()));}if(vs.size()!=4)throw new IllegalArgumentException("Nonquad");faces.add(new Face(f.get("texture").getAsString(),vs,!f.has("shade")||f.get("shade").getAsBoolean()));}
             out.put(row.getKey(),new Piece(boxes,faces));
         }return Collections.unmodifiableMap(out);

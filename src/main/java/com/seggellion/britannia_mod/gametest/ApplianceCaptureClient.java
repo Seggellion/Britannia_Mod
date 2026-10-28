@@ -338,6 +338,7 @@ public final class ApplianceCaptureClient {
             for(String phase:List.of("before","after"))for(int slot:new int[]{2,3}){
                 var setup=new ArrayList<Action>();setup.add(new Action("time set day",null,null,null,null,1000L));
                 setup.add(new Action("weather clear 600s",null,null,null,null,null));
+                if(phase.equals("before"))setup.add(fixture("decay "+slot+" 1"));
                 setup.add(fixture("content "+slot+" clear"));
                 if(phase.equals("after"))setup.add(fixture("domefacing "+slot+" west"));
                 setup.add(fixture("view "+slot+" front"));

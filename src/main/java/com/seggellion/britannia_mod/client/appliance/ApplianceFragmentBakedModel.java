@@ -135,6 +135,7 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
 
     private List<BakedQuad> pieceQuads(String id, Direction facing,BlockPos origin) {
         boolean physicalUV=id.startsWith("p4_")||id.startsWith("p5_")||id.startsWith("p6_")||id.startsWith("p7_");
+        double maxY=ApplianceCorrectedGeometry.maximumLocalY(id);
         PieceKey key = new PieceKey(id, facing,physicalUV?origin:BlockPos.ZERO);
         synchronized (cache) {
             List<BakedQuad> found = cache.get(key);
@@ -151,11 +152,11 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
                 double scale=face.texture().equals("polish_stone")||face.texture().equals("polish_inner")?masonryScale:1;
                 for(double[][] quad:ApplianceMasonryUV.map(xyz,n,origin.getX(),origin.getY(),origin.getZ(),scale)){
                     List<ApplianceCorrectedGeometry.Vertex> vs=new ArrayList<>();for(double[] v:quad)vs.add(new ApplianceCorrectedGeometry.Vertex(v[0],v[1],v[2],v[3],v[4]));
-                    BakedQuad baked=bakeFace(new ApplianceCorrectedGeometry.Face(face.texture(),vs,face.shade()),Direction.NORTH);if(baked!=null)built.add(baked);
+                    BakedQuad baked=bakeFace(new ApplianceCorrectedGeometry.Face(face.texture(),vs,face.shade()),Direction.NORTH,maxY);if(baked!=null)built.add(baked);
                 }
                 continue;
             }
-            BakedQuad quad = bakeFace(face, facing);
+            BakedQuad quad = bakeFace(face, facing,maxY);
             if (quad != null) built.add(quad);
         }
         List<BakedQuad> immutable = List.copyOf(built);
@@ -176,7 +177,7 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
     }
 
     @Nullable
-    private BakedQuad bakeFace(ApplianceCorrectedGeometry.Face face, Direction facing) {
+    private BakedQuad bakeFace(ApplianceCorrectedGeometry.Face face, Direction facing,double maxY) {
         if (face.vertices().size() != 4 || facing.getAxis().isVertical()) return null;
         TextureAtlasSprite sprite = materials.get(face.texture().replaceFirst("^#", ""));
         if (sprite == null) return null;
@@ -184,7 +185,7 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
         int turns = switch (facing) { case EAST -> 1; case SOUTH -> 2; case WEST -> 3; default -> 0; };
         for (int i = 0; i < 4; i++) {
             var v = face.vertices().get(i);
-            if (!local(v.x()) || !local(v.y()) || !local(v.z())
+            if (!local(v.x()) || !localY(v.y(),maxY) || !local(v.z())
                     || !Double.isFinite(v.u()) || !Double.isFinite(v.v())) return null;
             double x = v.x(), z = v.z();
             for (int n = 0; n < turns; n++) { double nextX = 1 - z; z = x; x = nextX; }
@@ -217,6 +218,9 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
 
     private static boolean local(double value) {
         return Double.isFinite(value) && value >= -1e-7 && value <= 1 + 1e-7;
+    }
+    static boolean localY(double value,double maximum){
+        return Double.isFinite(value)&&value>=-1e-7&&value<=maximum+1e-7;
     }
 
     @Nullable
