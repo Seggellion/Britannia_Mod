@@ -104,7 +104,7 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
         List<Integer> archLight=NO_ARCH_LIGHT;
         if(fragment.pieces().stream().anyMatch(id->id.startsWith("p7_"))){
             var lights=new ArrayList<Integer>();
-            for(int y=0;y<3;y++)lights.add(LevelRenderer.getLightColor(level,archLightSample(pos,fragment.facing(),y+.5)));
+            for(int y=0;y<3;y++)lights.add(LevelRenderer.getLightColor(level,archLightSample(pos,y+.5)));
             archLight=List.copyOf(lights);
         }
         return data.derive().with(UNDERLAY_DATA, original).with(UV_ORIGIN,pos.immutable()).with(ARCH_LIGHT,archLight).build();
@@ -172,7 +172,7 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
             // rectangular bright patch unrelated to the continuous masonry surface.
             boolean ao=!(id.startsWith("p7_")&&face.texture().equals("polish_arch"));
             // Native flat lighting also samples the host cell. Supply the actual
-            // exterior face's world light, without an emissive/full-bright constant.
+            // recessed face's world cell light, without an emissive/full-bright constant.
             double centerY=face.vertices().stream().mapToDouble(ApplianceCorrectedGeometry.Vertex::y).average().orElse(0);
             int light=ao?0:archLight.get((int)Math.floor(centerY));
             BakedQuad quad = bakeFace(face, facing,maxY,ao,light);
@@ -241,10 +241,10 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
     static boolean localY(double value,double maximum){
         return Double.isFinite(value)&&value>=-1e-7&&value<=maximum+1e-7;
     }
-    static BlockPos archLightSample(BlockPos host,Direction facing,double centerY){
-        // Every authored polish_arch face lies on local front z=.25. A normal
-        // step samples outside the masonry; Y follows the actual overhang row.
-        return host.above((int)Math.floor(centerY)).relative(facing);
+    static BlockPos archLightSample(BlockPos host,double centerY){
+        // Front z=.25 is recessed inside its physical cell. Native flat lighting
+        // samples that cell, not the exterior neighbor or the supporting host.
+        return host.above((int)Math.floor(centerY));
     }
 
     @Nullable

@@ -19,10 +19,10 @@ class ApplianceOverhangMeshTest {
             var host=ApplianceGeometry.world(root,facing,row.offset());
             for(var face:ApplianceCorrectedGeometry.piece(row.piece()).faces())if(face.texture().equals("polish_arch")){
                 double y=face.vertices().stream().mapToDouble(ApplianceCorrectedGeometry.Vertex::y).average().orElseThrow();
-                var sample=ApplianceFragmentBakedModel.archLightSample(host,facing,y);
+                var sample=ApplianceFragmentBakedModel.archLightSample(host,y);
                 assertEquals((int)Math.floor(host.getY()+y),sample.getY());
-                assertEquals(host.relative(facing).getX(),sample.getX());
-                assertEquals(host.relative(facing).getZ(),sample.getZ());
+                assertEquals(host.getX(),sample.getX());
+                assertEquals(host.getZ(),sample.getZ());
                 if(y>=1){overhanging++;assertNotEquals(host.getY(),sample.getY(),"Old host light must differ from the visible roof row");}
                 else ordinary++;
                 for(var v:face.vertices())assertEquals(.25,v.z(),1e-7,"Front-only lighting assumption must match every actual face");

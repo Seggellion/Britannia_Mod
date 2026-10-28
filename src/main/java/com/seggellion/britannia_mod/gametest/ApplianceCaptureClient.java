@@ -68,6 +68,7 @@ public final class ApplianceCaptureClient {
                 .then(Commands.literal("domejoin").executes(c->start(true,false,5)))
                 .then(Commands.literal("lowvault").executes(c->start(true,false,6)))
                 .then(Commands.literal("lowvaultafter").executes(c->start(true,false,7)))
+                .then(Commands.literal("archprobe").executes(c->start(true,false,8)))
                 .then(Commands.literal("stop").executes(c -> {
                     if (active != null) active.abort("Stopped explicitly by operator");
                     else message("No appliance capture suite is active.");
@@ -223,7 +224,7 @@ public final class ApplianceCaptureClient {
             }
             provenance.add("fixture_boundary_coordinates", boundaryCoordinates);
             provenance.addProperty("boundary_scope", "Declared fixture mode and measured coordinates only; native boundary visibility/frustum acceptance requires inspecting the actual captured images.");
-            provenance.addProperty("capture_mode", corrective == 7 ? "focused-low-vault-after" : corrective == 6 ? "focused-low-vault" : corrective == 5 ? "focused-oven-dome-join" : corrective == 3 ? "boundary-wall-matrix" : corrective == 4 ? "exposed-roof-joins" : corrective > 0 ? "corrective-variants" : facings ? "all-placement-facings" : repairs ? "targeted-repairs" : "full-suite");
+            provenance.addProperty("capture_mode", corrective == 8 ? "single-front-arch-diagnostic" : corrective == 7 ? "focused-low-vault-after" : corrective == 6 ? "focused-low-vault" : corrective == 5 ? "focused-oven-dome-join" : corrective == 3 ? "boundary-wall-matrix" : corrective == 4 ? "exposed-roof-joins" : corrective > 0 ? "corrective-variants" : facings ? "all-placement-facings" : repairs ? "targeted-repairs" : "full-suite");
             provenance.addProperty("screenshot_api", "Minecraft1.21.1 Screenshot.grab(gameDirectory,relativeName,mainRenderTarget,callback)");
             provenance.addProperty("native_settle_ticks_per_command", SETTLE_TICKS);
             if(corrective>=5)provenance.addProperty("extra_frame_settle_ticks",100);
@@ -231,7 +232,8 @@ public final class ApplianceCaptureClient {
                     : "Prepared fixture is north-facing. Side/back camera views do not establish other placement facings.");
             provenance.addProperty("interaction_scope", "Fixture actions traverse server native interaction APIs; this suite sends fixture/TP commands, not a client deed-use packet.");
             provenance.addProperty("review_status", "Captured pixels require visual inspection; capture success alone is not visual acceptance.");
-            if(corrective==7)planLowVault(false);
+            if(corrective==8){planLowVault(false);steps.subList(1,steps.size()).clear();provenance.addProperty("orientation_scope","One west-facing cobblestone front diagnostic only.");}
+            else if(corrective==7)planLowVault(false);
             else if(corrective==6)planLowVault(true);
             else if(corrective==5)planDomeJoin();
             else if(corrective==3)planWalls();
@@ -724,6 +726,7 @@ public final class ApplianceCaptureClient {
             metadata.addProperty("fixture_raw_sha256", sha(fixture.raw));
             metadata.add("fixture_metadata", fixture.json.deepCopy());
             metadata.add("client_camera", camera());
+            if(corrective>=6)metadata.add("native_arch_quads",archProbe(step.slot));
             metadata.add("graphics", graphics());
             metadata.add("provenance", provenance.deepCopy());
             JsonArray commands = new JsonArray(); step.actions.forEach(a -> commands.add(a.command)); metadata.add("commands", commands);
@@ -731,6 +734,36 @@ public final class ApplianceCaptureClient {
             waited = 0;
             Screenshot.grab(mc.gameDirectory, folder + "/" + stem + ".png", mc.getMainRenderTarget(), result ->
                     mc.execute(() -> saved(step, stem, png, fixture, metadata, result)));
+        }
+
+        private JsonArray archProbe(int slot){
+            JsonArray out=new JsonArray();
+            var root=roots[slot];
+            var facing=mc.level.getBlockState(root).getValue(com.seggellion.britannia_mod.appliance.AppliancePartBlock.FACING);
+            for(var row:com.seggellion.britannia_mod.appliance.ApplianceCorrectedGeometry.body(com.seggellion.britannia_mod.appliance.ApplianceKind.OVEN,7)){
+                if(row.offset().getZ()!=0||row.offset().getY()>2)continue;
+                var pos=com.seggellion.britannia_mod.appliance.ApplianceGeometry.world(root,facing,row.offset());
+                var be=mc.level.getBlockEntity(pos);if(be==null)continue;
+                var state=mc.level.getBlockState(pos);var model=mc.getBlockRenderer().getBlockModel(state);
+                var data=model.getModelData(mc.level,pos,state,be.getModelData());
+                JsonObject item=new JsonObject();item.addProperty("host",pos.toShortString());item.addProperty("piece",row.piece());
+                item.addProperty("host_light",net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,pos));
+                item.addProperty("above_light",net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,pos.above()));
+                item.addProperty("above_front_light",net.minecraft.client.renderer.LevelRenderer.getLightColor(mc.level,pos.above().relative(facing)));
+                JsonArray quads=new JsonArray();
+                for(var q:model.getQuads(state,null,net.minecraft.util.RandomSource.create(42),data,net.minecraft.client.renderer.RenderType.solid())){
+                    if(q.getDirection()!=facing||!q.getSprite().contents().name().getPath().contains("baking_floor"))continue;
+                    JsonObject quad=new JsonObject();quad.addProperty("ao",q.hasAmbientOcclusion());quad.addProperty("shade",q.isShade());
+                    JsonArray vertices=new JsonArray();var a=q.getVertices();
+                    for(int i=0;i<4;i++){
+                        JsonArray v=new JsonArray();for(int j=0;j<3;j++)v.add(Float.intBitsToFloat(a[i*8+j]));
+                        v.add(a[i*8+3]);v.add(Float.intBitsToFloat(a[i*8+4]));v.add(Float.intBitsToFloat(a[i*8+5]));v.add(a[i*8+6]);v.add(a[i*8+7]);vertices.add(v);
+                    }
+                    quad.add("vertices_xyz_color_uv_light_normal",vertices);quads.add(quad);
+                }
+                item.add("front_baking_texture_quads",quads);out.add(item);
+            }
+            return out;
         }
 
         private void saved(Step step, String stem, Path png, Snapshot fixture, JsonObject metadata, Component result) {
