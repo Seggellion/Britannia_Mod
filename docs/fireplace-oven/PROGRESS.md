@@ -2,7 +2,7 @@
 
 ## Oven dome and body join correction — 2026-10-27
 
-Geometry6 thickens the continuous inner vault and seats the existing chimney neck on the curved roof. Exterior height, 2×2 body, floor, 1.25 opening/firebox and old saved versions remain fixed. Refined clean source `0761d015` passes 4,602 units (0 failures/errors, 23 existing skips), 34 appliance GameTests and normal 0.1.9 packaging. Native review rejected the first overly square vault and prompted the curved refinement plus client mesh refresh. The refined client is running; final native comparisons await an unlocked desktop. See [current handoff](OVEN_DOME_JOIN_HANDOFF.md).
+Geometry6 thickens the continuous inner vault and seats the existing chimney neck on the curved roof. Exterior height, 2x2 body, floor, 1.25 opening/firebox and old saved versions remain fixed. Refined clean source `0761d015` passes 4,602 units (0 failures/errors, 23 existing skips), 34 appliance GameTests and normal 0.1.9 packaging. Native review rejected the first overly square vault and prompted the curved refinement plus client mesh refresh. All 42 refined native frames were inspected: matched before/after content, low-vault, underside and normal-distance views for both materials plus rotated boundary side samples. Joins are continuous and the shallow roof is visibly thicker. Client saved/exited0; normal right mouse controls restored. Closing evidence-only commit preserves the clean-source JAR identity. See [current handoff](OVEN_DOME_JOIN_HANDOFF.md).
 
 ## Compact oven correction â€” 2026-10-27
 

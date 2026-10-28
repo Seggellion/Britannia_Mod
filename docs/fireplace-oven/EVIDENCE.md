@@ -2,7 +2,7 @@
 
 ## Oven dome and join correction — 2026-10-27
 
-Refined source `0761d015` passes 4,602 unit tests, 34 appliance GameTests and normal clean 0.1.9 packaging. The first native candidate was rejected as too square/flat; selected raw frames and its exact identity are retained. Final refined native comparison is pending an unlocked desktop. See [current handoff](OVEN_DOME_JOIN_HANDOFF.md), [native checkpoint](evidence/oven-dome-join/native/qualification.json), [package](evidence/oven-dome-join/package.json), and [lossless logs](evidence/oven-dome-join/log-index.json).
+Refined source `0761d015` passes 4,602 unit tests, 34 appliance GameTests and normal clean 0.1.9 packaging. The first native candidate was rejected as too square/flat; selected raw frames and its exact identity are retained. Final refined native comparison passed within its focused scope: 42/42 originals inspected, 18 exact camera pairs, both materials and all four facings (rotated side samples), 181 resolved resources with zero mismatches. The native dev client saved/exited0 and normal controls were restored. [Per-frame review](evidence/oven-dome-join/native/review.json) retains observations and limits. See [current handoff](OVEN_DOME_JOIN_HANDOFF.md), [native checkpoint](evidence/oven-dome-join/native/qualification.json), [package](evidence/oven-dome-join/package.json), and [lossless logs](evidence/oven-dome-join/log-index.json).
 
 ## Compact oven correction — 2026-10-27
 
