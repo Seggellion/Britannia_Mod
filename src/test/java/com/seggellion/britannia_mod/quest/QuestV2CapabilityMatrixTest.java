@@ -416,27 +416,33 @@ class QuestV2CapabilityMatrixTest {
         String runbook = Files.readString(RUNBOOK);
 
         JsonObject wrongCandidate = deepCopy(matrix);
-        wrongCandidate.getAsJsonObject("exact_artifact").addProperty("size_bytes", 36348475L);
+        wrongCandidate.getAsJsonObject("exact_artifact").addProperty("size_bytes", 37973388L);
         assertValidationFailure(() -> validateArtifactBinding(wrongCandidate, runbook),
                 "exact artifact size differs");
+
+        JsonObject wrongCandidateSha = deepCopy(matrix);
+        wrongCandidateSha.getAsJsonObject("exact_artifact").addProperty("sha256", "wrong");
+        assertValidationFailure(() -> validateArtifactBinding(wrongCandidateSha, runbook),
+                "exact artifact SHA-256 differs");
 
         JsonObject missingReproducible = deepCopy(matrix);
         missingReproducible.getAsJsonObject("exact_artifact").remove("reproducible");
         assertValidationFailure(() -> validateArtifactBinding(missingReproducible, runbook),
                 "row has no reproducible");
 
-        JsonObject missingEarlierFile = deepCopy(matrix);
-        missingEarlierFile.getAsJsonObject("earlier_artifact").remove("file");
-        assertValidationFailure(() -> validateArtifactBinding(missingEarlierFile, runbook),
-                "row has no file");
+        JsonObject missingF7e86f1f = deepCopy(matrix);
+        missingF7e86f1f.getAsJsonArray("earlier_artifacts").remove(0);
+        assertValidationFailure(() -> validateArtifactBinding(missingF7e86f1f, runbook),
+                "earlier artifact count differs");
 
-        JsonObject missingDeployTarget = deepCopy(matrix);
-        missingDeployTarget.getAsJsonObject("earlier_artifact").remove("deploy_target");
-        assertValidationFailure(() -> validateArtifactBinding(missingDeployTarget, runbook),
-                "row has no deploy_target");
+        JsonObject missing3c703a57 = deepCopy(matrix);
+        missing3c703a57.getAsJsonArray("earlier_artifacts").remove(1);
+        assertValidationFailure(() -> validateArtifactBinding(missing3c703a57, runbook),
+                "earlier artifact count differs");
 
         JsonObject relabelledEarlier = deepCopy(matrix);
-        relabelledEarlier.getAsJsonObject("earlier_artifact").addProperty("deploy_target", true);
+        relabelledEarlier.getAsJsonArray("earlier_artifacts").get(0).getAsJsonObject()
+                .addProperty("deploy_target", true);
         assertValidationFailure(() -> validateArtifactBinding(relabelledEarlier, runbook),
                 "earlier artifact must not be the deploy target");
 
@@ -1020,45 +1026,77 @@ class QuestV2CapabilityMatrixTest {
     }
 
     private static void validateArtifactBinding(JsonObject matrix, String runbook) {
-        assertEquals(2, matrix.get("schema_version").getAsInt(), "matrix schema version differs");
+        assertEquals(3, matrix.get("schema_version").getAsInt(), "matrix schema version differs");
         JsonObject exact = matrix.getAsJsonObject("exact_artifact");
         assertNotNull(exact, "exact artifact binding is missing");
-        assertEquals("f7e86f1f3e9ab3405fd36b0847b0013d84ac6485", requiredString(exact, "commit"),
+        assertEquals("985f2b92e4a506053edb99bdcd52b2f2f063dfc8", requiredString(exact, "commit"),
                 "exact artifact commit differs");
         assertEquals("patch-19", requiredString(exact, "branch"), "exact artifact branch differs");
-        assertEquals("questv2-m16-134", requiredString(exact, "after_task"),
+        assertEquals("questv2-m16-140", requiredString(exact, "after_task"),
                 "exact artifact predecessor differs");
-        assertEquals("britannia_mod-0.1.8c-all.jar", requiredString(exact, "file"),
+        assertEquals("britannia_mod-0.1.9-all.jar", requiredString(exact, "file"),
                 "exact artifact file differs");
-        assertEquals(36348474L, exact.get("size_bytes").getAsLong(), "exact artifact size differs");
-        assertEquals("82ddbd27cf5c541df41f9a3c48af7c07f0a28e0cb5540bd8cc32bfc8cb3591cb",
+        assertEquals(37973387L, exact.get("size_bytes").getAsLong(), "exact artifact size differs");
+        assertEquals("e298efaafd4898b728c4b57bb316fe74ca6721a37360cc35e3113a6e3e97362a",
                 requiredString(exact, "sha256"), "exact artifact SHA-256 differs");
         assertEquals("operator on the host", requiredString(exact, "built_by"),
                 "exact artifact builder differs");
         assertFalse(requiredBoolean(exact, "reproducible"), "exact artifact must remain non-reproducible");
+        assertTrue(requiredString(exact, "release_status")
+                        .contains("owner-selected staging acceptance baseline for questv2-m16-208"),
+                "exact artifact is not identified as the owner-selected staging acceptance baseline");
         assertTrue(requiredString(exact, "release_status").contains("not an approved production release"),
                 "exact artifact is mislabelled as a production release");
 
-        JsonObject earlier = matrix.getAsJsonObject("earlier_artifact");
-        assertNotNull(earlier, "earlier artifact provenance is missing");
-        assertEquals("3c703a578dd6a4dada9feeef49e6076e3c6a7b46", requiredString(earlier, "commit"),
-                "earlier artifact commit differs");
-        assertEquals("questv2-m16-132a", requiredString(earlier, "after_task"),
-                "earlier artifact provenance differs");
-        assertEquals("britannia_mod-0.1.8c-all.jar", requiredString(earlier, "file"),
-                "earlier artifact file differs");
-        assertEquals(36348472L, earlier.get("size_bytes").getAsLong(), "earlier artifact size differs");
+        JsonArray earlierArtifacts = matrix.getAsJsonArray("earlier_artifacts");
+        assertNotNull(earlierArtifacts, "earlier artifact provenance is missing");
+        assertEquals(2, earlierArtifacts.size(), "earlier artifact count differs");
+
+        JsonObject f7e86f1f = earlierArtifacts.get(0).getAsJsonObject();
+        assertEquals("f7e86f1f3e9ab3405fd36b0847b0013d84ac6485", requiredString(f7e86f1f, "commit"),
+                "f7e86f1f artifact commit differs");
+        assertEquals("patch-19", requiredString(f7e86f1f, "branch"),
+                "f7e86f1f artifact branch differs");
+        assertEquals("questv2-m16-134", requiredString(f7e86f1f, "after_task"),
+                "f7e86f1f artifact provenance differs");
+        assertEquals("britannia_mod-0.1.8c-all.jar", requiredString(f7e86f1f, "file"),
+                "f7e86f1f artifact file differs");
+        assertEquals(36348474L, f7e86f1f.get("size_bytes").getAsLong(),
+                "f7e86f1f artifact size differs");
+        assertEquals("82ddbd27cf5c541df41f9a3c48af7c07f0a28e0cb5540bd8cc32bfc8cb3591cb",
+                requiredString(f7e86f1f, "sha256"), "f7e86f1f artifact SHA-256 differs");
+        assertEquals("operator on the host", requiredString(f7e86f1f, "built_by"),
+                "f7e86f1f artifact builder differs");
+        assertFalse(requiredBoolean(f7e86f1f, "reproducible"),
+                "f7e86f1f artifact must remain non-reproducible");
+        assertEquals("staging candidate; not an approved production release",
+                requiredString(f7e86f1f, "release_status"), "f7e86f1f artifact release status differs");
+
+        JsonObject artifact3c703a57 = earlierArtifacts.get(1).getAsJsonObject();
+        assertEquals("3c703a578dd6a4dada9feeef49e6076e3c6a7b46", requiredString(artifact3c703a57, "commit"),
+                "3c703a57 artifact commit differs");
+        assertEquals("questv2-m16-132a", requiredString(artifact3c703a57, "after_task"),
+                "3c703a57 artifact provenance differs");
+        assertEquals("britannia_mod-0.1.8c-all.jar", requiredString(artifact3c703a57, "file"),
+                "3c703a57 artifact file differs");
+        assertEquals(36348472L, artifact3c703a57.get("size_bytes").getAsLong(),
+                "3c703a57 artifact size differs");
         assertEquals("57f344bcdae06c91595638dec055fc76a423b1f2df96941822d719fce2c5a964",
-                requiredString(earlier, "sha256"), "earlier artifact SHA-256 differs");
-        assertTrue(requiredBoolean(earlier, "preserved"), "earlier artifact must remain preserved");
-        assertFalse(requiredBoolean(earlier, "deploy_target"),
-                "earlier artifact must not be the deploy target");
+                requiredString(artifact3c703a57, "sha256"), "3c703a57 artifact SHA-256 differs");
+        for (JsonElement element : earlierArtifacts) {
+            JsonObject earlier = element.getAsJsonObject();
+            assertTrue(requiredBoolean(earlier, "preserved"), "earlier artifact must remain preserved");
+            assertFalse(requiredBoolean(earlier, "deploy_target"),
+                    "earlier artifact must not be the deploy target");
+        }
 
         assertTrue(runbook.contains("Stop if either observed digest differs."),
                 "digest-mismatch stop rule is missing");
         for (String value : List.of(requiredString(exact, "commit"), requiredString(exact, "file"),
-                "36,348,474", requiredString(exact, "sha256"), requiredString(earlier, "commit"),
-                "36,348,472", requiredString(earlier, "sha256"))) {
+                "37,973,387", requiredString(exact, "sha256"), requiredString(f7e86f1f, "commit"),
+                requiredString(f7e86f1f, "file"), "36,348,474", requiredString(f7e86f1f, "sha256"),
+                requiredString(artifact3c703a57, "commit"), requiredString(artifact3c703a57, "file"),
+                "36,348,472", requiredString(artifact3c703a57, "sha256"))) {
             assertTrue(runbook.contains(value), "runbook artifact binding is missing: " + value);
         }
     }

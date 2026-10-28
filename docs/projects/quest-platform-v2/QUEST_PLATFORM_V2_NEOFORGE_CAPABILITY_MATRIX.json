@@ -1,9 +1,12 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "source": { "repository": "Rails release/public", "commit": "474218b8", "path": "docs/quest-engine/quest_platform_m16_consumer_matrix.json", "task": "questv2-m16-126b" },
   "live_status_rule": "Live acceptance belongs to questv2-m16-208 and questv2-m16-209; every row remains unrun, blocking in this task.",
-  "exact_artifact": { "commit": "f7e86f1f3e9ab3405fd36b0847b0013d84ac6485", "branch": "patch-19", "after_task": "questv2-m16-134", "file": "britannia_mod-0.1.8c-all.jar", "size_bytes": 36348474, "sha256": "82ddbd27cf5c541df41f9a3c48af7c07f0a28e0cb5540bd8cc32bfc8cb3591cb", "built_by": "operator on the host", "reproducible": false, "release_status": "staging candidate; not an approved production release" },
-  "earlier_artifact": { "commit": "3c703a578dd6a4dada9feeef49e6076e3c6a7b46", "after_task": "questv2-m16-132a", "file": "britannia_mod-0.1.8c-all.jar", "size_bytes": 36348472, "sha256": "57f344bcdae06c91595638dec055fc76a423b1f2df96941822d719fce2c5a964", "preserved": true, "deploy_target": false },
+  "exact_artifact": { "commit": "985f2b92e4a506053edb99bdcd52b2f2f063dfc8", "branch": "patch-19", "after_task": "questv2-m16-140", "file": "britannia_mod-0.1.9-all.jar", "size_bytes": 37973387, "sha256": "e298efaafd4898b728c4b57bb316fe74ca6721a37360cc35e3113a6e3e97362a", "built_by": "operator on the host", "reproducible": false, "release_status": "owner-selected staging acceptance baseline for questv2-m16-208; not an approved production release" },
+  "earlier_artifacts": [
+    { "commit": "f7e86f1f3e9ab3405fd36b0847b0013d84ac6485", "branch": "patch-19", "after_task": "questv2-m16-134", "file": "britannia_mod-0.1.8c-all.jar", "size_bytes": 36348474, "sha256": "82ddbd27cf5c541df41f9a3c48af7c07f0a28e0cb5540bd8cc32bfc8cb3591cb", "built_by": "operator on the host", "reproducible": false, "release_status": "staging candidate; not an approved production release", "preserved": true, "deploy_target": false },
+    { "commit": "3c703a578dd6a4dada9feeef49e6076e3c6a7b46", "after_task": "questv2-m16-132a", "file": "britannia_mod-0.1.8c-all.jar", "size_bytes": 36348472, "sha256": "57f344bcdae06c91595638dec055fc76a423b1f2df96941822d719fce2c5a964", "preserved": true, "deploy_target": false }
+  ],
   "revocation_order": { "runs_accepted_before_first_revocation": ["X4a", "X4b"], "separate_evidence_rows": true, "revocations_run_last": true, "offers_after_revocation": "whole-response 422 unsupported_capability" },
   "unreachable_scenarios": [
     { "id": "U1", "scenario": "NeoForge receives an offer whose version requires a token outside QuestPublishing::Policy::ENABLED.", "rule": "QuestPublishing::Policy.validate! records unsupported_capability and blocks version and publication creation before offers can select it.", "status": "unrun, blocking" },

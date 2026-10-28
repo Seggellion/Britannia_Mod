@@ -8,22 +8,22 @@ The execution target is real Rails-backed NeoForge staging, two players (A and B
 
 ## Exact artifact
 
-The Harness operator built this exact artifact on the host from `f7e86f1f3e9ab3405fd36b0847b0013d84ac6485`, the `patch-19` head after questv2-m16-134. The later authorized operator must deploy this exact already-built file after verifying its digest; do not rebuild and expect the same digest because the build timestamp makes the jar non-reproducible.
+The operator built this exact artifact on the host from `985f2b92e4a506053edb99bdcd52b2f2f063dfc8`, the `patch-19` head after questv2-m16-140, in a fresh, clean, detached clone. The later authorized operator must deploy this exact already-built file after verifying its digest; do not rebuild and expect the same digest because the build timestamp makes the jar non-reproducible.
 
-This task's documentation and test commits do not change the jar and are **not** its provenance. This artifact is the staging candidate for the owner's questv2-m16-208/-209; it is not an approved production release.
+This task's documentation and test commits do not change the jar and are **not** its provenance. This artifact is the owner-selected staging acceptance baseline for questv2-m16-208; it is not an approved production release.
 
 | Field | Required value |
 | --- | --- |
-| Commit | `f7e86f1f3e9ab3405fd36b0847b0013d84ac6485` |
-| File | `britannia_mod-0.1.8c-all.jar` |
-| Size | `36,348,474` bytes |
-| SHA-256 | `82ddbd27cf5c541df41f9a3c48af7c07f0a28e0cb5540bd8cc32bfc8cb3591cb` |
+| Commit | `985f2b92e4a506053edb99bdcd52b2f2f063dfc8` |
+| File | `britannia_mod-0.1.9-all.jar` |
+| Size | `37,973,387` bytes |
+| SHA-256 | `e298efaafd4898b728c4b57bb316fe74ca6721a37360cc35e3113a6e3e97362a` |
 | Pre-deploy digest observed | `________________` |
 | Deployed digest observed | `________________` |
 
 Stop if either observed digest differs. Building this artifact did not authorize deployment.
 
-Preserve the earlier artifact under its original provenance: `britannia_mod-0.1.8c-all.jar`, built on the host from `3c703a578dd6a4dada9feeef49e6076e3c6a7b46` after questv2-m16-132a, `36,348,472` bytes, SHA-256 `57f344bcdae06c91595638dec055fc76a423b1f2df96941822d719fce2c5a964`. It is not relabelled and is no longer the deploy target.
+Preserve both earlier artifacts under their original provenance. The operator-built `britannia_mod-0.1.8c-all.jar` from `f7e86f1f3e9ab3405fd36b0847b0013d84ac6485`, the `patch-19` head after questv2-m16-134 and bound by questv2-m16-135, is `36,348,474` bytes with SHA-256 `82ddbd27cf5c541df41f9a3c48af7c07f0a28e0cb5540bd8cc32bfc8cb3591cb`. The operator-built `britannia_mod-0.1.8c-all.jar` from `3c703a578dd6a4dada9feeef49e6076e3c6a7b46` after questv2-m16-132a is `36,348,472` bytes with SHA-256 `57f344bcdae06c91595638dec055fc76a423b1f2df96941822d719fce2c5a964`. Neither is relabelled, and neither is the deploy target.
 
 ## Later executor prerequisites and configuration
 
