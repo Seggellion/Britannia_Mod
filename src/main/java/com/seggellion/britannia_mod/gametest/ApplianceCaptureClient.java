@@ -67,6 +67,7 @@ public final class ApplianceCaptureClient {
                 .then(Commands.literal("joins").executes(c -> start(true,false,4)))
                 .then(Commands.literal("domejoin").executes(c->start(true,false,5)))
                 .then(Commands.literal("lowvault").executes(c->start(true,false,6)))
+                .then(Commands.literal("lowvaultafter").executes(c->start(true,false,7)))
                 .then(Commands.literal("stop").executes(c -> {
                     if (active != null) active.abort("Stopped explicitly by operator");
                     else message("No appliance capture suite is active.");
@@ -222,15 +223,16 @@ public final class ApplianceCaptureClient {
             }
             provenance.add("fixture_boundary_coordinates", boundaryCoordinates);
             provenance.addProperty("boundary_scope", "Declared fixture mode and measured coordinates only; native boundary visibility/frustum acceptance requires inspecting the actual captured images.");
-            provenance.addProperty("capture_mode", corrective == 6 ? "focused-low-vault" : corrective == 5 ? "focused-oven-dome-join" : corrective == 3 ? "boundary-wall-matrix" : corrective == 4 ? "exposed-roof-joins" : corrective > 0 ? "corrective-variants" : facings ? "all-placement-facings" : repairs ? "targeted-repairs" : "full-suite");
+            provenance.addProperty("capture_mode", corrective == 7 ? "focused-low-vault-after" : corrective == 6 ? "focused-low-vault" : corrective == 5 ? "focused-oven-dome-join" : corrective == 3 ? "boundary-wall-matrix" : corrective == 4 ? "exposed-roof-joins" : corrective > 0 ? "corrective-variants" : facings ? "all-placement-facings" : repairs ? "targeted-repairs" : "full-suite");
             provenance.addProperty("screenshot_api", "Minecraft1.21.1 Screenshot.grab(gameDirectory,relativeName,mainRenderTarget,callback)");
             provenance.addProperty("native_settle_ticks_per_command", SETTLE_TICKS);
             if(corrective>=5)provenance.addProperty("extra_frame_settle_ticks",100);
-            provenance.addProperty("orientation_scope", corrective==6 ? "Both materials: matched geometry6/7 west-facing low-vault profiles, real short content and underside join, plus north/east/south boundary obliques. Fixture server interactions are not client deed-packet qualification." : corrective==5 ? "Both oven materials: matched north-facing geometry5/6 cameras, then east/south/west boundary side views; server fixture setup is not client deed-packet qualification." : facings || corrective == 3 ? "All four placement facings per variant; each is reinstalled through the fixture native intent and recorded in frame metadata."
+            provenance.addProperty("orientation_scope", corrective==7 ? "Geometry7 after views in both materials, with unchanged matched cameras for separately retained geometry6 baseline images; extra standing-eye pot view and north/east/south boundary obliques. Fixture server actions are not client deed-packet qualification." : corrective==6 ? "Both materials: matched geometry6/7 west-facing low-vault profiles, real short content and underside join, plus north/east/south boundary obliques. Fixture server interactions are not client deed-packet qualification." : corrective==5 ? "Both oven materials: matched north-facing geometry5/6 cameras, then east/south/west boundary side views; server fixture setup is not client deed-packet qualification." : facings || corrective == 3 ? "All four placement facings per variant; each is reinstalled through the fixture native intent and recorded in frame metadata."
                     : "Prepared fixture is north-facing. Side/back camera views do not establish other placement facings.");
             provenance.addProperty("interaction_scope", "Fixture actions traverse server native interaction APIs; this suite sends fixture/TP commands, not a client deed-use packet.");
             provenance.addProperty("review_status", "Captured pixels require visual inspection; capture success alone is not visual acceptance.");
-            if(corrective==6)planLowVault();
+            if(corrective==7)planLowVault(false);
+            else if(corrective==6)planLowVault(true);
             else if(corrective==5)planDomeJoin();
             else if(corrective==3)planWalls();
             else if(corrective==4)planJoins();
@@ -334,8 +336,8 @@ public final class ApplianceCaptureClient {
             actions.add(cameraAction(a,b));actions.add(fixture("status"));
             steps.add(new Step(label,slot,"empty",label,content,true,List.copyOf(actions)));
         }
-        private void planLowVault(){
-            for(String phase:List.of("before","after"))for(int slot:new int[]{2,3}){
+        private void planLowVault(boolean includeBefore){
+            for(String phase:includeBefore?List.of("before","after"):List.of("after"))for(int slot:new int[]{2,3}){
                 var setup=new ArrayList<Action>();setup.add(new Action("time set day",null,null,null,null,1000L));
                 setup.add(new Action("weather clear 600s",null,null,null,null,null));
                 if(phase.equals("before"))setup.add(fixture("decay "+slot+" 1"));
@@ -345,6 +347,7 @@ public final class ApplianceCaptureClient {
                 lowView(phase+"-front-empty",slot,"clear",new Vec3(.5,-.25,-2.5),new Vec3(.5,1.4,1),setup);
                 if(phase.equals("after"))lowView(phase+"-front-cake",slot,"cake",new Vec3(.5,-.25,-2.5),new Vec3(.5,1.4,1),List.of(fixture("content "+slot+" cake")));
                 lowView(phase+"-oblique-pot",slot,"pot",new Vec3(1.7,-.2,-1.1),new Vec3(.5,1.4,1.25),List.of(fixture("content "+slot+" pot")));
+                if(!includeBefore)lowView(phase+"-standing-pot",slot,"pot",new Vec3(.5,0,-2.5),new Vec3(.5,1.4,1),List.of());
                 lowView(phase+"-inner-shoulders",slot,"clear",new Vec3(.5,-.65,-1.1),new Vec3(.5,1.65,1.4),List.of(fixture("content "+slot+" clear")));
                 lowView(phase+"-underside-join",slot,"clear",new Vec3(2.1,0,-.55),new Vec3(.7,2.1,1.1),List.of());
                 if(phase.equals("after"))lowView(phase+"-side-normal",slot,"clear",new Vec3(4.2,.1,1.5),new Vec3(.5,1.7,1.5),List.of());
@@ -679,7 +682,7 @@ public final class ApplianceCaptureClient {
             require("COMMITTED".equals(row.get("status").getAsString()) && !row.get("dirty").getAsBoolean()
                             && row.get("controller_present").getAsBoolean(), "Unreconciled controller/route before capture");
             if(corrective>0)require(row.get("geometry_version").getAsInt()>=3,"Corrective frame was not normally replaced with geometry3");
-            if(corrective==6)require(row.get("geometry_version").getAsInt()==(step.label.startsWith("before-")?6:7),"Low vault comparison loaded the wrong geometry");
+            if(corrective>=6)require(row.get("geometry_version").getAsInt()==(step.label.startsWith("before-")?6:7),"Low vault comparison loaded the wrong geometry");
             if(corrective==5)require(row.get("geometry_version").getAsInt()==(step.label.startsWith("before-")?5:6),"Dome comparison loaded the wrong saved geometry");
             boolean ignited = row.get("ignited").getAsBoolean();
             int units = row.get("queued_tinder").getAsInt() + (row.get("current_fuel_ticks").getAsInt() > 0 ? 1 : 0);

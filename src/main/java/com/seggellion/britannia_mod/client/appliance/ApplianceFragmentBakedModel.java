@@ -152,11 +152,15 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
                 double scale=face.texture().equals("polish_stone")||face.texture().equals("polish_inner")?masonryScale:1;
                 for(double[][] quad:ApplianceMasonryUV.map(xyz,n,origin.getX(),origin.getY(),origin.getZ(),scale)){
                     List<ApplianceCorrectedGeometry.Vertex> vs=new ArrayList<>();for(double[] v:quad)vs.add(new ApplianceCorrectedGeometry.Vertex(v[0],v[1],v[2],v[3],v[4]));
-                    BakedQuad baked=bakeFace(new ApplianceCorrectedGeometry.Face(face.texture(),vs,face.shade()),Direction.NORTH,maxY);if(baked!=null)built.add(baked);
+                    BakedQuad baked=bakeFace(new ApplianceCorrectedGeometry.Face(face.texture(),vs,face.shade()),Direction.NORTH,maxY,true);if(baked!=null)built.add(baked);
                 }
                 continue;
             }
-            BakedQuad quad = bakeFace(face, facing,maxY);
+            // Coplanar cut-stone arch faces span support-hosted and ordinary cells.
+            // Host-cell AO is invalid for those overhanging vertices: it creates a
+            // rectangular bright patch unrelated to the continuous masonry surface.
+            boolean ao=!(id.startsWith("p7_")&&face.texture().equals("polish_arch"));
+            BakedQuad quad = bakeFace(face, facing,maxY,ao);
             if (quad != null) built.add(quad);
         }
         List<BakedQuad> immutable = List.copyOf(built);
@@ -177,7 +181,7 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
     }
 
     @Nullable
-    private BakedQuad bakeFace(ApplianceCorrectedGeometry.Face face, Direction facing,double maxY) {
+    private BakedQuad bakeFace(ApplianceCorrectedGeometry.Face face, Direction facing,double maxY,boolean ambientOcclusion) {
         if (face.vertices().size() != 4 || facing.getAxis().isVertical()) return null;
         TextureAtlasSprite sprite = materials.get(face.texture().replaceFirst("^#", ""));
         if (sprite == null) return null;
@@ -198,7 +202,7 @@ public final class ApplianceFragmentBakedModel implements BakedModel {
         builder.setTintIndex(-1);
         builder.setDirection(Direction.getNearest((float)normal[0], (float)normal[1], (float)normal[2]));
         builder.setShade(face.shade());
-        builder.setHasAmbientOcclusion(true);
+        builder.setHasAmbientOcclusion(ambientOcclusion);
         double centerU = 0, centerV = 0;
         for (var v : face.vertices()) { centerU += v.u() / 4; centerV += v.v() / 4; }
         float shrink = sprite.uvShrinkRatio();
