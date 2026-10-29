@@ -1,5 +1,7 @@
 package com.seggellion.britannia_mod.client.gui;
 
+import com.seggellion.britannia_mod.quest.v2.QuestV2ClientOffers;
+
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -7,6 +9,7 @@ import java.util.stream.IntStream;
 public final class QuestV2OfferPresentation {
     private QuestV2OfferPresentation() {}
 
+    public record Offer(String title, String summary) {}
     public record Page(List<Integer> offerIndices, int firstOffer, int lastOfferExclusive,
                        int totalOffers, int capacity) {
         public boolean hasPrevious() { return firstOffer > 0; }
@@ -22,5 +25,13 @@ public final class QuestV2OfferPresentation {
         int first = Math.max(0, Math.min(requestedFirst, maximumFirst));
         int last = Math.min(total, first + capacity);
         return new Page(IntStream.range(first, last).boxed().toList(), first, last, total, capacity);
+    }
+
+    public static Offer offer(QuestV2ClientOffers.State state, int index) {
+        if (state == null || index < 0 || index >= state.count() || index >= state.offers().size()) {
+            return new Offer(null, null);
+        }
+        QuestV2ClientOffers.Offer offer = state.offers().get(index);
+        return new Offer(offer.questTitle(), offer.questSummary());
     }
 }

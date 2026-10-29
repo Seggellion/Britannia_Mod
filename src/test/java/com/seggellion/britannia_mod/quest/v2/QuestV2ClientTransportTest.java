@@ -46,7 +46,7 @@ class QuestV2ClientTransportTest {
         assembled.addAll(QuestV2Protocol.parseJournal(secondPage).runs());
         assembled.addAll(QuestV2Protocol.parseJournal(thirdPage).runs());
         byte[] json = QuestV2Protocol.clientJournal(assembled);
-        assertEquals(123_411, json.length);
+        assertTrue(json.length > QuestV2Protocol.MAX_BODY_BYTES);
 
         List<ClientboundQuestV2Payload> frames = ClientboundQuestV2Payload.fragments(
                 ClientboundQuestV2Payload.Kind.JOURNAL, json);

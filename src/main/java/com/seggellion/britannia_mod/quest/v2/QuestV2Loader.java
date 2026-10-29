@@ -37,6 +37,9 @@ public final class QuestV2Loader {
         default void mode(UUID playerUuid, boolean suspended) { if (!suspended) v2Mode(playerUuid); }
         default void hello(UUID playerUuid, int protocol) {}
         default void offers(UUID playerUuid, UUID token, int count) {}
+        default void offers(UUID playerUuid, UUID token, List<Offer> offers) {
+            offers(playerUuid, token, offers.size());
+        }
         void journal(UUID playerUuid, byte[] allowlistedProjection);
         /** Returns true only when the client has acknowledged applying this notice. */
         boolean terminalNotice(UUID playerUuid, byte[] fiveFieldNotice);
@@ -54,7 +57,16 @@ public final class QuestV2Loader {
     }
 
     public record Offer(UUID questDefinitionPublicId, UUID questVersionPublicId,
-                        UUID questPublicationPublicId) {}
+                        UUID questPublicationPublicId, String questTitle, String questSummary) {
+        public Offer {
+            Objects.requireNonNull(questDefinitionPublicId, "questDefinitionPublicId");
+            Objects.requireNonNull(questVersionPublicId, "questVersionPublicId");
+            Objects.requireNonNull(questPublicationPublicId, "questPublicationPublicId");
+            if ((questTitle == null) != (questSummary == null)) throw new IllegalArgumentException("offer text mismatch");
+            bounded(questTitle, QuestV2Models.MAX_FREE_TEXT_BYTES, "offer title");
+            bounded(questSummary, QuestV2Models.MAX_SUMMARY_BYTES, "offer summary");
+        }
+    }
 
     private final QuestV2Client client;
     private final QuestV2QueueStore queue;
@@ -365,7 +377,7 @@ public final class QuestV2Loader {
                 UUID token = UUID.randomUUID();
                 offerSessions.put(playerUuid, new OfferSession(token, giverUuid, giverValid, List.copyOf(result),
                         epoch, generation, clock.millis() + 300_000L));
-                sink.offers(playerUuid, token, result.size());
+                sink.offers(playerUuid, token, result);
             }
         }, completionExecutor(server));
         return true;
@@ -406,7 +418,7 @@ public final class QuestV2Loader {
         }
         boolean consumed = consumeOfferSession(playerUuid, session);
         session.retainedAcceptances.clear();
-        if (consumed) sink.offers(playerUuid, token, 0);
+        if (consumed) sink.offers(playerUuid, token, List.of());
         send(server, pending, session.epoch);
         return true;
     }
@@ -438,10 +450,13 @@ public final class QuestV2Loader {
                 for (JsonElement value : array) {
                     JsonObject item = value.getAsJsonObject();
                     if (!item.keySet().equals(Set.of("quest_definition_public_id", "quest_version_public_id",
-                            "quest_publication_public_id"))) throw new IllegalArgumentException("offer field set");
+                            "quest_publication_public_id", "quest_title", "quest_summary"))) {
+                        throw new IllegalArgumentException("offer field set");
+                    }
                     result.add(new Offer(QuestV2Protocol.uuid(item, "quest_definition_public_id"),
                             QuestV2Protocol.uuid(item, "quest_version_public_id"),
-                            QuestV2Protocol.uuid(item, "quest_publication_public_id")));
+                            QuestV2Protocol.uuid(item, "quest_publication_public_id"),
+                            nullable(item, "quest_title"), nullable(item, "quest_summary")));
                 }
             } catch (RuntimeException malformed) {
                 LOGGER.warn("Quest v2 offers rejected player={} reason=malformed_response", playerUuid);
@@ -1004,7 +1019,7 @@ public final class QuestV2Loader {
     private synchronized void reoffer(OfferSession expected, UUID playerUuid) {
         if (offerSessions.get(playerUuid) == expected && sessionApplies(playerUuid, expected.epoch)
                 && clock.millis() <= expected.expiresAt && expected.giverValid.getAsBoolean()) {
-            sink.offers(playerUuid, expected.token, expected.offers.size());
+            sink.offers(playerUuid, expected.token, expected.offers);
         }
     }
 
@@ -1048,6 +1063,22 @@ public final class QuestV2Loader {
     private synchronized UUID compatibleEpoch(UUID playerUuid) {
         LoginSession session = loginSessions.get(playerUuid);
         return session != null && session.compatibility == Compatibility.COMPATIBLE ? session.epoch : null;
+    }
+
+    private static String nullable(JsonObject object, String field) {
+        JsonElement value = object.get(field);
+        if (value == null) throw new IllegalArgumentException("missing " + field);
+        if (value.isJsonNull()) return null;
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException(field);
+        }
+        return value.getAsString();
+    }
+
+    private static void bounded(String value, int maximum, String field) {
+        if (value != null && (value.isEmpty() || value.getBytes(StandardCharsets.UTF_8).length > maximum)) {
+            throw new IllegalArgumentException(field);
+        }
     }
 
     private synchronized boolean sessionApplies(UUID playerUuid, UUID epoch) {

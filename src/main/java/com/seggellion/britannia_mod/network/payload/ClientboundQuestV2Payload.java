@@ -57,7 +57,7 @@ public record ClientboundQuestV2Payload(Kind kind, UUID transferId, int chunkInd
     }
 
     public static List<ClientboundQuestV2Payload> fragments(Kind kind, byte[] bytes) {
-        if (kind == Kind.MODE || kind == Kind.OFFERS) throw new IllegalArgumentException("control frame requires factory");
+        if (kind == Kind.MODE) throw new IllegalArgumentException("control frame requires factory");
         if (bytes == null) throw new IllegalArgumentException("missing quest v2 payload");
         int count = Math.max(1, (bytes.length + MAX_CHUNK_BYTES - 1) / MAX_CHUNK_BYTES);
         if (count > MAX_CHUNKS) throw new IllegalArgumentException("quest v2 transfer exceeds chunk bound");
@@ -89,7 +89,8 @@ public record ClientboundQuestV2Payload(Kind kind, UUID transferId, int chunkInd
             else QuestV2ClientJournal.suspended();
             return HandleResult.APPLIED;
         }
-        if (payload.kind == Kind.OFFERS) {
+        // Compatibility for in-flight D-0119 count-only frames during the protocol transition.
+        if (payload.kind == Kind.OFFERS && payload.data.length == 17) {
             java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(payload.data);
             QuestV2ClientOffers.install(new UUID(bytes.getLong(), bytes.getLong()), Byte.toUnsignedInt(bytes.get()));
             return HandleResult.OFFERS_APPLIED;
@@ -116,6 +117,10 @@ public record ClientboundQuestV2Payload(Kind kind, UUID transferId, int chunkInd
         ASSEMBLIES.remove(payload.kind);
         byte[] json = assembly.bytes();
         try {
+            if (payload.kind == Kind.OFFERS) {
+                QuestV2ClientOffers.install(json);
+                return HandleResult.OFFERS_APPLIED;
+            }
             if (payload.kind == Kind.JOURNAL) {
                 QuestV2ClientJournal.install(json);
                 return HandleResult.APPLIED;
@@ -136,8 +141,9 @@ public record ClientboundQuestV2Payload(Kind kind, UUID transferId, int chunkInd
                 || chunkIndex < 0 || chunkIndex >= chunkCount || data.length > MAX_CHUNK_BYTES) return false;
         if (kind == Kind.MODE) return chunkCount == 1 && chunkIndex == 0 && data.length == 1
                 && (data[0] == ModeState.V2.wire || data[0] == ModeState.SUSPENDED.wire);
-        if (kind == Kind.OFFERS) return chunkCount == 1 && chunkIndex == 0 && data.length == 17
-                && Byte.toUnsignedInt(data[16]) <= 25;
+        if (kind == Kind.OFFERS && data.length == 17) {
+            return chunkCount == 1 && chunkIndex == 0 && Byte.toUnsignedInt(data[16]) <= 25;
+        }
         return true;
     }
 

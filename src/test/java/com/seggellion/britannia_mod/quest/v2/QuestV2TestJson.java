@@ -106,6 +106,8 @@ final class QuestV2TestJson {
         JsonObject offer = new JsonObject(); offer.addProperty("quest_definition_public_id", "20000000-0000-4000-8000-000000000001");
         offer.addProperty("quest_version_public_id", "30000000-0000-4000-8000-000000000001");
         offer.addProperty("quest_publication_public_id", "50000000-0000-4000-8000-000000000001");
+        offer.addProperty("quest_title", "The Ferryman's Debt");
+        offer.addProperty("quest_summary", "Settle the ferryman's account before the river closes for winter.");
         offers.add(offer); root.add("offers", offers); return root.toString();
     }
 

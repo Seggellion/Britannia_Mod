@@ -10,7 +10,7 @@ import java.util.UUID;
 
 /** Pure layout text used by the journal screen: node, groups, progress, completion and choices. */
 public final class QuestV2JournalPresentation {
-    public record Choice(UUID runPublicId, String key, boolean locked) {}
+    public record Choice(UUID runPublicId, String key, String label, boolean locked) {}
     public record Line(String text, Choice choice) {}
     public record Page(int firstLine, int totalLines, List<Line> lines) {
         public boolean scrolls() { return lines.size() < totalLines; }
@@ -37,19 +37,28 @@ public final class QuestV2JournalPresentation {
             JsonObject run = projection.getAsJsonObject("run");
             JsonObject position = projection.getAsJsonObject("current_position");
             UUID runId = UUID.fromString(run.get("public_id").getAsString());
+            if (!run.get("quest_title").isJsonNull()) {
+                lines.add(new Line(run.get("quest_title").getAsString(), null));
+                for (String summaryLine : run.get("quest_summary").getAsString().split("\\n", -1)) {
+                    lines.add(new Line(summaryLine, null));
+                }
+            }
             lines.add(new Line("Run " + runId + " - revision " + run.get("revision").getAsLong(), null));
             lines.add(new Line("Node " + position.get("node_public_id").getAsString(), null));
             for (JsonElement groupValue : position.getAsJsonArray("objective_groups")) {
                 JsonObject group = groupValue.getAsJsonObject();
                 String suffix = group.has("required_count") ? " " + group.get("required_count").getAsInt() : "";
                 lines.add(new Line("  " + group.get("composition").getAsString() + suffix, null));
-                objectives(lines, group.getAsJsonArray("objectives"));
+                objectives(lines, group.getAsJsonArray("objectives"), "    ");
             }
+            objectives(lines, position.getAsJsonArray("objectives"), "  required ");
             for (JsonElement choiceValue : position.getAsJsonArray("choices")) {
                 JsonObject choice = choiceValue.getAsJsonObject();
                 Choice presented = new Choice(runId, choice.get("key").getAsString(),
+                        choice.get("label").isJsonNull() ? null : choice.get("label").getAsString(),
                         choice.get("locked").getAsBoolean());
-                lines.add(new Line("Choice " + presented.key() + (presented.locked() ? " [locked]" : ""), presented));
+                lines.add(new Line("Choice " + (presented.label() == null ? presented.key() : presented.label())
+                        + (presented.locked() ? " [locked]" : ""), presented));
             }
         }
         return List.copyOf(lines);
@@ -66,10 +75,11 @@ public final class QuestV2JournalPresentation {
         return entries().stream().map(Line::choice).filter(java.util.Objects::nonNull).toList();
     }
 
-    private static void objectives(List<Line> lines, com.google.gson.JsonArray objectives) {
+    private static void objectives(List<Line> lines, com.google.gson.JsonArray objectives, String prefix) {
         for (JsonElement value : objectives) {
             JsonObject objective = value.getAsJsonObject();
-            lines.add(new Line("    " + objective.get("progress").getAsInt() + "/" + objective.get("target").getAsInt()
+            String label = objective.get("label").isJsonNull() ? "" : objective.get("label").getAsString() + " ";
+            lines.add(new Line(prefix + label + objective.get("progress").getAsInt() + "/" + objective.get("target").getAsInt()
                     + (objective.get("complete").getAsBoolean() ? " complete" : ""), null));
         }
     }

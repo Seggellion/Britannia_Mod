@@ -132,7 +132,8 @@ public class QuestJournalScreen extends Screen {
             QuestV2JournalPresentation.Choice choice = line.choice();
             if (choice != null && !choice.locked()) {
                 hasUnlockedChoice = true;
-                addRenderableWidget(Button.builder(Component.literal("Choose " + choice.key()), button ->
+                String display = choice.label() == null ? choice.key() : choice.label();
+                addRenderableWidget(Button.builder(Component.literal("Choose " + display), button ->
                             QuestV2ClientSession.choose(choice.runPublicId(), choice.key()))
                     .bounds(Math.max(8, this.width - 158), y, 150, 20)
                     .build());

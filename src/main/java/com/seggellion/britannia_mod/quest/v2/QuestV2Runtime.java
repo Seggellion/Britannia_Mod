@@ -194,9 +194,9 @@ public final class QuestV2Runtime {
                     ? ClientboundQuestV2Payload.ModeState.SUSPENDED : ClientboundQuestV2Payload.ModeState.V2));
         }
         @Override public void v2Mode(UUID playerUuid) { mode(playerUuid, false); }
-        @Override public void offers(UUID playerUuid, UUID token, int count) {
-            ServerPlayer player = connected(playerUuid);
-            if (player != null) PacketDistributor.sendToPlayer(player, ClientboundQuestV2Payload.offers(token, count));
+        @Override public void offers(UUID playerUuid, UUID token, java.util.List<QuestV2Loader.Offer> offers) {
+            send(playerUuid, ClientboundQuestV2Payload.Kind.OFFERS,
+                    QuestV2Protocol.clientOffers(token, offers));
         }
         @Override public void journal(UUID playerUuid, byte[] json) {
             send(playerUuid, ClientboundQuestV2Payload.Kind.JOURNAL, json);

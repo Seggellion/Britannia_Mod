@@ -33,7 +33,8 @@ class QuestV2FixtureRedactionTest {
             "contract_version", "runs", "run", "current_position", "public_id", "revision", "status",
             "outcome", "quest_definition_public_id", "quest_version_public_id", "quest_publication_public_id",
             "node_public_id", "objective_groups", "choices", "composition", "required_count", "objectives",
-            "progress", "target", "complete", "key", "locked");
+            "progress", "target", "complete", "key", "locked", "quest_title", "quest_summary", "label",
+            "token", "offers");
     private static final Set<String> FORBIDDEN_KEYS = Set.of(
             "objective_type", "reference_type", "reference_key", "quantity", "comparator", "progress_policy",
             "activation_public_id", "recipient_key", "handin_uuid", "required_items", "removed_items",
@@ -49,7 +50,9 @@ class QuestV2FixtureRedactionTest {
             RecordingSink sink = drive(name, 200, response.toString());
             assertPacketsSafe(sink.packets());
             Set<String> sensitive = new HashSet<>();
-            for (JsonElement objective : response.getAsJsonArray("objectives")) collectStrings(objective, sensitive);
+            for (JsonElement objective : response.getAsJsonArray("objectives")) {
+                collectObjectiveSecrets(objective.getAsJsonObject(), sensitive);
+            }
             assertSensitiveValuesAbsent(sink.packets(), sensitive);
         }
     }
@@ -71,26 +74,27 @@ class QuestV2FixtureRedactionTest {
     }
 
     @Test
-    void modeAndOffersFramesContainOnlyTheDecidedControlMetadata() throws Exception {
+    void modeIsControlOnlyAndOffersContainExactlyTheD0118Allowlist() throws Exception {
         ClientboundQuestV2Payload mode = ClientboundQuestV2Payload.mode(
                 ClientboundQuestV2Payload.ModeState.SUSPENDED);
         UUID token = UUID.fromString("ffffffff-ffff-4fff-8fff-ffffffffffff");
-        ClientboundQuestV2Payload offers = ClientboundQuestV2Payload.offers(token, 25);
         assertEquals(1, mode.data().length);
-        assertEquals(17, offers.data().length);
+        String control = metadata(mode);
+        for (String key : CLIENT_KEYS) assertFalse(control.contains(key), "control frame leaked Rails key " + key);
 
-        String wire = metadata(mode) + "\n" + metadata(offers);
-        for (String key : CLIENT_KEYS) assertFalse(wire.contains(key), "control frame leaked Rails key " + key);
-        for (String key : FORBIDDEN_KEYS) assertFalse(wire.contains(key), "control frame leaked Rails key " + key);
-        Set<String> fixtureValues = new HashSet<>();
-        collectStrings(fixture("client_projection.json"), fixtureValues);
-        collectStrings(fixture("requirements.json"), fixtureValues);
-        collectStrings(fixture("handin_envelopes.json"), fixtureValues);
-        for (String value : fixtureValues) {
-            if (value.matches("[0-9a-f]{8}-[0-9a-f-]{27}")) {
-                assertFalse(wire.contains(value), "control frame leaked Rails identifier " + value);
-            }
-        }
+        QuestV2Loader.Offer offer = new QuestV2Loader.Offer(
+                UUID.fromString("10000000-0000-4000-8000-000000000001"),
+                UUID.fromString("20000000-0000-4000-8000-000000000001"),
+                UUID.fromString("30000000-0000-4000-8000-000000000001"),
+                "The Ferryman's Debt", "Settle the ferryman's account.");
+        JsonObject envelope = JsonParser.parseString(new String(
+                QuestV2Protocol.clientOffers(token, List.of(offer)), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(Set.of("contract_version", "token", "offers"), envelope.keySet());
+        assertEquals(Set.of("quest_definition_public_id", "quest_version_public_id",
+                "quest_publication_public_id", "quest_title", "quest_summary"),
+                envelope.getAsJsonArray("offers").get(0).getAsJsonObject().keySet());
+        assertAllowedKeys(envelope);
+        for (String key : FORBIDDEN_KEYS) assertFalse(envelope.toString().contains("\"" + key + "\""), key);
     }
 
     private static String metadata(ClientboundQuestV2Payload payload) {
@@ -100,9 +104,7 @@ class QuestV2FixtureRedactionTest {
 
     private RecordingSink drive(String name, int requirementsStatus, String requirementsBody) throws Exception {
         FixtureExchange exchange = new FixtureExchange();
-        JsonObject journal = fixture("journal.json").getAsJsonArray("pages").get(0).getAsJsonObject().deepCopy();
-        journal.add("next_cursor", JsonNull.INSTANCE);
-        exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, journal.toString());
+        exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, QuestV2TestJson.journal(null, false));
         exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, requirementsStatus, requirementsBody);
         RecordingSink sink = new RecordingSink();
         QuestV2Loader loader = new QuestV2Loader(temp.resolve(name), new QuestV2Client(exchange), sink);
@@ -150,6 +152,13 @@ class QuestV2FixtureRedactionTest {
         }
     }
 
+    private static void collectObjectiveSecrets(JsonObject objective, Set<String> values) {
+        for (Map.Entry<String, JsonElement> entry : objective.entrySet()) {
+            // D-0118 path 19 intentionally carries the objective public id. Everything
+            // else in a requirements objective remains server-only evidence.
+            if (!entry.getKey().equals("public_id")) collectStrings(entry.getValue(), values);
+        }
+    }
     private static void collectStrings(JsonElement element, Set<String> values) {
         if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) values.add(element.getAsString());
         else if (element.isJsonObject()) for (Map.Entry<String, JsonElement> child : element.getAsJsonObject().entrySet()) collectStrings(child.getValue(), values);

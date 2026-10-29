@@ -7,7 +7,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-/** Interface-only offer picker: Rails quest text and identifiers never reach the client. */
+/** D-0118 offer confirmation: server-authored title and summary are rendered as literal components. */
 public final class QuestV2OfferScreen extends Screen {
     private int firstOffer;
 
@@ -22,14 +22,16 @@ public final class QuestV2OfferScreen extends Screen {
         clearWidgets();
         QuestV2ClientOffers.State offers = QuestV2ClientOffers.state();
         if (offers == null) { onClose(); return; }
-        int capacity = Math.max(1, (Math.max(94, height) - 70) / 24);
+        int capacity = Math.max(1, (Math.max(108, height) - 70) / 38);
         QuestV2OfferPresentation.Page page = QuestV2OfferPresentation.page(offers.count(), firstOffer, capacity);
         firstOffer = page.firstOffer();
         for (int index : page.offerIndices()) {
             int selected = index;
-            Button accept = Button.builder(Component.literal("Accept quest " + (index + 1)), button -> {
+            QuestV2OfferPresentation.Offer offered = QuestV2OfferPresentation.offer(offers, index);
+            String label = offered.title() == null ? "Accept quest " + (index + 1) : offered.title();
+            Button accept = Button.builder(Component.literal(label), button -> {
                 if (QuestV2ClientSession.accept(offers.token(), selected)) refreshWidgets();
-            }).bounds(Math.max(8, width / 2 - 75), 30 + (index - page.firstOffer()) * 24, 150, 20).build();
+            }).bounds(Math.max(8, width / 2 - 110), 28 + (index - page.firstOffer()) * 38, 220, 20).build();
             accept.active = QuestV2ClientOffers.canAccept();
             addRenderableWidget(accept);
         }
@@ -50,7 +52,15 @@ public final class QuestV2OfferScreen extends Screen {
         QuestV2ClientOffers.State offers = QuestV2ClientOffers.state();
         if (offers != null) {
             QuestV2OfferPresentation.Page page = QuestV2OfferPresentation.page(offers.count(), firstOffer,
-                    Math.max(1, (Math.max(94, height) - 70) / 24));
+                    Math.max(1, (Math.max(108, height) - 70) / 38));
+            for (int index : page.offerIndices()) {
+                QuestV2OfferPresentation.Offer offered = QuestV2OfferPresentation.offer(offers, index);
+                if (offered.summary() != null) {
+                    graphics.drawCenteredString(font, QuestScreenDraw.fit(font, Component.literal(offered.summary()),
+                            Math.max(1, width - 24)), width / 2,
+                            50 + (index - page.firstOffer()) * 38, 0xFFFFFF);
+                }
+            }
             if (page.totalOffers() > page.capacity()) {
                 graphics.drawString(font, Component.literal((page.firstOffer() + 1) + "-"
                                 + page.lastOfferExclusive() + " / " + page.totalOffers()),

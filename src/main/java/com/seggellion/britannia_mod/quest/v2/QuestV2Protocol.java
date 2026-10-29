@@ -290,6 +290,27 @@ public final class QuestV2Protocol {
         return root.toString().getBytes(StandardCharsets.UTF_8);
     }
 
+    /** Rebuilds the D-0118 offer allowlist; the session token is D-0119 control metadata. */
+    public static byte[] clientOffers(UUID token, List<QuestV2Loader.Offer> offers) {
+        JsonObject root = new JsonObject();
+        root.addProperty("contract_version", CONTRACT_VERSION);
+        root.addProperty("token", token.toString());
+        JsonArray array = new JsonArray();
+        for (QuestV2Loader.Offer offer : offers) {
+            JsonObject item = new JsonObject();
+            item.addProperty("quest_definition_public_id", offer.questDefinitionPublicId().toString());
+            item.addProperty("quest_version_public_id", offer.questVersionPublicId().toString());
+            item.addProperty("quest_publication_public_id", offer.questPublicationPublicId().toString());
+            nullableProperty(item, "quest_title", offer.questTitle());
+            nullableProperty(item, "quest_summary", offer.questSummary());
+            array.add(item);
+        }
+        root.add("offers", array);
+        byte[] result = root.toString().getBytes(StandardCharsets.UTF_8);
+        if (result.length > MAX_BODY_BYTES) throw new IllegalArgumentException("offers body size");
+        return result;
+    }
+
     public static byte[] clientTerminalNotice(QuestV2Models.TerminalNotice notice) {
         return notice.wireBytes();
     }
@@ -299,9 +320,10 @@ public final class QuestV2Protocol {
         version(object);
         JsonObject run = object.getAsJsonObject("run");
         exact(run, Set.of("public_id", "revision", "status", "outcome", "quest_definition_public_id",
-                "quest_version_public_id", "quest_publication_public_id"), "projection run");
+                "quest_version_public_id", "quest_publication_public_id", "quest_title", "quest_summary"),
+                "projection run");
         JsonObject position = object.getAsJsonObject("current_position");
-        exact(position, Set.of("node_public_id", "objective_groups", "choices"), "current position");
+        exact(position, Set.of("node_public_id", "objective_groups", "objectives", "choices"), "current position");
         List<QuestV2Models.ObjectiveGroup> groups = new ArrayList<>();
         for (JsonElement value : array(position, "objective_groups")) {
             JsonObject group = value.getAsJsonObject();
@@ -314,23 +336,25 @@ public final class QuestV2Protocol {
         List<QuestV2Models.Choice> choices = new ArrayList<>();
         for (JsonElement value : array(position, "choices")) {
             JsonObject choice = value.getAsJsonObject();
-            exact(choice, Set.of("key", "locked"), "choice");
-            choices.add(new QuestV2Models.Choice(string(choice, "key"), bool(choice, "locked")));
+            exact(choice, Set.of("key", "locked", "label"), "choice");
+            choices.add(new QuestV2Models.Choice(string(choice, "key"), bool(choice, "locked"),
+                    nullableString(choice, "label")));
         }
         QuestV2Models.CurrentPosition current = new QuestV2Models.CurrentPosition(uuid(position, "node_public_id"),
-                groups, choices);
+                groups, objectives(array(position, "objectives")), choices);
         return new QuestV2Models.Projection(uuid(run, "public_id"), longValue(run, "revision"),
                 string(run, "status"), nullableString(run, "outcome"), uuid(run, "quest_definition_public_id"),
-                uuid(run, "quest_version_public_id"), uuid(run, "quest_publication_public_id"), current);
+                uuid(run, "quest_version_public_id"), uuid(run, "quest_publication_public_id"),
+                nullableString(run, "quest_title"), nullableString(run, "quest_summary"), current);
     }
 
     private static List<QuestV2Models.Objective> objectives(JsonArray array) {
         List<QuestV2Models.Objective> result = new ArrayList<>();
         for (JsonElement value : array) {
             JsonObject item = value.getAsJsonObject();
-            exact(item, Set.of("public_id", "progress", "target", "complete"), "objective");
+            exact(item, Set.of("public_id", "progress", "target", "complete", "label"), "objective");
             result.add(new QuestV2Models.Objective(uuid(item, "public_id"), integer(item, "progress"),
-                    integer(item, "target"), bool(item, "complete")));
+                    integer(item, "target"), bool(item, "complete"), nullableString(item, "label")));
         }
         return result;
     }
@@ -445,6 +469,8 @@ public final class QuestV2Protocol {
         run.addProperty("quest_definition_public_id", projection.questDefinitionPublicId().toString());
         run.addProperty("quest_version_public_id", projection.questVersionPublicId().toString());
         run.addProperty("quest_publication_public_id", projection.questPublicationPublicId().toString());
+        nullableProperty(run, "quest_title", projection.questTitle());
+        nullableProperty(run, "quest_summary", projection.questSummary());
         root.add("run", run);
         JsonObject position = new JsonObject();
         position.addProperty("node_public_id", projection.currentPosition().nodePublicId().toString());
@@ -458,9 +484,11 @@ public final class QuestV2Protocol {
             groups.add(json);
         }
         position.add("objective_groups", groups);
+        position.add("objectives", objectiveJson(projection.currentPosition().objectives()));
         JsonArray choices = new JsonArray();
         for (QuestV2Models.Choice choice : projection.currentPosition().choices()) {
-            JsonObject json = new JsonObject(); json.addProperty("key", choice.key()); json.addProperty("locked", choice.locked()); choices.add(json);
+            JsonObject json = new JsonObject(); json.addProperty("key", choice.key()); json.addProperty("locked", choice.locked());
+            nullableProperty(json, "label", choice.label()); choices.add(json);
         }
         position.add("choices", choices);
         root.add("current_position", position);
@@ -472,9 +500,15 @@ public final class QuestV2Protocol {
         for (QuestV2Models.Objective objective : objectives) {
             JsonObject json = new JsonObject();
             json.addProperty("public_id", objective.publicId().toString()); json.addProperty("progress", objective.progress());
-            json.addProperty("target", objective.target()); json.addProperty("complete", objective.complete()); result.add(json);
+            json.addProperty("target", objective.target()); json.addProperty("complete", objective.complete());
+            nullableProperty(json, "label", objective.label()); result.add(json);
         }
         return result;
+    }
+
+    private static void nullableProperty(JsonObject object, String name, String value) {
+        if (value == null) object.add(name, com.google.gson.JsonNull.INSTANCE);
+        else object.addProperty(name, value);
     }
 
     private static JsonObject object(byte[] body, String name) {

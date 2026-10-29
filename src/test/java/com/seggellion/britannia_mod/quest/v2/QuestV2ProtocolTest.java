@@ -19,8 +19,9 @@ class QuestV2ProtocolTest {
         JsonObject value = root.getAsJsonArray("runs").get(0).getAsJsonObject();
         assertEquals(Set.of("contract_version", "run", "current_position"), value.keySet());
         assertEquals(Set.of("public_id", "revision", "status", "outcome", "quest_definition_public_id",
-                "quest_version_public_id", "quest_publication_public_id"), value.getAsJsonObject("run").keySet());
-        assertEquals(Set.of("node_public_id", "objective_groups", "choices"), value.getAsJsonObject("current_position").keySet());
+                "quest_version_public_id", "quest_publication_public_id", "quest_title", "quest_summary"),
+                value.getAsJsonObject("run").keySet());
+        assertEquals(Set.of("node_public_id", "objective_groups", "objectives", "choices"), value.getAsJsonObject("current_position").keySet());
         assertFalse(text(QuestV2Protocol.clientJournal(List.of(projection))).contains("reference_key"));
     }
 

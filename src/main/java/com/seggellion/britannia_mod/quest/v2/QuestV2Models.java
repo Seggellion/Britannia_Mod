@@ -12,13 +12,19 @@ public final class QuestV2Models {
     public static final int MAX_CHOICES = 16;
     public static final int MAX_RUNS_PER_PAGE = 50;
     public static final int MAX_FREE_TEXT_BYTES = 256;
+    public static final int MAX_SUMMARY_BYTES = 2048;
 
     private QuestV2Models() {}
 
-    public record Objective(UUID publicId, int progress, int target, boolean complete) {
+    public record Objective(UUID publicId, int progress, int target, boolean complete, String label) {
         public Objective {
             Objects.requireNonNull(publicId, "publicId");
             if (progress < 0 || target < 0) throw new IllegalArgumentException("negative objective progress");
+            boundedText(label, MAX_FREE_TEXT_BYTES, "objective label");
+        }
+
+        public Objective(UUID publicId, int progress, int target, boolean complete) {
+            this(publicId, progress, target, complete, null);
         }
     }
 
@@ -43,33 +49,45 @@ public final class QuestV2Models {
         }
     }
 
-    public record Choice(String key, boolean locked) {
+    public record Choice(String key, boolean locked, String label) {
         public Choice {
             if (key == null || key.isBlank()) throw new IllegalArgumentException("blank choice key");
             if (key.getBytes(StandardCharsets.UTF_8).length > MAX_FREE_TEXT_BYTES) {
                 throw new IllegalArgumentException("choice key is too large");
             }
+            boundedText(label, MAX_FREE_TEXT_BYTES, "choice label");
         }
+
+        public Choice(String key, boolean locked) { this(key, locked, null); }
     }
 
     public record CurrentPosition(UUID nodePublicId, List<ObjectiveGroup> objectiveGroups,
-                                  List<Choice> choices) {
+                                  List<Objective> objectives, List<Choice> choices) {
         public CurrentPosition {
             Objects.requireNonNull(nodePublicId, "nodePublicId");
             objectiveGroups = List.copyOf(objectiveGroups);
+            objectives = List.copyOf(objectives);
             choices = List.copyOf(choices);
             if (objectiveGroups.size() > MAX_OBJECTIVE_GROUPS) {
                 throw new IllegalArgumentException("too many objective groups");
+            }
+            if (objectives.size() > MAX_OBJECTIVES_PER_GROUP) {
+                throw new IllegalArgumentException("too many ungrouped objectives");
             }
             if (choices.size() > MAX_CHOICES) {
                 throw new IllegalArgumentException("too many choices");
             }
         }
+
+        public CurrentPosition(UUID nodePublicId, List<ObjectiveGroup> objectiveGroups, List<Choice> choices) {
+            this(nodePublicId, objectiveGroups, List.of(), choices);
+        }
     }
 
     public record Projection(UUID runPublicId, long revision, String status, String outcome,
                              UUID questDefinitionPublicId, UUID questVersionPublicId,
-                             UUID questPublicationPublicId, CurrentPosition currentPosition) {
+                             UUID questPublicationPublicId, String questTitle, String questSummary,
+                             CurrentPosition currentPosition) {
         public Projection {
             Objects.requireNonNull(runPublicId, "runPublicId");
             if (revision < 0) throw new IllegalArgumentException("negative revision");
@@ -86,6 +104,26 @@ public final class QuestV2Models {
             Objects.requireNonNull(questVersionPublicId, "questVersionPublicId");
             Objects.requireNonNull(questPublicationPublicId, "questPublicationPublicId");
             Objects.requireNonNull(currentPosition, "currentPosition");
+            boundedText(questTitle, MAX_FREE_TEXT_BYTES, "quest title");
+            boundedText(questSummary, MAX_SUMMARY_BYTES, "quest summary");
+            boolean textPresent = questTitle != null || questSummary != null
+                    || currentPosition.objectiveGroups().stream().flatMap(group -> group.objectives().stream())
+                            .anyMatch(objective -> objective.label() != null)
+                    || currentPosition.objectives().stream().anyMatch(objective -> objective.label() != null)
+                    || currentPosition.choices().stream().anyMatch(choice -> choice.label() != null);
+            boolean textComplete = questTitle != null && questSummary != null
+                    && currentPosition.objectiveGroups().stream().flatMap(group -> group.objectives().stream())
+                            .allMatch(objective -> objective.label() != null)
+                    && currentPosition.objectives().stream().allMatch(objective -> objective.label() != null)
+                    && currentPosition.choices().stream().allMatch(choice -> choice.label() != null);
+            if (textPresent != textComplete) throw new IllegalArgumentException("projection text must be all null or complete");
+        }
+
+        public Projection(UUID runPublicId, long revision, String status, String outcome,
+                          UUID questDefinitionPublicId, UUID questVersionPublicId,
+                          UUID questPublicationPublicId, CurrentPosition currentPosition) {
+            this(runPublicId, revision, status, outcome, questDefinitionPublicId, questVersionPublicId,
+                    questPublicationPublicId, null, null, currentPosition);
         }
 
         public Choice unlockedChoice(String key) {
@@ -97,6 +135,12 @@ public final class QuestV2Models {
 
     public record JournalPage(List<Projection> runs, String nextCursor) {
         public JournalPage { runs = List.copyOf(runs); }
+    }
+
+    private static void boundedText(String value, int maximumBytes, String name) {
+        if (value == null) return;
+        int bytes = value.getBytes(StandardCharsets.UTF_8).length;
+        if (bytes < 1 || bytes > maximumBytes) throw new IllegalArgumentException(name + " byte length");
     }
 
     public record Requirement(UUID publicId, String objectiveType, String referenceType,
