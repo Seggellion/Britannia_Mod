@@ -269,8 +269,11 @@ public final class QuestV2MatrixCoverageGameTests {
                 check(currentRequirements().objectives().get(0).activationPublicId() == null
                         && currentRequirements().objectives().get(1).activationPublicId().equals(ACTIVATION_B), "sequence activation handoff");
                 List<String> lines = QuestV2JournalPresentation.lines();
-                check(lines.indexOf("    1/1 complete") >= 0
-                        && lines.indexOf("    1/1 complete") < lines.indexOf("    0/1"), "renderer reordered sequence children after first completion");
+                String completedLine = lines.stream().filter(line -> line.endsWith("1/1 complete")).findFirst().orElse("");
+                String incompleteLine = lines.stream().filter(line -> line.endsWith("0/1")).findFirst().orElse("");
+                check(!completedLine.isEmpty() && !incompleteLine.isEmpty()
+                        && lines.indexOf(completedLine) < lines.indexOf(incompleteLine),
+                        "renderer reordered sequence children after first completion");
                 assertLocked();
                 assertNoObservation(false);
                 action(true, () -> {
@@ -602,7 +605,7 @@ public final class QuestV2MatrixCoverageGameTests {
         }
 
         JsonObject projection() {
-            JsonObject projection = fixture("client_projection.json").deepCopy();
+            JsonObject projection = fixture("client_projection.json").getAsJsonObject("cases").getAsJsonObject("format_2").deepCopy();
             JsonObject run = projection.getAsJsonObject("run");
             run.addProperty("revision", revision); run.addProperty("status", terminal ? "terminal" : "active");
             if (terminal) run.addProperty("outcome", outcome()); else run.add("outcome", JsonNull.INSTANCE);
@@ -624,7 +627,7 @@ public final class QuestV2MatrixCoverageGameTests {
         }
 
         JsonObject projectedObjective(boolean second) {
-            JsonObject value = fixture("client_projection.json").getAsJsonObject("current_position").getAsJsonArray("objective_groups")
+            JsonObject value = fixture("client_projection.json").getAsJsonObject("cases").getAsJsonObject("format_2").getAsJsonObject("current_position").getAsJsonArray("objective_groups")
                     .get(0).getAsJsonObject().getAsJsonArray("objectives").get(0).getAsJsonObject().deepCopy();
             value.addProperty("public_id", (second ? OBJECTIVE_B : OBJECTIVE_A).toString());
             value.addProperty("progress", second ? countB : countA); value.addProperty("target", second ? 1 : target());
@@ -633,12 +636,7 @@ public final class QuestV2MatrixCoverageGameTests {
         }
 
         String offers() {
-            JsonObject root = fixture("new_run_pins.json").deepCopy();
-            JsonObject offer = root.deepCopy();
-            retain(offer, Set.of("quest_definition_public_id", "quest_version_public_id", "quest_publication_public_id"));
-            retain(root, Set.of("contract_version"));
-            JsonArray offers = new JsonArray(); offers.add(offer); root.add("offers", offers);
-            return root.toString();
+            return fixture("offers.json").toString();
         }
 
         // D-0110's existing pending-delivery wire shape, derived in memory from released pins and item rows.

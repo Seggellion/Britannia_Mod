@@ -217,13 +217,13 @@ public final class QuestV2ConsumerGameTests {
             var journal = JsonParser.parseString(onePageJournal()).getAsJsonObject();
             if (selection) {
                 var groups = journal.getAsJsonArray("runs").get(0).getAsJsonObject().getAsJsonObject("current_position").getAsJsonArray("objective_groups");
-                var group = fixture("client_projection.json").getAsJsonObject("current_position").getAsJsonArray("objective_groups").get(0).getAsJsonObject().deepCopy();
+                var group = fixture("client_projection.json").getAsJsonObject("cases").getAsJsonObject("format_2").getAsJsonObject("current_position").getAsJsonArray("objective_groups").get(0).getAsJsonObject().deepCopy();
                 group.addProperty("composition", identicalItems ? "all" : "any");
                 var objectives = new com.google.gson.JsonArray();
                 for (UUID id : List.of(UUID.fromString("70000000-0000-4000-8000-000000000002"), secondObjective)) {
                     var objective = new JsonObject(); objective.addProperty("public_id", id.toString());
                     objective.addProperty("progress", 0); objective.addProperty("target", 2); objective.addProperty("complete", false);
-                    objective.add("label", JsonNull.INSTANCE); objectives.add(objective);
+                    objective.addProperty("label", "Test objective"); objectives.add(objective);
                 }
                 group.add("objectives", objectives); groups.add(group);
                 if (identicalItems) {
@@ -1096,12 +1096,11 @@ public final class QuestV2ConsumerGameTests {
     }
 
     private static void answerJournalCycle(ImmediateExchange exchange, boolean terminal) {
-        JsonObject journal = fixture("journal.json");
-        JsonObject first = journal.getAsJsonArray("pages").get(0).getAsJsonObject().deepCopy();
-        completeStructuralShape(first);
+        JsonObject first = revision3FirstRunPage();
+        first.addProperty("next_cursor", "opaque-page-2");
         exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, first.toString());
         exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL,
-                journal.getAsJsonArray("pages").get(1).toString());
+                emptyJournal());
         exchange.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS,
                 fixture("requirements.json").getAsJsonObject(terminal ? "terminal" : "open").toString());
     }
@@ -1710,8 +1709,8 @@ public final class QuestV2ConsumerGameTests {
         private void accept() {
             UUID token = sink.offerTokens.getLast();
             check(QuestV2ClientOffers.state() != null
-                            && "The Ferryman's Debt".equals(QuestV2ClientOffers.state().offers().getFirst().questTitle())
-                            && "Settle the ferryman's account.".equals(QuestV2ClientOffers.state().offers().getFirst().questSummary()),
+                            && "The Bell at Dawn".equals(QuestV2ClientOffers.state().offers().getFirst().questTitle())
+                            && "Ring the old bell before sunrise.".equals(QuestV2ClientOffers.state().offers().getFirst().questSummary()),
                     "offer confirmation did not receive the authored title and summary");
             check(QuestV2ClientOffers.beginSubmission(token), "client did not enter submitting state");
             try {
@@ -1766,7 +1765,7 @@ public final class QuestV2ConsumerGameTests {
             check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES) == 1, "accept payload did not enqueue acceptance");
             check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_INTERACT) == 0,
                     "RETAINED interaction fell through to v1 INTERACT");
-            check(sink.offerCounts.equals(List.of(1, 1, 0)),
+            check(sink.offerCounts.equals(List.of(2, 2, 0)),
                     "OFFERS frames did not open, re-enable, then close the preserved session: " + sink.offerCounts);
             check(QuestV2ClientOffers.state() == null, "successful retry did not close the client offer session");
             cleanup(); helper.succeed();
@@ -1787,11 +1786,7 @@ public final class QuestV2ConsumerGameTests {
         }
 
         private static String offersJson() {
-            return "{\"contract_version\":2,\"offers\":[{\"quest_definition_public_id\":\"20000000-0000-4000-8000-000000000001\","
-                    + "\"quest_version_public_id\":\"30000000-0000-4000-8000-000000000001\","
-                    + "\"quest_publication_public_id\":\"50000000-0000-4000-8000-000000000001\","
-                    + "\"quest_title\":\"The Ferryman's Debt\","
-                    + "\"quest_summary\":\"Settle the ferryman's account.\"}]}";
+            return fixture("offers.json").toString();
         }
 
         private static String acceptedJson(byte[] body) {
@@ -1864,13 +1859,13 @@ public final class QuestV2ConsumerGameTests {
                 check(loader.journal(first).size() == 1 && loader.journal(second).size() == 1,
                         "two players did not retain independent journals");
                 QuestV2Models.Projection authored = loader.journal(first).getFirst();
-                check("The Ferryman's Debt".equals(authored.questTitle())
-                                && "Settle the ferryman's account.".equals(authored.questSummary()),
+                check("The Bell at Dawn".equals(authored.questTitle())
+                                && "Ring the old bell before sunrise.".equals(authored.questSummary()),
                         "authored quest title and summary were not retained");
                 check(authored.currentPosition().objectiveGroups().getFirst().objectives().getFirst().label()
-                                .equals("Harvest three sheaves")
-                                && authored.currentPosition().objectives().getFirst().label().equals("Deliver two wheat")
-                                && authored.currentPosition().choices().getFirst().label().equals("Pay the ferryman"),
+                                .equals("Find the bell rope")
+                                && authored.currentPosition().objectives().getFirst().label().equals("Wait for dawn")
+                                && authored.currentPosition().choices().getFirst().label().equals("Ring the bell"),
                         "grouped, ungrouped or choice text was not retained");
                 check(sink.journalPlayers.containsAll(List.of(first, second)), "both players were not sent a journal");
                 check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS) == 2,
@@ -2235,15 +2230,13 @@ public final class QuestV2ConsumerGameTests {
     }
 
     private static void journalCycle(LoopbackRails rails, boolean locked) {
-        JsonObject fixture = fixture("journal.json");
-        JsonObject first = fixture.getAsJsonArray("pages").get(0).getAsJsonObject().deepCopy();
-        completeJournalText(first);
+        JsonObject first = revision3FirstRunPage();
+        first.addProperty("next_cursor", "opaque-page-2");
         if (locked) first.getAsJsonArray("runs").get(0).getAsJsonObject()
                 .getAsJsonObject("current_position").getAsJsonArray("choices")
                 .get(0).getAsJsonObject().addProperty("locked", true);
         rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, ignored -> first.toString());
-        rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200,
-                ignored -> fixture.getAsJsonArray("pages").get(1).toString());
+        rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, ignored -> emptyJournal());
         rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
                 ignored -> fixture("requirements.json").getAsJsonObject("open").toString());
     }
@@ -2313,75 +2306,22 @@ public final class QuestV2ConsumerGameTests {
     }
 
     private static String onePageJournal() {
-        JsonObject root = fixture("journal.json").getAsJsonArray("pages").get(0).getAsJsonObject().deepCopy();
+        JsonObject root = revision3FirstRunPage();
         root.add("next_cursor", JsonNull.INSTANCE);
-        completeStructuralShape(root);
         return root.toString();
     }
 
-    private static void completeStructuralShape(JsonObject page) {
-        for (var value : page.getAsJsonArray("runs")) {
-            JsonObject projection = value.getAsJsonObject();
-            JsonObject run = projection.getAsJsonObject("run");
-            run.add("quest_title", JsonNull.INSTANCE);
-            run.add("quest_summary", JsonNull.INSTANCE);
-            JsonObject position = projection.getAsJsonObject("current_position");
-            position.add("objectives", new com.google.gson.JsonArray());
-            for (var groupValue : position.getAsJsonArray("objective_groups")) {
-                for (var objectiveValue : groupValue.getAsJsonObject().getAsJsonArray("objectives")) {
-                    objectiveValue.getAsJsonObject().add("label", JsonNull.INSTANCE);
-                }
-            }
-            for (var choiceValue : position.getAsJsonArray("choices")) {
-                choiceValue.getAsJsonObject().add("label", JsonNull.INSTANCE);
-            }
-        }
-    }
-
-    private static void completeJournalText(JsonObject page) {
-        for (var value : page.getAsJsonArray("runs")) {
-            JsonObject projection = value.getAsJsonObject();
-            JsonObject run = projection.getAsJsonObject("run");
-            run.addProperty("quest_title", "The Ferryman's Debt");
-            run.addProperty("quest_summary", "Settle the ferryman's account.");
-            JsonObject position = projection.getAsJsonObject("current_position");
-
-            JsonObject grouped = new JsonObject();
-            grouped.addProperty("public_id", "60000000-0000-4000-8000-000000000001");
-            grouped.addProperty("composition", "all");
-            com.google.gson.JsonArray groupedObjectives = new com.google.gson.JsonArray();
-            groupedObjectives.add(objective("70000000-0000-4000-8000-000000000001",
-                    1, 3, false, "Harvest three sheaves"));
-            grouped.add("objectives", groupedObjectives);
-            com.google.gson.JsonArray groups = new com.google.gson.JsonArray();
-            groups.add(grouped);
-            position.add("objective_groups", groups);
-
-            com.google.gson.JsonArray objectives = new com.google.gson.JsonArray();
-            objectives.add(objective("70000000-0000-4000-8000-000000000002",
-                    2, 2, true, "Deliver two wheat"));
-            position.add("objectives", objectives);
-            for (var choiceValue : position.getAsJsonArray("choices")) {
-                choiceValue.getAsJsonObject().addProperty("label", "Pay the ferryman");
-            }
-        }
-    }
-
-    private static JsonObject objective(String publicId, int progress, int target, boolean complete, String label) {
-        JsonObject objective = new JsonObject();
-        objective.addProperty("public_id", publicId);
-        objective.addProperty("progress", progress);
-        objective.addProperty("target", target);
-        objective.addProperty("complete", complete);
-        objective.addProperty("label", label);
-        return objective;
+    private static JsonObject revision3FirstRunPage() {
+        JsonObject page = fixture("journal.json").getAsJsonArray("pages").get(0).getAsJsonObject().deepCopy();
+        while (page.getAsJsonArray("runs").size() > 1) page.getAsJsonArray("runs").remove(1);
+        return page;
     }
     private static JsonObject commandReplay() { return fixture("command_replay.json"); }
     private static JsonObject commandRefusals() { return fixture("command_refusals.json"); }
     private static JsonObject capabilityMatrix() { return fixture("capability_matrix.json"); }
 
     static JsonObject fixture(String name) {
-        String path = "/quest_platform_contract/v2-r2/" + name;
+        String path = "/quest_platform_contract/v2-r3/" + name;
         try (InputStream stream = QuestV2ConsumerGameTests.class.getResourceAsStream(path)) {
             if (stream != null) {
                 return JsonParser.parseString(new String(stream.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
@@ -2391,7 +2331,7 @@ public final class QuestV2ConsumerGameTests {
         }
         Path current = Path.of("").toAbsolutePath();
         for (int depth = 0; depth < 6 && current != null; depth++, current = current.getParent()) {
-            Path candidate = current.resolve("src/test/resources/quest_platform_contract/v2-r2").resolve(name);
+            Path candidate = current.resolve("src/test/resources/quest_platform_contract/v2-r3").resolve(name);
             if (Files.isRegularFile(candidate)) {
                 try {
                     return JsonParser.parseString(Files.readString(candidate, StandardCharsets.UTF_8)).getAsJsonObject();

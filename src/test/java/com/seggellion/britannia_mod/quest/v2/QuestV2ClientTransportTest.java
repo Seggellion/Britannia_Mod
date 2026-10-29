@@ -125,6 +125,30 @@ class QuestV2ClientTransportTest {
     }
 
     @Test
+    void fragmentedOffersMayHaveASeventeenByteFinalChunk() {
+        UUID token = UUID.randomUUID();
+        List<QuestV2Loader.Offer> offers = new ArrayList<>();
+        for (int index = 0; index < 11; index++) {
+            int summaryBytes = index == 10 ? 1_315 : QuestV2Models.MAX_SUMMARY_BYTES;
+            offers.add(new QuestV2Loader.Offer(
+                    UUID.nameUUIDFromBytes(("definition-" + index).getBytes()),
+                    UUID.nameUUIDFromBytes(("version-" + index).getBytes()),
+                    UUID.nameUUIDFromBytes(("publication-" + index).getBytes()),
+                    "Offer " + index, "s".repeat(summaryBytes)));
+        }
+        byte[] json = QuestV2Protocol.clientOffers(token, offers);
+
+        List<ClientboundQuestV2Payload> frames = ClientboundQuestV2Payload.fragments(
+                ClientboundQuestV2Payload.Kind.OFFERS, json);
+        assertTrue(frames.size() > 1);
+        assertEquals(17, frames.getLast().data().length);
+        frames.forEach(ClientboundQuestV2Payload::handle);
+
+        assertNotNull(QuestV2ClientOffers.state());
+        assertEquals(token, QuestV2ClientOffers.state().token());
+        assertEquals(11, QuestV2ClientOffers.state().offers().size());
+    }
+    @Test
     void onlyAnAcceptedTerminalNoticeAcknowledgesAndNonOffersNeverOpen() {
         AtomicInteger acknowledgements = new AtomicInteger();
         AtomicInteger openers = new AtomicInteger();

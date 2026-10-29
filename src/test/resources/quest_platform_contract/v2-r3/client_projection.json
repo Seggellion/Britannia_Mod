@@ -1,0 +1,41 @@
+{
+  "contract_version": 2,
+  "cases": {
+    "format_2": {
+      "contract_version": 2,
+      "run": {
+        "public_id": "40000000-0000-4000-8000-000000000001", "status": "active", "outcome": null, "revision": 3,
+        "quest_definition_public_id": "10000000-0000-4000-8000-000000000001",
+        "quest_version_public_id": "20000000-0000-4000-8000-000000000001",
+        "quest_publication_public_id": "30000000-0000-4000-8000-000000000001",
+        "quest_title": "The Bell at Dawn", "quest_summary": "Ring the old bell before sunrise."
+      },
+      "current_position": {
+        "node_public_id": "50000000-0000-4000-8000-000000000001",
+        "objective_groups": [{"public_id": "60000000-0000-4000-8000-000000000001", "composition": "all", "objectives": [
+          {"public_id": "70000000-0000-4000-8000-000000000001", "progress": 1, "target": 3, "complete": false, "label": "Find the bell rope"}
+        ]}],
+        "objectives": [{"public_id": "70000000-0000-4000-8000-000000000002", "progress": 0, "target": 1, "complete": false, "label": "Wait for dawn"}],
+        "choices": [{"key": "80000000-0000-4000-8000-000000000010", "locked": false, "label": "Ring the bell"}]
+      }
+    },
+    "format_1": {
+      "contract_version": 2,
+      "run": {
+        "public_id": "40000000-0000-4000-8000-000000000002", "status": "active", "outcome": null, "revision": 3,
+        "quest_definition_public_id": "10000000-0000-4000-8000-000000000002",
+        "quest_version_public_id": "20000000-0000-4000-8000-000000000002",
+        "quest_publication_public_id": "30000000-0000-4000-8000-000000000002",
+        "quest_title": null, "quest_summary": null
+      },
+      "current_position": {
+        "node_public_id": "50000000-0000-4000-8000-000000000002",
+        "objective_groups": [{"public_id": "60000000-0000-4000-8000-000000000002", "composition": "all", "objectives": [
+          {"public_id": "70000000-0000-4000-8000-000000000003", "progress": 1, "target": 3, "complete": false, "label": null}
+        ]}],
+        "objectives": [{"public_id": "70000000-0000-4000-8000-000000000004", "progress": 0, "target": 1, "complete": false, "label": null}],
+        "choices": [{"key": "80000000-0000-4000-8000-000000000020", "locked": false, "label": null}]
+      }
+    }
+  }
+}

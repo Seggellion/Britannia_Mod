@@ -90,7 +90,7 @@ public record ClientboundQuestV2Payload(Kind kind, UUID transferId, int chunkInd
             return HandleResult.APPLIED;
         }
         // Compatibility for in-flight D-0119 count-only frames during the protocol transition.
-        if (payload.kind == Kind.OFFERS && payload.data.length == 17) {
+        if (payload.legacyOffersFrame()) {
             java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(payload.data);
             QuestV2ClientOffers.install(new UUID(bytes.getLong(), bytes.getLong()), Byte.toUnsignedInt(bytes.get()));
             return HandleResult.OFFERS_APPLIED;
@@ -141,10 +141,14 @@ public record ClientboundQuestV2Payload(Kind kind, UUID transferId, int chunkInd
                 || chunkIndex < 0 || chunkIndex >= chunkCount || data.length > MAX_CHUNK_BYTES) return false;
         if (kind == Kind.MODE) return chunkCount == 1 && chunkIndex == 0 && data.length == 1
                 && (data[0] == ModeState.V2.wire || data[0] == ModeState.SUSPENDED.wire);
-        if (kind == Kind.OFFERS && data.length == 17) {
-            return chunkCount == 1 && chunkIndex == 0 && Byte.toUnsignedInt(data[16]) <= 25;
+        if (legacyOffersFrame()) {
+            return Byte.toUnsignedInt(data[16]) <= 25;
         }
         return true;
+    }
+
+    private boolean legacyOffersFrame() {
+        return kind == Kind.OFFERS && chunkCount == 1 && chunkIndex == 0 && data.length == 17;
     }
 
     private static void encode(FriendlyByteBuf buffer, ClientboundQuestV2Payload payload) {
