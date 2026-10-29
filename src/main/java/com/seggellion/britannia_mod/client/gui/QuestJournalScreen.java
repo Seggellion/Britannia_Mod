@@ -232,8 +232,20 @@ public class QuestJournalScreen extends Screen {
         int maxWidth = Math.max(1, this.width - 180);
         QuestV2JournalPresentation.Page page = v2Page();
         for (QuestV2JournalPresentation.Line line : page.lines()) {
-            graphics.drawString(this.font, QuestScreenDraw.fit(this.font, Component.literal(line.text()), maxWidth),
-                    10, y, QuestScreenDraw.TEXT_COLOR, false);
+            if (line.trailingStatus() == null) {
+                graphics.drawString(this.font,
+                        QuestScreenDraw.fit(this.font, Component.literal(line.text()), maxWidth),
+                        10, y, QuestScreenDraw.TEXT_COLOR, false);
+            } else {
+                Component status = Component.literal(line.trailingStatus());
+                int statusWidth = this.font.width(status);
+                int labelWidth = Math.max(0, maxWidth - statusWidth - this.font.width(" "));
+                graphics.drawString(this.font, QuestScreenDraw.fit(this.font,
+                                Component.literal(line.text()), labelWidth),
+                        10, y, QuestScreenDraw.TEXT_COLOR, false);
+                graphics.drawString(this.font, status, 10 + Math.max(0, maxWidth - statusWidth), y,
+                        QuestScreenDraw.TEXT_COLOR, false);
+            }
             y += this.font.lineHeight + 2;
         }
         if (page.scrolls()) {

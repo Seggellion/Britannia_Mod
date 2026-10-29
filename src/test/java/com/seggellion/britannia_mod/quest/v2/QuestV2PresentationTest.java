@@ -46,6 +46,19 @@ class QuestV2PresentationTest {
     }
 
     @Test
+    void maximumLengthObjectiveLabelCannotHideStructuralStatus() {
+        String label = "é".repeat(128);
+        assertEquals(256, label.getBytes(StandardCharsets.UTF_8).length);
+        QuestV2ClientJournal.install(QuestV2Protocol.clientJournal(List.of(projection(true, label))));
+
+        QuestV2JournalPresentation.Line objective = QuestV2JournalPresentation.entries().stream()
+                .filter(line -> line.text().equals("    " + label + " "))
+                .findFirst().orElseThrow();
+        assertEquals("1/2", objective.trailingStatus());
+        assertEquals("    " + label + " 1/2", objective.displayText());
+    }
+
+    @Test
     void formatOneProjectionKeepsTheCompleteStructuralView() {
         QuestV2ClientJournal.install(QuestV2Protocol.clientJournal(List.of(projection(false))));
 
@@ -102,7 +115,10 @@ class QuestV2PresentationTest {
     }
 
     private static QuestV2Models.Projection projection(boolean authored) {
-        String groupedLabel = authored ? "Bring <coins>" : null;
+        return projection(authored, authored ? "Bring <coins>" : null);
+    }
+
+    private static QuestV2Models.Projection projection(boolean authored, String groupedLabel) {
         String ungroupedLabel = authored ? "Speak to %1$s" : null;
         String choiceLabel = authored ? "Pay %1$s" : null;
         QuestV2Models.Objective grouped = new QuestV2Models.Objective(

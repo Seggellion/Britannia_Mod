@@ -11,7 +11,15 @@ import java.util.UUID;
 /** Pure layout text used by the journal screen: node, groups, progress, completion and choices. */
 public final class QuestV2JournalPresentation {
     public record Choice(UUID runPublicId, String key, String label, boolean locked) {}
-    public record Line(String text, Choice choice) {}
+    public record Line(String text, String trailingStatus, Choice choice) {
+        public Line(String text, Choice choice) {
+            this(text, null, choice);
+        }
+
+        public String displayText() {
+            return text + (trailingStatus == null ? "" : trailingStatus);
+        }
+    }
     public record Page(int firstLine, int totalLines, List<Line> lines) {
         public boolean scrolls() { return lines.size() < totalLines; }
         public int lastLineExclusive() { return firstLine + lines.size(); }
@@ -20,7 +28,7 @@ public final class QuestV2JournalPresentation {
     private QuestV2JournalPresentation() {}
 
     public static List<String> lines() {
-        return entries().stream().map(Line::text).toList();
+        return entries().stream().map(Line::displayText).toList();
     }
 
     public static List<Line> entries() {
@@ -79,8 +87,9 @@ public final class QuestV2JournalPresentation {
         for (JsonElement value : objectives) {
             JsonObject objective = value.getAsJsonObject();
             String label = objective.get("label").isJsonNull() ? "" : objective.get("label").getAsString() + " ";
-            lines.add(new Line(prefix + label + objective.get("progress").getAsInt() + "/" + objective.get("target").getAsInt()
-                    + (objective.get("complete").getAsBoolean() ? " complete" : ""), null));
+            String status = objective.get("progress").getAsInt() + "/" + objective.get("target").getAsInt()
+                    + (objective.get("complete").getAsBoolean() ? " complete" : "");
+            lines.add(new Line(prefix + label, status, null));
         }
     }
 }

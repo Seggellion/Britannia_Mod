@@ -972,6 +972,17 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_structural_fallback", timeoutTicks = 600)
+    public static void revisionThreeFormatOneStructuralFallbackReachesTheClient(GameTestHelper helper) {
+        try {
+            new StructuralFallbackScenario(helper).start();
+        } catch (GameTestAssertException failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new GameTestAssertException("quest v2 structural-fallback setup failed: " + failure.getMessage());
+        }
+    }
+
     @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_loopback_restart", timeoutTicks = 4000)
     public static void restartReusesTheDurableCommandIdentityAndBody(GameTestHelper helper) {
         try {
@@ -1802,6 +1813,121 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
+    private static final class StructuralFallbackScenario {
+        private final GameTestHelper helper;
+        private final MinecraftServer server;
+        private final LoopbackRails rails;
+        private final ServerPlayer player;
+        private final RecordingSink sink;
+        private final QuestV2Loader loader;
+        private final Optional<ServerCredentials> priorCredentials;
+
+        StructuralFallbackScenario(GameTestHelper helper) throws Exception {
+            this.helper = helper;
+            this.server = helper.getLevel().getServer();
+            this.rails = new LoopbackRails();
+            this.player = helper.makeMockServerPlayerInLevel();
+            this.sink = new RecordingSink(server, Map.of(player.getUUID(), player));
+            this.loader = QuestV2Loader.forGameTesting(Files.createTempDirectory("quest-v2-structural-fallback-"),
+                    new QuestV2Client(rails), sink, (pending, status, reason) -> {}, Set.of(player.getUUID()),
+                    QuestV2Feature.ServerState.ENABLED);
+            sink.loader = loader;
+            QuestV2Runtime.installForGameTesting(server, loader);
+            QuestV2Runtime.setChannelSupportForGameTesting(server, player.getUUID(), true);
+            QuestV2ClientJournal.unknown();
+            this.priorCredentials = ServerAuthRegistry.credentials(server);
+            ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                    rails.origin(), UUID.randomUUID(), "quest_v2_structural_fallback", true,
+                    Set.of(player.getUUID())));
+        }
+
+        void start() {
+            JsonObject page = revision3Page();
+            JsonObject formatOne = fixture("client_projection.json").getAsJsonObject("cases")
+                    .getAsJsonObject("format_1");
+            check(page.getAsJsonArray("runs").get(1).equals(formatOne),
+                    "revision-3 journal second run no longer matches format_1");
+            page.getAsJsonArray("runs").remove(0);
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, ignored -> page.toString());
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                    ignored -> structuralRequirements().toString());
+            productionLogin(player);
+            await(() -> loader.journal(player.getUUID()) != null
+                            && QuestV2ClientJournal.runs() != null
+                            && QuestV2ClientJournal.runs().size() == 1,
+                    this::assertStructuralFallback, 400);
+        }
+
+        private JsonObject structuralRequirements() {
+            JsonObject result = fixture("requirements.json").getAsJsonObject("open").deepCopy();
+            result.addProperty("run_public_id", "40000000-0000-4000-8000-000000000002");
+            result.addProperty("node_public_id", "50000000-0000-4000-8000-000000000002");
+            var source = result.getAsJsonArray("objectives");
+            JsonObject grouped = source.get(2).getAsJsonObject().deepCopy();
+            grouped.addProperty("public_id", "70000000-0000-4000-8000-000000000003");
+            grouped.addProperty("quantity", 3);
+            grouped.addProperty("complete", false);
+            JsonObject ungrouped = source.get(0).getAsJsonObject().deepCopy();
+            ungrouped.addProperty("public_id", "70000000-0000-4000-8000-000000000004");
+            ungrouped.addProperty("quantity", 1);
+            var objectives = new com.google.gson.JsonArray();
+            objectives.add(grouped);
+            objectives.add(ungrouped);
+            result.add("objectives", objectives);
+            return result;
+        }
+
+        private void assertStructuralFallback() {
+            List<QuestV2Models.Projection> journal = loader.journal(player.getUUID());
+            check(journal.size() == 1, "revision-3 structural run was removed from the loopback journal");
+            QuestV2Models.Projection structural = journal.getFirst();
+            check(structural.questTitle() == null && structural.questSummary() == null,
+                    "format_1 supplied authored quest text");
+            check(structural.currentPosition().objectiveGroups().size() == 1
+                            && structural.currentPosition().objectiveGroups().getFirst().objectives().size() == 1
+                            && structural.currentPosition().objectiveGroups().getFirst().objectives().getFirst().label() == null,
+                    "format_1 grouped objective was not retained structurally");
+            check(structural.currentPosition().objectives().size() == 1
+                            && structural.currentPosition().objectives().getFirst().label() == null,
+                    "format_1 ungrouped objective was not retained structurally");
+            check(structural.currentPosition().choices().size() == 1
+                            && structural.currentPosition().choices().getFirst().label() == null,
+                    "format_1 choice was not retained structurally");
+            List<String> lines = QuestV2JournalPresentation.lines();
+            check(lines.contains("    1/3") && lines.contains("  required 0/1")
+                            && lines.contains("Choice 80000000-0000-4000-8000-000000000020"),
+                    "format_1 grouped, ungrouped or choice structure did not reach the client presentation");
+            cleanup();
+            helper.succeed();
+        }
+
+        private void await(Supplier<Boolean> ready, Runnable next, int attempts) {
+            helper.runAfterDelay(1, () -> guarded(() -> {
+                if (ready.get()) next.run();
+                else if (attempts == 0) helper.fail("timed out waiting for revision-3 format_1 journal");
+                else await(ready, next, attempts - 1);
+            }));
+        }
+
+        private void guarded(Runnable action) {
+            try {
+                action.run();
+            } catch (Throwable failure) {
+                cleanup();
+                helper.fail(failure.getMessage());
+            }
+        }
+
+        private void cleanup() {
+            rails.close();
+            removePlayers(server, player);
+            QuestV2Runtime.remove(server);
+            QuestV2ClientJournal.unknown();
+            if (priorCredentials.isPresent()) ServerAuthRegistry.installForGameTesting(server, priorCredentials.get());
+            else ServerAuthRegistry.clear(server);
+        }
+    }
+
     private static final class MatrixScenario {
         private final GameTestHelper helper;
         private final MinecraftServer server;
@@ -2311,8 +2437,12 @@ public final class QuestV2ConsumerGameTests {
         return root.toString();
     }
 
+    private static JsonObject revision3Page() {
+        return fixture("journal.json").getAsJsonArray("pages").get(0).getAsJsonObject().deepCopy();
+    }
+
     private static JsonObject revision3FirstRunPage() {
-        JsonObject page = fixture("journal.json").getAsJsonArray("pages").get(0).getAsJsonObject().deepCopy();
+        JsonObject page = revision3Page();
         while (page.getAsJsonArray("runs").size() > 1) page.getAsJsonArray("runs").remove(1);
         return page;
     }
