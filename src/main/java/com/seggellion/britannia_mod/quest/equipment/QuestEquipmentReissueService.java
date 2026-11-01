@@ -12,6 +12,7 @@ import com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryParser;
 import com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryService;
 import com.seggellion.britannia_mod.server.auth.RailsRequestAuthenticator;
 import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
+import com.seggellion.britannia_mod.server.auth.ServerCredentials;
 import com.seggellion.britannia_mod.server.http.BoundedHttp;
 import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver.Endpoint;
 import com.seggellion.britannia_mod.server.http.ServerHttpExecutor;
@@ -184,10 +185,25 @@ public final class QuestEquipmentReissueService {
 
     private static Answer post(ServerPlayer player, String questKey, String itemId,
                                boolean carried, UUID requestUuid) {
+        var credentials = ServerAuthRegistry.credentials(player.server).orElse(null);
+        if (credentials == null) {
+            return Answer.unavailable("credentials_unavailable");
+        }
+        return post(player.getStringUUID(), questKey, itemId, carried, requestUuid, credentials);
+    }
+
+    /** Real HTTP path exposed only to package tests; unlike {@link #installTransport}, no request is replaced. */
+    static Answer postForTesting(UUID playerUuid, String questKey, String itemId,
+                                 boolean carried, UUID requestUuid, ServerCredentials credentials) {
+        return post(playerUuid.toString(), questKey, itemId, carried, requestUuid, credentials);
+    }
+
+    private static Answer post(String playerUuid, String questKey, String itemId,
+                               boolean carried, UUID requestUuid, ServerCredentials credentials) {
         try {
-            var credentials = ServerAuthRegistry.credentials(player.server).orElse(null);
-            if (credentials == null) {
-                return Answer.unavailable("credentials_unavailable");
+            var serverKey = credentials.minecraftServerKey();
+            if (serverKey.isEmpty()) {
+                return Answer.unavailable(credentials.minecraftServerKeyUnavailableCode());
             }
             HttpURLConnection connection = (HttpURLConnection)
                     credentials.apiUrls().resolve(Endpoint.QUEST_EQUIPMENT_REISSUES).toURL().openConnection();
@@ -196,16 +212,17 @@ public final class QuestEquipmentReissueService {
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
             connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Minecraft-Server-Key", serverKey.get().toString());
 
             JsonObject body = new JsonObject();
-            body.addProperty("player_uuid", player.getStringUUID());
+            body.addProperty("player_uuid", playerUuid);
             body.addProperty("quest_key", questKey);
             body.addProperty("item_id", itemId);
             body.addProperty("carried", carried);
             body.addProperty("request_uuid", requestUuid.toString());
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
 
-            if (!RailsRequestAuthenticator.apply(connection, player.server, bytes)) {
+            if (!RailsRequestAuthenticator.apply(connection, credentials, bytes)) {
                 return Answer.unavailable("credentials_unavailable");
             }
             try (OutputStream output = connection.getOutputStream()) {
@@ -222,7 +239,7 @@ public final class QuestEquipmentReissueService {
             return parse(status, payload);
         } catch (Exception error) {
             LOGGER.warn("event=quest_equipment_reissue_failed player_uuid={} error={}",
-                    player.getStringUUID(), error.toString());
+                    playerUuid, error.toString());
             return Answer.unavailable("transport_error");
         }
     }
