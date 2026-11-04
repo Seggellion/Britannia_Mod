@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 
 import java.math.BigInteger;
@@ -38,6 +39,22 @@ public final class QuestAuthorityJson {
 
     public static String canonicalString(JsonElement value) {
         return new String(canonicalBytes(value), StandardCharsets.US_ASCII);
+    }
+
+    /** Parses a canonical-profile document so callers can validate and re-serialize received bytes. */
+    public static JsonObject parseObject(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) throw new IllegalArgumentException("document_is_empty");
+        try {
+            JsonElement parsed = JsonParser.parseString(new String(bytes, StandardCharsets.US_ASCII));
+            if (!parsed.isJsonObject()) throw new IllegalArgumentException("top_level_not_object");
+            // Re-encoding also applies the profile's key, string, integer and depth validation.
+            canonicalBytes(parsed);
+            return parsed.getAsJsonObject();
+        } catch (IllegalArgumentException invalid) {
+            throw invalid;
+        } catch (RuntimeException malformed) {
+            throw new IllegalArgumentException("invalid_json", malformed);
+        }
     }
 
     public static String digest(String domain, JsonElement value) {

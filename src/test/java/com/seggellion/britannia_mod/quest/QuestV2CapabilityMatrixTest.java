@@ -41,7 +41,9 @@ class QuestV2CapabilityMatrixTest {
             "comparator:exactly:1", "comparator:at_most:1", "progress:event_count:1",
             "progress:current_possession:1", "progress:consumption:1", "objective:action:1",
             "objective:skill_attainment:1", "reference:action:1", "reference:skill:1",
-            "reward:item:1", "objective:deliver:1", "reference:item:1", "reference:npc:1");
+            "reward:item:1", "objective:deliver:1", "reference:item:1", "reference:npc:1",
+            "authority:entity_snapshot:1", "authority:recipe_snapshot:1",
+            "authority:location_manifest:1", "authority:dialogue_commands:1");
     private static final Set<String> FAMILIES = Set.of(
             "Slay", "Possession", "Deliver", "Craft", "Skill", "Escort", "Dialogue", "Chain");
     private static final Map<String, String> CAPABILITY_RAILS_MARKS = Map.ofEntries(
@@ -57,7 +59,11 @@ class QuestV2CapabilityMatrixTest {
             Map.entry("objective:skill_attainment:1", "supported-v2"),
             Map.entry("reference:action:1", "supported-v2"), Map.entry("reference:skill:1", "supported-v2"),
             Map.entry("reward:item:1", "supported-v2"), Map.entry("objective:deliver:1", "supported-v2"),
-            Map.entry("reference:item:1", "supported-v2"), Map.entry("reference:npc:1", "supported-v2"));
+            Map.entry("reference:item:1", "supported-v2"), Map.entry("reference:npc:1", "supported-v2"),
+            Map.entry("authority:entity_snapshot:1", "supported-v2"),
+            Map.entry("authority:recipe_snapshot:1", "supported-v2"),
+            Map.entry("authority:location_manifest:1", "supported-v2"),
+            Map.entry("authority:dialogue_commands:1", "supported-v2"));
     private static final Map<String, String> COMBINATIONS = expectedCombinations();
     private static final Map<String, String> RUNBOOK_PROCEDURES = Map.ofEntries(
             Map.entry("C01", "supported-v2"), Map.entry("C02", "supported-v2"),
@@ -122,7 +128,7 @@ class QuestV2CapabilityMatrixTest {
         assertEquals(FAMILIES, families, "playbook-family coverage differs");
         assertEquals(COMBINATIONS.keySet(), combinations, "objective-combination coverage differs");
         assertStatusCounts(matrix.getAsJsonArray("capabilities"), Map.of(
-                "supported-v2", 23, "blocked", 0, "unsupported", 1));
+                "supported-v2", 27, "blocked", 0, "unsupported", 1));
         assertStatusCounts(matrix.getAsJsonArray("playbook_families"), Map.of(
                 "supported-v2", 4, "blocked", 0, "unsupported", 4));
         assertStatusCounts(matrix.getAsJsonArray("objective_combinations"), Map.of(
@@ -1180,7 +1186,7 @@ class QuestV2CapabilityMatrixTest {
     private static void validateDocumentation(JsonObject matrix) throws IOException {
         String markdown = Files.readString(MATRIX_MARKDOWN);
         String runbook = Files.readString(RUNBOOK);
-        for (String counts : List.of("| Tokens | 23 | 0 | 1 |", "| Families | 4 | 0 | 4 |",
+        for (String counts : List.of("| Tokens | 27 | 0 | 1 |", "| Families | 4 | 0 | 4 |",
                 "| Combinations | 5 | 0 | 22 |")) {
             assertTrue(markdown.lines().anyMatch(counts::equals), "Markdown counts differ: " + counts);
         }

@@ -16,6 +16,7 @@ public final class QuestAuthorityCapabilities {
     public static final String DIALOGUE = "authority:dialogue_commands:1";
     public static final String DIALOGUE_SCHEMA = DIALOGUE_DOMAIN;
     public static final String DIALOGUE_COMMAND = DIALOGUE;
+    public static final List<String> AUTHORITY_TOKENS = List.of(ENTITY, RECIPE, LOCATION, DIALOGUE);
     /** Tokens already established by the authoritative NeoForge QuestV2 capability matrix. */
     public static final List<String> QUEST_V2_TOKENS = List.of(
             "schema:1", "contract:2", "graph:single_token:1", "graph:acyclic:1",
@@ -27,18 +28,6 @@ public final class QuestAuthorityCapabilities {
             "reference:item:1", "reference:npc:1");
 
     private QuestAuthorityCapabilities() {}
-
-    public record Row(String kind, String token, String unitTest, String gameTest) {}
-
-    public static List<Row> supportedMatrix() {
-        String gameTest = "QuestAuthorityAttestationGameTests#serverBuildsAllAuthorityEvidenceAfterDatapacksLoad";
-        return List.of(
-                new Row("entity", ENTITY, "QuestAuthoritySnapshotTest#entitySnapshotIsCanonicalAndComplete", gameTest),
-                new Row("recipe", RECIPE, "QuestAuthoritySnapshotTest#recipeSnapshotUsesTheClosedContractShape", gameTest),
-                new Row("location", LOCATION, "QuestLocationManifestTest#schemaOneUsesInclusiveHorizontalSameDimensionMembership", gameTest),
-                new Row("dialogue", DIALOGUE, "QuestAuthorityCapabilitiesTest#dialogueDeclaresSchemaAndCommandWithoutAManifest", gameTest)
-        );
-    }
 
     public static JsonObject dialogue() {
         JsonObject root = new JsonObject();
@@ -53,7 +42,7 @@ public final class QuestAuthorityCapabilities {
         JsonObject root = new JsonObject();
         root.addProperty("schema", CAPABILITIES_DOMAIN);
         JsonArray tokens = new JsonArray();
-        Stream.concat(QUEST_V2_TOKENS.stream(), supportedMatrix().stream().map(Row::token))
+        Stream.concat(QUEST_V2_TOKENS.stream(), AUTHORITY_TOKENS.stream())
                 .distinct().sorted().forEach(token -> {
                     QuestAuthorityLimits.requireString(token, QuestAuthorityLimits.MAX_CAPABILITY_TOKEN_BYTES,
                             "capability token");

@@ -24,15 +24,10 @@ class QuestAuthorityCapabilitiesTest {
     }
 
     @Test
-    void supportedCapabilityMatrixHasOneEvidencedRowPerAuthorityKind() {
-        var rows = QuestAuthorityCapabilities.supportedMatrix();
-        assertEquals(Set.of("entity", "recipe", "location", "dialogue"),
-                rows.stream().map(QuestAuthorityCapabilities.Row::kind).collect(java.util.stream.Collectors.toSet()));
-        assertEquals(4, rows.stream().map(QuestAuthorityCapabilities.Row::token).distinct().count());
-        rows.forEach(row -> {
-            assertFalse(row.unitTest().isBlank());
-            assertFalse(row.gameTest().isBlank());
-        });
+    void authorityTokensAreTheFourClosedAttestedKinds() {
+        assertEquals(Set.of(QuestAuthorityCapabilities.ENTITY, QuestAuthorityCapabilities.RECIPE,
+                        QuestAuthorityCapabilities.LOCATION, QuestAuthorityCapabilities.DIALOGUE),
+                Set.copyOf(QuestAuthorityCapabilities.AUTHORITY_TOKENS));
     }
 
     @Test
@@ -41,8 +36,7 @@ class QuestAuthorityCapabilitiesTest {
                 .map(value -> value.getAsString()).collect(java.util.stream.Collectors.toSet());
         assertTrue(emitted.containsAll(QuestAuthorityCapabilities.QUEST_V2_TOKENS));
         assertEquals(23, QuestAuthorityCapabilities.QUEST_V2_TOKENS.size());
-        assertTrue(emitted.containsAll(QuestAuthorityCapabilities.supportedMatrix().stream()
-                .map(QuestAuthorityCapabilities.Row::token).toList()));
+        assertTrue(emitted.containsAll(QuestAuthorityCapabilities.AUTHORITY_TOKENS));
         assertEquals(27, emitted.size());
     }
 }

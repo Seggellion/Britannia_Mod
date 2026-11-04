@@ -2,6 +2,7 @@ package com.seggellion.britannia_mod.server.health;
 
 import com.mojang.logging.LogUtils;
 import com.seggellion.britannia_mod.BritanniaMod;
+import com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationService;
 import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.auth.ServerCredentials;
 import net.minecraft.server.MinecraftServer;
@@ -74,12 +75,24 @@ public final class ServerHeartbeatService {
         ServerHeartbeatPayload.Sample capture(long uptimeSeconds);
     }
 
+    /** Production bridge to the current acknowledged authority envelope and its heartbeat recovery hook. */
+    public interface AttestationBridge {
+        Optional<QuestAuthorityAttestationService.Heartbeat> heartbeat();
+        void accepted(boolean consistent, @Nullable Long latestSequence);
+    }
+
+    private static final AttestationBridge NO_ATTESTATION = new AttestationBridge() {
+        @Override public Optional<QuestAuthorityAttestationService.Heartbeat> heartbeat() { return Optional.empty(); }
+        @Override public void accepted(boolean consistent, @Nullable Long latestSequence) {}
+    };
+
     private final String shardLabel;
     private final Sender sender;
     private final LongSupplier nanoClock;
     private final LongSupplier jitterNanos;
     private final SampleSource sampleSource;
     private final ServerHeartbeatPayload.RuntimeIdentity identity;
+    private final AttestationBridge attestation;
     private final long startedAtNanos;
 
     private boolean stopped;
@@ -93,12 +106,19 @@ public final class ServerHeartbeatService {
 
     ServerHeartbeatService(String shardLabel, Sender sender, LongSupplier nanoClock, LongSupplier jitterNanos,
                            SampleSource sampleSource, ServerHeartbeatPayload.RuntimeIdentity identity) {
+        this(shardLabel, sender, nanoClock, jitterNanos, sampleSource, identity, NO_ATTESTATION);
+    }
+
+    ServerHeartbeatService(String shardLabel, Sender sender, LongSupplier nanoClock, LongSupplier jitterNanos,
+                           SampleSource sampleSource, ServerHeartbeatPayload.RuntimeIdentity identity,
+                           AttestationBridge attestation) {
         this.shardLabel = Objects.requireNonNull(shardLabel, "shardLabel");
         this.sender = Objects.requireNonNull(sender, "sender");
         this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
         this.jitterNanos = Objects.requireNonNull(jitterNanos, "jitterNanos");
         this.sampleSource = Objects.requireNonNull(sampleSource, "sampleSource");
         this.identity = Objects.requireNonNull(identity, "identity");
+        this.attestation = Objects.requireNonNull(attestation, "attestation");
         this.startedAtNanos = nanoClock.getAsLong();
         this.nextAttemptAtNanos = startedAtNanos; // the first tick after start reports immediately
     }
@@ -124,6 +144,21 @@ public final class ServerHeartbeatService {
         start(server, true, client, Optional.of(credentials));
     }
 
+    /**
+     * Builds the production heartbeat sender without registering it in the server lifecycle map.
+     * This lets a GameTest prove the attestation bridge without racing the lifecycle GameTest that
+     * owns the one shared {@link MinecraftServer}.
+     */
+    public static ServerHeartbeatService detachedForGameTesting(
+            MinecraftServer server, ServerCredentials credentials) {
+        Objects.requireNonNull(server, "server");
+        Objects.requireNonNull(credentials, "credentials");
+        ServerHeartbeatClient client = new ServerHeartbeatClient(ignored -> Optional.of(credentials),
+            com.seggellion.britannia_mod.server.http.ServerHttpExecutor::submit,
+            com.seggellion.britannia_mod.server.http.CancellableHttpRequest::new);
+        return productionService(server, credentials, client);
+    }
+
     private static void start(MinecraftServer server, boolean dedicated, ServerHeartbeatClient client,
                               Optional<ServerCredentials> credentials) {
         Objects.requireNonNull(server, "server");
@@ -139,15 +174,28 @@ public final class ServerHeartbeatService {
             return;
         }
         INERT_REASONS.remove(server);
-        String shard = credentials.map(ServerCredentials::shardName).orElse("unknown");
-        ServerHeartbeatService service = new ServerHeartbeatService(
-            shard, body -> client.send(server, body), System::nanoTime,
-            () -> ThreadLocalRandom.current().nextLong(MAX_JITTER_NANOS + 1),
-            uptime -> new ServerHeartbeatPayload.Sample(server.getPlayerCount(), server.getMaxPlayers(), uptime),
-            runtimeIdentity());
+        ServerHeartbeatService service = productionService(server, credentials.orElseThrow(), client);
         ACTIVE.put(server, service);
         LOGGER.info("UltimaCraft server heartbeat started: shard={}, every {} s, build={}",
-            shard, TimeUnit.NANOSECONDS.toSeconds(INTERVAL_NANOS), Objects.requireNonNullElse(service.identity.build(), "not reported"));
+            service.shardLabel, TimeUnit.NANOSECONDS.toSeconds(INTERVAL_NANOS),
+            Objects.requireNonNullElse(service.identity.build(), "not reported"));
+    }
+
+    private static ServerHeartbeatService productionService(
+            MinecraftServer server, ServerCredentials credentials, ServerHeartbeatClient client) {
+        return new ServerHeartbeatService(
+            credentials.shardName(), body -> client.send(server, body), System::nanoTime,
+            () -> ThreadLocalRandom.current().nextLong(MAX_JITTER_NANOS + 1),
+            uptime -> new ServerHeartbeatPayload.Sample(server.getPlayerCount(), server.getMaxPlayers(), uptime),
+            runtimeIdentity(), new AttestationBridge() {
+                @Override public Optional<QuestAuthorityAttestationService.Heartbeat> heartbeat() {
+                    return QuestAuthorityAttestationService.heartbeat(server);
+                }
+
+                @Override public void accepted(boolean consistent, @Nullable Long latestSequence) {
+                    QuestAuthorityAttestationService.heartbeatResponse(server, consistent, latestSequence);
+                }
+            });
     }
 
     @Nullable
@@ -214,7 +262,8 @@ public final class ServerHeartbeatService {
         if (now - nextAttemptAtNanos < 0) return;
 
         long uptimeSeconds = Math.max(0L, TimeUnit.NANOSECONDS.toSeconds(now - startedAtNanos));
-        byte[] body = ServerHeartbeatPayload.encode(identity, sampleSource.capture(uptimeSeconds));
+        byte[] body = ServerHeartbeatPayload.encode(identity, sampleSource.capture(uptimeSeconds),
+            attestation.heartbeat());
         inFlight = true;
         attempts++;
         CompletableFuture<ServerHeartbeatClient.Result> sending;
@@ -235,6 +284,9 @@ public final class ServerHeartbeatService {
         inFlight = false;
         inFlightFuture = null;
         lastResult = result;
+        if (result instanceof ServerHeartbeatClient.Accepted accepted) {
+            attestation.accepted(accepted.attestationConsistent(), accepted.attestationLatestSequence());
+        }
         long delay = delayAfter(result);
         long jitter = Math.max(0L, Math.min(MAX_JITTER_NANOS, jitterNanos.getAsLong()));
         nextAttemptAtNanos = attemptStartedAtNanos + delay + jitter;

@@ -142,11 +142,7 @@ public final class QuestAuthorityAttestationService {
         private boolean inFlight;
         private boolean admissionsAllowed;
         private boolean localFence = true;
-        private boolean reloadAuthorized;
-        private boolean reloadDeferred;
-        private boolean reloadPermit;
-        private boolean fenceFailurePending;
-        private boolean resumeReloadAfterFailure;
+        private final ReloadLifecycle reload = new ReloadLifecycle();
         private CompletableFuture<?> active;
         private CompletableFuture<Boolean> reloadAcknowledgement;
         private CompletableFuture<Boolean> stopAcknowledgement;
@@ -160,7 +156,6 @@ public final class QuestAuthorityAttestationService {
         private long acknowledgedSequence;
         private String acknowledgedStatus;
         private String acknowledgedContentDigest;
-        private boolean captureAfterAcknowledgement;
         private boolean heartbeatRecoveryPending;
 
         private State(MinecraftServer server, QuestAuthorityAttestationClient client,
@@ -247,9 +242,9 @@ public final class QuestAuthorityAttestationService {
         private CompletableFuture<Boolean> beforeReload() {
             admissionsAllowed = false;
             localFence = true;
-            if (reloadPermit) {
-                reloadPermit = false;
-                reloadAuthorized = true;
+            if (reload.permit) {
+                reload.permit = false;
+                reload.authorized = true;
                 return CompletableFuture.completedFuture(true);
             }
             if (sessionId == null) return CompletableFuture.completedFuture(false);
@@ -262,8 +257,8 @@ public final class QuestAuthorityAttestationService {
             CompletableFuture<Boolean> timeout = CompletableFuture.supplyAsync(() -> {
                 synchronized (QuestAuthorityAttestationService.class) {
                     if (!waiting.isDone()) {
-                        reloadDeferred = true;
-                        fenceFailurePending = true;
+                        reload.deferred = true;
+                        reload.fenceFailurePending = true;
                         retryAtNanos = System.nanoTime();
                         return false;
                     }
@@ -276,13 +271,13 @@ public final class QuestAuthorityAttestationService {
         private void afterReload() {
             admissionsAllowed = false;
             acceptedManifest = null;
-            if (reloadAuthorized) {
-                reloadAuthorized = false;
+            if (reload.authorized) {
+                reload.authorized = false;
                 captureAndAttest();
                 return;
             }
             // A sync that did not consume an acknowledged fence is contractually unfenced.
-            captureAfterAcknowledgement = true;
+            reload.captureAfterAcknowledgement = true;
             sendFailure("unfenced_reload");
         }
 
@@ -366,6 +361,7 @@ public final class QuestAuthorityAttestationService {
             acknowledgedSequence = 0L;
             acknowledgedStatus = null;
             acknowledgedContentDigest = null;
+            reload.resetForReplacementSession();
             heartbeatRecoveryPending = false;
             retryAtNanos = Long.MAX_VALUE;
             if (reloadAcknowledgement != null) reloadAcknowledgement.complete(false);
@@ -386,30 +382,30 @@ public final class QuestAuthorityAttestationService {
                 admissionsAllowed = true;
                 localFence = false;
             } else if (latestStatus.equals("reloading")) {
-                if (reloadDeferred && fenceFailurePending) {
-                    fenceFailurePending = false;
-                    resumeReloadAfterFailure = true;
+                if (reload.deferred && reload.fenceFailurePending) {
+                    reload.fenceFailurePending = false;
+                    reload.resumeAfterFailure = true;
                     sendNew(QuestAuthorityEvidence.failed(sessionId, ++sequence,
                             "fence_unacknowledged"), "failed", null);
                     return;
                 }
-                reloadAuthorized = true;
+                reload.authorized = true;
                 if (reloadAcknowledgement != null) reloadAcknowledgement.complete(true);
-                if (reloadDeferred) {
-                    reloadDeferred = false;
-                    reloadPermit = true;
-                    reloadAuthorized = false;
+                if (reload.deferred) {
+                    reload.deferred = false;
+                    reload.permit = true;
+                    reload.authorized = false;
                     var packs = server.getPackRepository().getSelectedPacks().stream().map(pack -> pack.getId()).toList();
                     server.execute(() -> server.reloadResources(packs));
                 }
-            } else if (latestStatus.equals("failed") && resumeReloadAfterFailure) {
-                resumeReloadAfterFailure = false;
+            } else if (latestStatus.equals("failed") && reload.resumeAfterFailure) {
+                reload.resumeAfterFailure = false;
                 sendNew(QuestAuthorityEvidence.status(sessionId, ++sequence, "reloading"), "reloading", null);
             } else if (latestStatus.equals("stopping")) {
                 if (stopAcknowledgement != null) stopAcknowledgement.complete(true);
             }
-            if (captureAfterAcknowledgement) {
-                captureAfterAcknowledgement = false;
+            if (reload.captureAfterAcknowledgement) {
+                reload.captureAfterAcknowledgement = false;
                 captureAndAttest();
             }
         }
@@ -486,7 +482,9 @@ public final class QuestAuthorityAttestationService {
         private static String contentDigest(byte[] envelope) {
             try {
                 JsonObject object = QuestAuthorityEvidence.parseForTest(envelope);
-                return object.has("content_digest") ? object.get("content_digest").getAsString() : null;
+                if (!"attested".equals(object.get("status").getAsString())) return null;
+                return QuestAuthorityEvidence.contentDigest(object.getAsJsonObject("fingerprint"),
+                        object.getAsJsonObject("section_digests"));
             } catch (RuntimeException malformed) {
                 return null;
             }
@@ -498,6 +496,25 @@ public final class QuestAuthorityAttestationService {
             if (message.contains("mod_file_unhashable")) return "mod_file_unhashable";
             if (message.contains("limit")) return "limit_exceeded";
             return "computation_error";
+        }
+    }
+
+    /** Reload state belongs to one attestation epoch and is discarded when that epoch is superseded. */
+    static final class ReloadLifecycle {
+        boolean deferred;
+        boolean fenceFailurePending;
+        boolean resumeAfterFailure;
+        boolean permit;
+        boolean authorized;
+        boolean captureAfterAcknowledgement;
+
+        void resetForReplacementSession() {
+            deferred = false;
+            fenceFailurePending = false;
+            resumeAfterFailure = false;
+            permit = false;
+            authorized = false;
+            captureAfterAcknowledgement = false;
         }
     }
 }

@@ -53,7 +53,7 @@ Counts (supported-v2 / blocked / unsupported):
 
 | Matrix | Supported-v2 | Blocked | Unsupported |
 | --- | --- | --- | --- |
-| Tokens | 23 | 0 | 1 |
+| Tokens | 27 | 0 | 1 |
 | Families | 4 | 0 | 4 |
 | Combinations | 5 | 0 | 22 |
 
@@ -85,6 +85,17 @@ Counts (supported-v2 / blocked / unsupported):
 | `objective:deliver:1` | supported-v2 | supported-v2 | U9 | G3 | unrun, blocking |
 | `reference:item:1` | supported-v2 | supported-v2 | U9 | G3 | unrun, blocking |
 | `reference:npc:1` | supported-v2 | supported-v2 | U11 | G4 | unrun, blocking |
+
+## Attested authority capabilities
+
+These rows use `supported-v2` in both status columns because Rails accepts each revision-3 authority kind and NeoForge now emits it with feature-specific unit and GameTest evidence. Live acceptance remains owner-only and therefore `unrun, blocking`.
+
+| Token | Rails mark | NeoForge mark | Unit | GameTest | Live |
+| --- | --- | --- | --- | --- | --- |
+| `authority:entity_snapshot:1` | supported-v2 | supported-v2 | `QuestAuthoritySnapshotTest#entitySnapshotIsCanonicalAndComplete` | `QuestAuthorityAttestationGameTests#serverBuildsAllAuthorityEvidenceAfterDatapacksLoad` | unrun, blocking |
+| `authority:recipe_snapshot:1` | supported-v2 | supported-v2 | `QuestAuthoritySnapshotTest#recipeSnapshotUsesTheClosedContractShape` | `QuestAuthorityAttestationGameTests#serverBuildsAllAuthorityEvidenceAfterDatapacksLoad` | unrun, blocking |
+| `authority:location_manifest:1` | supported-v2 | supported-v2 | `QuestLocationManifestTest#schemaOneUsesInclusiveHorizontalSameDimensionMembership` | `QuestAuthorityAttestationGameTests#serverBuildsAllAuthorityEvidenceAfterDatapacksLoad` | unrun, blocking |
+| `authority:dialogue_commands:1` | supported-v2 | supported-v2 | `QuestAuthorityCapabilitiesTest#dialogueDeclaresSchemaAndCommandWithoutAManifest` | `QuestAuthorityAttestationGameTests#serverBuildsAllAuthorityEvidenceAfterDatapacksLoad` | unrun, blocking |
 
 The token matrix describes parser/runtime capability. It does not make every Cartesian objective combination publishable. D-0115 and D-0117 restrict the M16 combinations below. In particular, `skill_attainment/current_possession/at_least` needs no observation: Rails evaluates its own skill state after the existing skill endpoint receives the gain.
 

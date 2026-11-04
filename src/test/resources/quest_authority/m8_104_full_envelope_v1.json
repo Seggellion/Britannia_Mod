@@ -1,0 +1,80 @@
+{
+  "schema": "uc-d0163/m8-104-full-envelope-fixture/v1",
+  "provenance": {
+    "source_repository": "rails",
+    "source_commit": "132d816b3d8251f9e22feee38653f4ea41958b5f",
+    "source_task": "questv2-m8-104 (INTEGRATED into release/public 68d42aa3 -> 132d816b)",
+    "contract": "M8-108-ATTESTATION-CONTRACT-V1-R3.md sha256 ed6407cc70f68041b9c4ee707bc10ec04f4897d505b4e893f2efc195fb5ddda7",
+    "generator": "test/generate_full_envelope_fixture_test.rb (D-0163 owner input; run in a disposable export of 132d816b inside a rolled-back test transaction)",
+    "builders": [
+      "QuestAuthorityTestSupport#valid_attestation_document",
+      "QuestAuthority::RevisionWriter.rails_revision! / publish_location_manifest!",
+      "QuestAuthority::Canonical.serialize / digest",
+      "QuestAuthority::Envelope.parse"
+    ]
+  },
+  "location_manifest": {
+    "document": {
+      "schema": "uc-attest/location-manifest/v1",
+      "detector_schema_version": 1,
+      "definitions": [
+        {
+          "public_id": "006ff315-59bf-4ae7-9976-a12cf2e5a3c4",
+          "revision": 1,
+          "digest": "a7c2e3b044ff35a2de04d521bb964b02ddccf06d997d2d783cc248685b22da00",
+          "entry": {
+            "key": "britain_bank",
+            "dimension_key": "minecraft:overworld",
+            "center": {
+              "x": 10,
+              "y": 64,
+              "z": -4
+            },
+            "radius": 12
+          }
+        }
+      ]
+    },
+    "canonical_bytes": "{\"definitions\":[{\"digest\":\"a7c2e3b044ff35a2de04d521bb964b02ddccf06d997d2d783cc248685b22da00\",\"entry\":{\"center\":{\"x\":10,\"y\":64,\"z\":-4},\"dimension_key\":\"minecraft:overworld\",\"key\":\"britain_bank\",\"radius\":12},\"public_id\":\"006ff315-59bf-4ae7-9976-a12cf2e5a3c4\",\"revision\":1}],\"detector_schema_version\":1,\"schema\":\"uc-attest/location-manifest/v1\"}",
+    "digest": "b5ca920c84442775299c09aad56a01e2df600602a83f1b35a1cdd702afb6fa78"
+  },
+  "datapack": {
+    "resources": {
+      "data/britannia_mod/recipe/fixture_planks.json": "{\"type\":\"minecraft:crafting_shapeless\",\"ingredients\":[{\"item\":\"minecraft:oak_log\"}],\"result\":{\"count\":4,\"id\":\"minecraft:oak_planks\"}}\n",
+      "data/britannia_mod/tags/item/fixture_logs.json": "{\"values\":[\"minecraft:oak_log\"]}\n",
+      "pack.mcmeta": "{\"pack\":{\"description\":\"UltimaCraft fixture\",\"pack_format\":48}}\n"
+    },
+    "files_document": {
+      "files": [
+        [
+          "data/britannia_mod/recipe/fixture_planks.json",
+          "7b9471118a8f54ce2273fe48b5f25ae505098c176f1e78fe7a58f040d55882e2"
+        ],
+        [
+          "data/britannia_mod/tags/item/fixture_logs.json",
+          "deb6730dbb15929ea3ea33d9ae1941e08092a0dc75c5975c22fa489b19a9d06b"
+        ]
+      ]
+    },
+    "files_canonical_bytes": "{\"files\":[[\"data/britannia_mod/recipe/fixture_planks.json\",\"7b9471118a8f54ce2273fe48b5f25ae505098c176f1e78fe7a58f040d55882e2\"],[\"data/britannia_mod/tags/item/fixture_logs.json\",\"deb6730dbb15929ea3ea33d9ae1941e08092a0dc75c5975c22fa489b19a9d06b\"]]}",
+    "files_sha256": "6386337af162916549745ad90abd31a631732a9b757f717ccf1d03e235a6b802",
+    "metadata_sha256": "84d3c7be55927f3f38d59db2098b87cb1993092e0b8988ad0e96bf82aa5b2892"
+  },
+  "envelope": {
+    "canonical_bytes": "{\"fingerprint\":{\"datapacks\":[{\"file_count\":2,\"files_sha256\":\"6386337af162916549745ad90abd31a631732a9b757f717ccf1d03e235a6b802\",\"id\":\"britannia_mod_fixture\",\"metadata_sha256\":\"84d3c7be55927f3f38d59db2098b87cb1993092e0b8988ad0e96bf82aa5b2892\"}],\"loader\":{\"family\":\"neoforge\",\"version\":\"21.1.72\"},\"minecraft_version\":\"1.21.1\",\"mods\":[{\"file_sha256\":null,\"mod_id\":\"minecraft\",\"version\":\"1.21.1\"},{\"file_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"mod_id\":\"test_mod\",\"version\":\"1\"}],\"schema\":\"uc-attest/fingerprint/v1\",\"uc_mod\":{\"build\":\"fixture-build\",\"file_sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"mod_id\":\"britannia_mod\",\"version\":\"1\"}},\"schema\":\"uc-attest/envelope/v1\",\"section_digests\":{\"capabilities\":\"a8b171db00fba5b5ec1ff000bb8891be1f95f6145f60bda2c6c63a1ce425a75e\",\"dialogue\":\"ce3493935139474e8a385b9487486493f3135d048c24a94aa089f95f4a1c67c1\",\"entity_snapshot\":\"9a2f00f31b65f009ff6fab0e07266850a9a12e791a26b3e77054cff197680e23\",\"location_manifest\":\"ee67bce027e0fd7c29ba4996c2ccf28186c22868a30c569aee28006834c21a93\",\"recipe_snapshot\":\"f4a4b5e40276865eaece76313262dfaf5a2f3214863444de9304447944f9b0b2\"},\"sections\":{\"capabilities\":{\"schema\":\"uc-attest/capabilities/v1\",\"tokens\":[\"graph:single_token:1\",\"schema:1\"]},\"dialogue\":{\"protocol_versions\":[1],\"schema\":\"uc-attest/dialogue/v1\"},\"entity_snapshot\":{\"entries\":[\"minecraft:pig\",\"minecraft:zombie\"],\"schema\":\"uc-attest/entity-snapshot/v1\"},\"location_manifest\":{\"detector_schema_version\":1,\"manifest_digest\":\"b5ca920c84442775299c09aad56a01e2df600602a83f1b35a1cdd702afb6fa78\",\"schema\":\"uc-attest/location-manifest/v1\"},\"recipe_snapshot\":{\"entries\":[{\"id\":\"minecraft:oak_planks\",\"inputs\":[{\"alternatives\":[{\"item\":\"minecraft:oak_log\"}]}],\"output\":{\"count\":4,\"item\":\"minecraft:oak_planks\"},\"serializer\":\"minecraft:crafting_shapeless\",\"support\":\"supported\"}],\"schema\":\"uc-attest/recipe-snapshot/v1\"}},\"sequence\":1,\"session_id\":\"6f1c2b8e-3d4a-4b5c-9e7f-0a1b2c3d4e5f\",\"status\":\"attested\"}",
+    "bytes_sha256": "152d68e452cdf9f8fbf7c99ee03dd8889218f3143134cb4ee4692f79499a6b89",
+    "byte_length": 2001
+  },
+  "expected": {
+    "section_digests": {
+      "capabilities": "a8b171db00fba5b5ec1ff000bb8891be1f95f6145f60bda2c6c63a1ce425a75e",
+      "dialogue": "ce3493935139474e8a385b9487486493f3135d048c24a94aa089f95f4a1c67c1",
+      "entity_snapshot": "9a2f00f31b65f009ff6fab0e07266850a9a12e791a26b3e77054cff197680e23",
+      "location_manifest": "ee67bce027e0fd7c29ba4996c2ccf28186c22868a30c569aee28006834c21a93",
+      "recipe_snapshot": "f4a4b5e40276865eaece76313262dfaf5a2f3214863444de9304447944f9b0b2"
+    },
+    "fingerprint_digest": "519c4925920815ec7aea403e51e6919afe18652375c3add6b1b675b0ae891353",
+    "content_digest": "2938ccd60fe6b83b554287b47eba782e140ea2491956ab4339a771136fec2f0f",
+    "envelope_digest": "29b0968a40420dac43460462337639451642c18f306ee24cdf1217c80b2f485d"
+  }
+}

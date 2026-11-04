@@ -2,9 +2,11 @@ package com.seggellion.britannia_mod.server.health;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationService;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -22,6 +24,39 @@ class ServerHeartbeatPayloadTest {
         assertEquals("{\"player_count\":0,\"max_players\":20,\"version\":\"0.1.8c\",\"build\":\"0123456789ab\","
             + "\"minecraft_version\":\"1.21.1\",\"neoforge_version\":\"21.1.72\",\"uptime_seconds\":5412}",
             new String(body, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void appendsAcknowledgedAttestationWithoutChangingExistingRuntimeAndPlayerFields() {
+        var heartbeat = new QuestAuthorityAttestationService.Heartbeat(
+            "11111111-2222-4333-8444-555555555555", 7L, "attested", "a".repeat(64));
+
+        JsonObject body = parse(ServerHeartbeatPayload.encode(FULL,
+            new ServerHeartbeatPayload.Sample(3, 20, 5412), Optional.of(heartbeat)));
+
+        assertEquals(3, body.get("player_count").getAsInt());
+        assertEquals(20, body.get("max_players").getAsInt());
+        assertEquals("0.1.8c", body.get("version").getAsString());
+        assertEquals("0123456789ab", body.get("build").getAsString());
+        assertEquals("1.21.1", body.get("minecraft_version").getAsString());
+        assertEquals("21.1.72", body.get("neoforge_version").getAsString());
+        assertEquals(5412L, body.get("uptime_seconds").getAsLong());
+        assertEquals(heartbeat.sessionId(), body.get("attestation_session_id").getAsString());
+        assertEquals(heartbeat.sequence(), body.get("attestation_sequence").getAsLong());
+        assertEquals(heartbeat.status(), body.get("attestation_status").getAsString());
+        assertEquals(heartbeat.contentDigest(), body.get("attestation_content_digest").getAsString());
+    }
+
+    @Test
+    void acknowledgedNonContentStatusCarriesAnExplicitNullDigest() {
+        var heartbeat = new QuestAuthorityAttestationService.Heartbeat(
+            "11111111-2222-4333-8444-555555555555", 8L, "reloading", null);
+
+        JsonObject body = parse(ServerHeartbeatPayload.encode(FULL,
+            new ServerHeartbeatPayload.Sample(0, 20, 1), Optional.of(heartbeat)));
+
+        assertTrue(body.has("attestation_content_digest"));
+        assertTrue(body.get("attestation_content_digest").isJsonNull());
     }
 
     @Test

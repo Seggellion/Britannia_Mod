@@ -2,11 +2,13 @@ package com.seggellion.britannia_mod.server.health;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationService;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -53,6 +55,39 @@ class ServerHeartbeatServiceTest {
         assertEquals(0, body.get("player_count").getAsInt(), "zero players is a reported value");
         assertEquals(20, body.get("max_players").getAsInt());
         assertEquals(0, body.get("uptime_seconds").getAsLong());
+    }
+
+    @Test
+    void productionBridgeFeedsTheRequestAndInconsistencyReplaysRetainedEnvelopeOnce() {
+        byte[] retainedEnvelope = "retained-envelope-bytes".getBytes(StandardCharsets.US_ASCII);
+        List<byte[]> replays = new ArrayList<>();
+        var heartbeat = new QuestAuthorityAttestationService.Heartbeat(
+            "11111111-2222-4333-8444-555555555555", 12L, "attested", "b".repeat(64));
+        ServerHeartbeatService.AttestationBridge bridge = new ServerHeartbeatService.AttestationBridge() {
+            @Override public Optional<QuestAuthorityAttestationService.Heartbeat> heartbeat() {
+                return Optional.of(heartbeat);
+            }
+
+            @Override public void accepted(boolean consistent, Long latestSequence) {
+                if (!consistent && Long.valueOf(12L).equals(latestSequence)) {
+                    replays.add(retainedEnvelope.clone());
+                }
+            }
+        };
+        ServerHeartbeatService service = new ServerHeartbeatService("Britannia", body -> {
+            sent.add(body);
+            return CompletableFuture.completedFuture(new ServerHeartbeatClient.Accepted(false, false, 12L));
+        }, clock::get, jitter::get, uptime -> new ServerHeartbeatPayload.Sample(0, 20, uptime), IDENTITY, bridge);
+
+        service.onTick();
+
+        JsonObject body = json(sent.getFirst());
+        assertEquals(heartbeat.sessionId(), body.get("attestation_session_id").getAsString());
+        assertEquals(heartbeat.sequence(), body.get("attestation_sequence").getAsLong());
+        assertEquals(heartbeat.status(), body.get("attestation_status").getAsString());
+        assertEquals(heartbeat.contentDigest(), body.get("attestation_content_digest").getAsString());
+        assertEquals(1, replays.size());
+        assertTrue(java.util.Arrays.equals(retainedEnvelope, replays.getFirst()));
     }
 
     @Test

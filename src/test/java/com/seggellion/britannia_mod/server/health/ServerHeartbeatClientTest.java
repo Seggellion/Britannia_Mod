@@ -121,6 +121,22 @@ class ServerHeartbeatClientTest {
     }
 
     @Test
+    void acceptedResponseStrictlyParsesAttestationConsistencyAndLatestSequence() {
+        assertEquals(new ServerHeartbeatClient.Accepted(false, true, 7L),
+            classify(200, "{\"status\":\"accepted\",\"attestation_consistent\":true,\"attestation_latest_sequence\":7}"));
+        assertEquals(new ServerHeartbeatClient.Accepted(false, false, 7L),
+            classify(200, "{\"status\":\"accepted\",\"attestation_consistent\":false,\"attestation_latest_sequence\":7}"));
+        assertEquals(new ServerHeartbeatClient.Accepted(false, false, null),
+            classify(200, "{\"status\":\"accepted\",\"attestation_consistent\":false,\"attestation_latest_sequence\":null}"));
+        assertEquals(new ServerHeartbeatClient.Accepted(false, false, null),
+            classify(200, "{\"status\":\"accepted\"}"));
+        assertEquals(new ServerHeartbeatClient.Accepted(false, false, null),
+            classify(200, "{\"status\":\"accepted\",\"attestation_consistent\":\"true\",\"attestation_latest_sequence\":\"7\"}"));
+        assertEquals(new ServerHeartbeatClient.Accepted(false, false, null),
+            classify(200, "{\"status\":\"accepted\",\"attestation_consistent\":true}"));
+    }
+
+    @Test
     void aRateLimitCarriesAValidRetryAfter() throws Exception {
         respondWith(429, "{\"error\":\"rate_limited\"}", Map.of("Retry-After", "240"));
 

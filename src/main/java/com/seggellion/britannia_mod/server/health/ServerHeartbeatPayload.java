@@ -1,9 +1,12 @@
 package com.seggellion.britannia_mod.server.health;
 
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationService;
 
 import javax.annotation.Nullable;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 
 /**
  * The heartbeat body, contract v1.1 ({@code docs/server-heartbeat/README.md}; authoritative copy in
@@ -43,6 +46,11 @@ public final class ServerHeartbeatPayload {
     }
 
     public static byte[] encode(RuntimeIdentity identity, Sample sample) {
+        return encode(identity, sample, Optional.empty());
+    }
+
+    public static byte[] encode(RuntimeIdentity identity, Sample sample,
+                                Optional<QuestAuthorityAttestationService.Heartbeat> attestation) {
         JsonObject body = new JsonObject();
         if (inRange(sample.playerCount(), MAX_COUNT)) body.addProperty("player_count", sample.playerCount());
         if (inRange(sample.maxPlayers(), MAX_COUNT)) body.addProperty("max_players", sample.maxPlayers());
@@ -53,6 +61,13 @@ public final class ServerHeartbeatPayload {
         if (sample.uptimeSeconds() >= 0) {
             body.addProperty("uptime_seconds", Math.min(sample.uptimeSeconds(), MAX_UPTIME_SECONDS));
         }
+        attestation.ifPresent(heartbeat -> {
+            body.addProperty("attestation_session_id", heartbeat.sessionId());
+            body.addProperty("attestation_sequence", heartbeat.sequence());
+            body.addProperty("attestation_status", heartbeat.status());
+            if (heartbeat.contentDigest() == null) body.add("attestation_content_digest", JsonNull.INSTANCE);
+            else body.addProperty("attestation_content_digest", heartbeat.contentDigest());
+        });
         return body.toString().getBytes(StandardCharsets.UTF_8);
     }
 

@@ -2,7 +2,6 @@ package com.seggellion.britannia_mod.quest.authority;
 
 import com.google.gson.JsonObject;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -52,20 +51,35 @@ public final class QuestAuthorityEvidence {
         sections.add("dialogue", QuestAuthorityCapabilities.dialogue());
         sections.add("capabilities", QuestAuthorityCapabilities.capabilities());
 
+        return attested(sessionId, sequence, capture.fingerprint(), sections);
+    }
+
+    /** Builds the closed attested envelope from already captured sections. */
+    static byte[] attested(UUID sessionId, long sequence, QuestAuthorityFingerprint fingerprint,
+                           JsonObject sections) {
+        Objects.requireNonNull(fingerprint, "fingerprint");
+        Objects.requireNonNull(sections, "sections");
+        if (!sections.keySet().equals(SECTION_DOMAINS.keySet())) {
+            throw new IllegalArgumentException("invalid attestation sections");
+        }
         JsonObject sectionDigests = new JsonObject();
         sections.entrySet().forEach(entry -> sectionDigests.addProperty(entry.getKey(),
                 QuestAuthorityJson.digest(SECTION_DOMAINS.get(entry.getKey()), entry.getValue())));
 
-        JsonObject content = new JsonObject();
-        content.addProperty("fingerprint_digest", capture.fingerprint().digest());
-        content.add("section_digests", sectionDigests.deepCopy());
-
         JsonObject root = base(sessionId, sequence, "attested");
-        root.addProperty("content_digest", QuestAuthorityJson.digest(CONTENT_DOMAIN, content));
-        root.add("fingerprint", capture.fingerprint().document());
-        root.add("sections", sections);
+        root.add("fingerprint", fingerprint.document());
+        root.add("sections", sections.deepCopy());
         root.add("section_digests", sectionDigests);
         return QuestAuthorityJson.canonicalBytes(root);
+    }
+
+    /** Rails recomputes this value from the closed wire envelope; it is not itself a wire field. */
+    public static String contentDigest(JsonObject fingerprint, JsonObject sectionDigests) {
+        JsonObject content = new JsonObject();
+        content.addProperty("fingerprint_digest", QuestAuthorityJson.digest(
+                QuestAuthorityFingerprint.DOMAIN, Objects.requireNonNull(fingerprint)));
+        content.add("section_digests", Objects.requireNonNull(sectionDigests).deepCopy());
+        return QuestAuthorityJson.digest(CONTENT_DOMAIN, content);
     }
 
     public static byte[] status(UUID sessionId, long sequence, String status) {
@@ -99,6 +113,6 @@ public final class QuestAuthorityEvidence {
     }
 
     public static JsonObject parseForTest(byte[] payload) {
-        return com.google.gson.JsonParser.parseString(new String(payload, StandardCharsets.US_ASCII)).getAsJsonObject();
+        return QuestAuthorityJson.parseObject(payload);
     }
 }

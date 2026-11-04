@@ -12,6 +12,7 @@ import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver;
 import com.seggellion.britannia_mod.server.http.ServerHttpExecutor;
 import net.minecraft.server.MinecraftServer;
 
+import javax.annotation.Nullable;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -43,7 +44,12 @@ public final class ServerHeartbeatClient {
     public sealed interface Result permits Accepted, Rejected, RateLimited, Replayed, Transient {}
 
     /** 200: stored ({@code superseded=false}) or ignored as older than a stored report. */
-    public record Accepted(boolean superseded) implements Result {}
+    public record Accepted(boolean superseded, boolean attestationConsistent,
+                           @Nullable Long attestationLatestSequence) implements Result {
+        public Accepted(boolean superseded) {
+            this(superseded, false, null);
+        }
+    }
 
     /** 401/403/400/413/422/404: the configuration or payload is wrong; repeating it soon cannot help. */
     public record Rejected(Kind kind, String safeCode) implements Result {}
@@ -120,7 +126,7 @@ public final class ServerHeartbeatClient {
     /** Package-visible so the status mapping is tested without a connection. */
     static Result classify(int status, byte[] body, String retryAfter) {
         return switch (status) {
-            case 200 -> new Accepted("superseded".equals(stringField(body, "status")));
+            case 200 -> accepted(body);
             case 401 -> new Rejected(Kind.AUTHENTICATION, "authentication_rejected");
             case 403 -> new Rejected(Kind.SERVER_KEY, "server_not_authorized");
             case 400 -> new Rejected(Kind.INVALID_PAYLOAD, "invalid_json");
@@ -141,6 +147,34 @@ public final class ServerHeartbeatClient {
         return seconds <= 0 ? OptionalLong.empty() : OptionalLong.of(Math.min(seconds, MAX_RETRY_AFTER_SECONDS));
     }
 
+    private static Accepted accepted(byte[] body) {
+        JsonObject object = object(body);
+        boolean superseded = object != null && "superseded".equals(stringField(object, "status"));
+        if (object == null) return new Accepted(superseded, false, null);
+
+        JsonElement consistentValue = object.get("attestation_consistent");
+        boolean consistentFieldValid = consistentValue != null && consistentValue.isJsonPrimitive()
+                && consistentValue.getAsJsonPrimitive().isBoolean();
+        boolean reportedConsistent = consistentFieldValid && consistentValue.getAsBoolean();
+
+        JsonElement sequenceValue = object.get("attestation_latest_sequence");
+        boolean sequenceFieldValid = sequenceValue != null;
+        Long latestSequence = null;
+        if (sequenceFieldValid && !sequenceValue.isJsonNull()) {
+            if (!sequenceValue.isJsonPrimitive() || !sequenceValue.getAsJsonPrimitive().isNumber()
+                    || !sequenceValue.getAsString().matches("-?(0|[1-9][0-9]*)")) {
+                sequenceFieldValid = false;
+            } else {
+                try {
+                    latestSequence = Long.parseLong(sequenceValue.getAsString());
+                } catch (NumberFormatException outOfRange) {
+                    sequenceFieldValid = false;
+                }
+            }
+        }
+        return new Accepted(superseded, reportedConsistent && sequenceFieldValid, latestSequence);
+    }
+
     /** {@code invalid_fields:max_players,version}, built only from safe field-name characters. */
     private static String invalidFieldsCode(byte[] body) {
         List<String> fields = new ArrayList<>();
@@ -159,7 +193,10 @@ public final class ServerHeartbeatClient {
 
     private static String stringField(byte[] body, String name) {
         JsonObject object = object(body);
-        if (object == null) return "";
+        return object == null ? "" : stringField(object, name);
+    }
+
+    private static String stringField(JsonObject object, String name) {
         JsonElement value = object.get(name);
         return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() ? value.getAsString() : "";
     }
