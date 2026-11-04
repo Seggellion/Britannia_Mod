@@ -1,0 +1,47 @@
+{
+  "parent": "britannia_mod:item/baking/loaf_0",
+  "overrides": [
+    {
+      "predicate": {
+        "britannia_mod:bread_stage": 1
+      },
+      "model": "britannia_mod:item/baking/loaf_1"
+    },
+    {
+      "predicate": {
+        "britannia_mod:bread_stage": 2
+      },
+      "model": "britannia_mod:item/baking/loaf_2"
+    },
+    {
+      "predicate": {
+        "britannia_mod:bread_stage": 3
+      },
+      "model": "britannia_mod:item/baking/loaf_3"
+    },
+    {
+      "predicate": {
+        "britannia_mod:bread_stage": 4
+      },
+      "model": "britannia_mod:item/baking/loaf_4"
+    },
+    {
+      "predicate": {
+        "britannia_mod:bread_stage": 5
+      },
+      "model": "britannia_mod:item/baking/loaf_5"
+    },
+    {
+      "predicate": {
+        "britannia_mod:bread_stage": 6
+      },
+      "model": "britannia_mod:item/baking/loaf_6"
+    },
+    {
+      "predicate": {
+        "britannia_mod:bread_stage": 7
+      },
+      "model": "britannia_mod:item/baking/loaf_7"
+    }
+  ]
+}

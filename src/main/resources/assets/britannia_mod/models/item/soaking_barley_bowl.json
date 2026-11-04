@@ -1,6 +1,17 @@
 {
-  "parent": "minecraft:item/generated",
-  "textures": {
-    "layer0": "britannia_mod:item/baking/soaking_barley_bowl"
-  }
+  "parent": "britannia_mod:item/baking/barley_state_0",
+  "overrides": [
+    {
+      "predicate": {
+        "britannia_mod:barley_state": 1
+      },
+      "model": "britannia_mod:item/baking/barley_state_1"
+    },
+    {
+      "predicate": {
+        "britannia_mod:barley_state": 2
+      },
+      "model": "britannia_mod:item/baking/barley_state_2"
+    }
+  ]
 }

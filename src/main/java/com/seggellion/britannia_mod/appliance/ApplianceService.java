@@ -314,6 +314,7 @@ public final class ApplianceService {
             Cell terminalCell=e.cells.get(e.terminal);
             if(terminalCell!=null&&available(level,e.terminal)&&matches(level,e.terminal,terminalCell,e)&&level.getBlockEntity(e.terminal) instanceof ApplianceFragmentBlockEntity f)f.synchronizeFuel(root,e.variant.kind(),burning);
             if(burning&&available(level,e.terminal))level.scheduleTick(e.terminal,level.getBlockState(e.terminal).getBlock(),100);
+            com.seggellion.britannia_mod.baking.BakingOvenService.wake(level,e);
             return null;});
     }
     public static void damage(ServerLevel level,BlockPos pos){

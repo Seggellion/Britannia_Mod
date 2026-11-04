@@ -921,6 +921,9 @@ public static final DeferredHolder<Item, Item> GRIST_BAG = ITEMS.register("grist
 public static final DeferredHolder<Item, FlourBowlItem> FLOUR_BOWL = ITEMS.register("flour_bowl", () -> new FlourBowlItem(new Item.Properties()));
 public static final DeferredHolder<Item, BakingPortionItem> DOUGH = ITEMS.register("dough",
         () -> new BakingPortionItem(new Item.Properties(), BakingState.Kind.DOUGH));
+public static final DeferredHolder<Item, com.seggellion.britannia_mod.baking.StagedLoafItem> STAGED_LOAF = ITEMS.register("staged_loaf",
+        () -> new com.seggellion.britannia_mod.baking.StagedLoafItem(new Item.Properties().food(
+                new net.minecraft.world.food.FoodProperties.Builder().nutrition(5).saturationModifier(.6f).build())));
 public static final DeferredHolder<Item, com.seggellion.britannia_mod.baking.SoakingBarleyBowlItem> SOAKING_BARLEY_BOWL = ITEMS.register("soaking_barley_bowl",
         () -> new com.seggellion.britannia_mod.baking.SoakingBarleyBowlItem(new Item.Properties()));
 

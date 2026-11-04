@@ -1214,12 +1214,12 @@ public final class ApplianceGameTests {
         helper.succeed();
     }
 
-    private static final class Fixture implements AutoCloseable {
-        private final GameTestHelper helper;
-        private final ServerLevel level;
-        private final BlockPos root;
-        private final ServerPlayer owner;
-        private final StructureRecord house;
+    static final class Fixture implements AutoCloseable {
+        final GameTestHelper helper;
+        final ServerLevel level;
+        final BlockPos root;
+        final ServerPlayer owner;
+        final StructureRecord house;
         private final List<ServerPlayer> guests = new ArrayList<>();
 
         Fixture(GameTestHelper helper) {
