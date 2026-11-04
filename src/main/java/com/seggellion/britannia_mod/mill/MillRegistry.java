@@ -18,6 +18,6 @@ public final class MillRegistry {
             ENTITIES.register("grain_mill",()->BlockEntityType.Builder.of(MillBlockEntity::new,MILL.get()).build(null));
     public static final DeferredHolder<BlockEntityType<?>,BlockEntityType<MillMemberBlockEntity>> MEMBER=
             ENTITIES.register("grain_mill_member",()->BlockEntityType.Builder.of(MillMemberBlockEntity::new,MILL.get()).build(null));
-    public static void register(IEventBus bus) { BLOCKS.register(bus);ITEMS.register(bus);ENTITIES.register(bus); }
+    public static void register(IEventBus bus) { BLOCKS.register(bus);ITEMS.register(bus);ENTITIES.register(bus);MillRecipes.register(bus); }
     private MillRegistry() {}
 }

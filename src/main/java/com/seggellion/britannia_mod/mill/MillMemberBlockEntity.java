@@ -20,6 +20,13 @@ public class MillMemberBlockEntity extends BlockEntity {
     protected MillMemberBlockEntity(BlockEntityType<?> type,BlockPos pos,BlockState state) {
         super(type,pos,state);root=pos.immutable();
     }
+    /** No comparator signal: vanilla's conductor probe can force a neighboring unloaded chunk. */
+    @Override public void setChanged() {
+        if(level instanceof ServerLevel server) {
+            var chunk=server.getChunkSource().getChunkNow(worldPosition.getX()>>4,worldPosition.getZ()>>4);
+            if(chunk!=null) chunk.setUnsaved(true);
+        }
+    }
     public void initialize(UUID id,BlockPos anchor) {
         if(installationId!=null || unknownIdentity!=null) throw new IllegalStateException("Member already owns an identity");
         installationId=id;root=anchor.immutable();setChanged();

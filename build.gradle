@@ -73,7 +73,12 @@ runs {
             throw new GradleException('Unknown disposable appliance qualification mode')
         }
         systemProperty 'britannia.applianceCorrectiveMode', correctiveMode
-        if (!correctiveMode.isEmpty()) {
+        def grainNativePhase = providers.gradleProperty('grainBakingNativePhase').getOrElse('')
+        if (!(grainNativePhase in ['', 'mill_visual'])) {
+            throw new GradleException('Unknown disposable grain/baking native phase')
+        }
+        systemProperty 'britannia.grainBakingNativePhase', grainNativePhase
+        if (!correctiveMode.isEmpty() || !grainNativePhase.isEmpty()) {
             arguments '--width', '1920', '--height', '1080', '--fullscreen'
         }
         if (providers.gradleProperty('applianceQuickPlayWorld').isPresent()) {
@@ -110,6 +115,7 @@ runs {
         systemProperty "neoforge.enabledGameTestNamespaces", providers.gradleProperty('gameTestNamespaces').getOrElse("${mod_id},britannia_edge_fence,britannia_alligator,britannia_alligator_idle,britannia_alligator_performance,britannia_wall_pair")
         systemProperty "britannia.edgeFenceLifecyclePhase", providers.gradleProperty('edgeFenceLifecyclePhase').getOrElse('')
         systemProperty "britannia.applianceLifecyclePhase", providers.gradleProperty('applianceLifecyclePhase').getOrElse('')
+        systemProperty "britannia.grainBakingLifecyclePhase", providers.gradleProperty('grainBakingLifecyclePhase').getOrElse('')
         dependencies {
             runtime 'org.nanohttpd:nanohttpd:2.2.0'
         }
@@ -190,6 +196,8 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
             'generated/gametest/data/britannia_appliances/structure/appliance_empty.nbt')
     def grainStructure = layout.buildDirectory.file(
             'generated/gametest/data/britannia_grain/structure/service_npc_spawn_test_empty.nbt')
+    def grainLifecycleStructure = layout.buildDirectory.file(
+            'generated/gametest/data/britannia_grain_lifecycle/structure/service_npc_spawn_test_empty.nbt')
     def applianceChecks = ['britannia_appliance_lifecycle', 'britannia_appliance_performance'].collect {
         layout.buildDirectory.file("generated/gametest/data/${it}/structure/appliance_empty.nbt")
     }
@@ -197,6 +205,7 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
     outputs.file generatedStructure
     outputs.file applianceStructure
     outputs.file grainStructure
+    outputs.file grainLifecycleStructure
     applianceChecks.each { outputs.file it }
     doLast {
         def outputFile = generatedStructure.get().asFile
@@ -208,6 +217,9 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
         def grainFile = grainStructure.get().asFile
         grainFile.parentFile.mkdirs()
         grainFile.bytes = outputFile.bytes
+        def grainLifecycleFile = grainLifecycleStructure.get().asFile
+        grainLifecycleFile.parentFile.mkdirs()
+        grainLifecycleFile.bytes = outputFile.bytes
         applianceChecks.each {
             def fixture = it.get().asFile
             fixture.parentFile.mkdirs()
@@ -339,6 +351,7 @@ tasks.named('jar', Jar) {
 
 tasks.withType(Jar).configureEach {
     exclude 'data/britannia_grain/**'
+    exclude 'data/britannia_grain_lifecycle/**'
     exclude 'data/britannia_appliances/**'
     exclude 'data/britannia_appliance_lifecycle/**'
     exclude 'data/britannia_appliance_performance/**'

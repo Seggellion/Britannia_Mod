@@ -142,6 +142,7 @@ public final class MillService {
     public static InteractionResult interact(ServerPlayer player,BlockPos pos,Vec3 hit) {
         var level=player.serverLevel();var e=MillStructures.get(level).at(pos);
         if(!canOperate(level,player,e,pos)) {tell(player,"unavailable");return InteractionResult.FAIL;}
+        if(e.invalidJob) {tell(player,"invalid_job");return InteractionResult.FAIL;}
         var held=player.getMainHandItem();
         if(held.getItem() instanceof AxeItem) {MillConfirmation.request(level,player,pos);return InteractionResult.CONSUME;}
         if(e.contents.busy()) {tell(player,"busy");return InteractionResult.CONSUME;}
@@ -169,8 +170,28 @@ public final class MillService {
         if(MillGeometry.LEVER.contains(local)) {
             e.contents.toggle();MillStructures.get(level).setDirty();synchronize(level,e);
             level.playSound(null,pos,SoundEvents.LEVER_CLICK,SoundSource.BLOCKS,.4f,e.contents.mode()==MillMode.FINE?.6f:.5f);
-        } else if(MillGeometry.CRANK.contains(local)) tell(player,"crank_pending");
+        } else if(MillGeometry.CRANK.contains(local)) {activate(player,e,pos);return InteractionResult.CONSUME;}
         inspect(player,e);return InteractionResult.CONSUME;
+    }
+    /** Shared validated activation seam; the native interaction also verifies the physical crank ray. */
+    public static boolean activate(ServerPlayer player,Installation e,BlockPos member) {
+        var level=player.serverLevel();
+        if(!player.getMainHandItem().isEmpty() || !canOperate(level,player,e,member) || e.invalidJob) return false;
+        if(e.contents.busy()) {tell(player,"busy");return false;}
+        if(!e.contents.output().isEmpty()) {tell(player,"collect_output");return false;}
+        var paid=e.contents.previewBatch();
+        if(paid.isEmpty()) {tell(player,"ten_inputs");return false;}
+        var input=new MillRecipeInput(paid,e.contents.mode());
+        var found=level.getRecipeManager().getRecipeFor(MillRecipes.TYPE.get(),input,level);
+        if(found.isEmpty()) {tell(player,"no_recipe");return false;}
+        var recipe=found.get();var result=recipe.value().assemble(input,level.registryAccess());
+        if(e.epoch==Long.MAX_VALUE || result.isEmpty()
+                || !e.contents.begin(recipe.id(),e.contents.mode(),paid,result,e.epoch+1)) return false;
+        e.epoch++;e.lastWorkTick=level.getGameTime();MillStructures.get(level).setDirty();
+        if(level.getBlockEntity(e.root) instanceof MillBlockEntity root) root.setWorkPaused(false);
+        synchronize(level,e);level.scheduleTick(e.root,MillRegistry.MILL.get(),1);
+        level.playSound(null,e.root,SoundEvents.GRINDSTONE_USE,SoundSource.BLOCKS,.6f,1);
+        tell(player,"started");return true;
     }
     private static void inspect(ServerPlayer player,Installation e) {
         tell(player,"inspect",Component.translatable("mill.britannia_mod.mode."+e.contents.mode().name().toLowerCase(Locale.ROOT)),
@@ -203,11 +224,36 @@ public final class MillService {
         if(!(level.getBlockEntity(member) instanceof MillMemberBlockEntity be) || be.installationId==null) return;
         var e=MillStructures.get(level).at(member);if(e==null || !e.id.equals(be.installationId) || e.stagingHere) return;
         if(e.status!=Status.COMMITTED) {recover(level,e);return;}
+        boolean loaded=e.unloadingChunks.isEmpty();
         for(int i=0;i<18;i++) {
             var p=MillGeometry.cell(e.root,e.facing,i);
+            if(!ApplianceService.available(level,p)) {loaded=false;continue;}
             if(ApplianceService.available(level,p) && !matches(level,e,i)) {removed(level,e.id);return;}
         }
-        // Eligible job ticks are connected in M4. Idle machines schedule no recurring work.
+        if(!e.contents.busy()) return;
+        if(!member.equals(e.root)) {
+            if(ApplianceService.available(level,e.root)) level.scheduleTick(e.root,MillRegistry.MILL.get(),1);
+            return;
+        }
+        if(!(level.getBlockEntity(e.root) instanceof MillBlockEntity root)) return;
+        if(!loaded || e.invalidJob) {
+            if(!root.workPaused()) {root.setWorkPaused(true);synchronize(level,e);}
+            return; // Resume only from a member/chunk load event; never force or poll an unloaded chunk.
+        }
+        var job=e.contents.job().orElseThrow();
+        if(!MillingRecipe.validSnapshot(job)) {
+            e.invalidJob=true;root.setWorkPaused(true);synchronize(level,e);
+            return; // Preserve the complete evidence/escrow; no guessed result or empty fallback.
+        }
+        if(e.lastWorkTick==level.getGameTime()) {level.scheduleTick(e.root,MillRegistry.MILL.get(),1);return;}
+        e.lastWorkTick=level.getGameTime();boolean wasPaused=root.workPaused();root.setWorkPaused(false);
+        var step=e.contents.advanceEligibleTick();MillStructures.get(level).setDirty();
+        if(step==MillContents.WorkStep.COMPLETED) {
+            synchronize(level,e);level.playSound(null,e.root,SoundEvents.WOOD_PLACE,SoundSource.BLOCKS,.4f,1.2f);
+            return;
+        }
+        if(wasPaused || e.contents.job().orElseThrow().elapsed()%5==0) synchronize(level,e);
+        level.scheduleTick(e.root,MillRegistry.MILL.get(),1);
     }
     public static void removed(ServerLevel level,UUID id) {
         if(MUTATING.get()>0) return;
@@ -266,8 +312,18 @@ public final class MillService {
     }
     public static void chunkLoaded(ServerLevel level,net.minecraft.world.level.ChunkPos chunk) {
         for(var e:MillStructures.get(level).inChunk(chunk)) {
+            e.unloadingChunks.remove(chunk.toLong());
             if(e.status!=Status.COMMITTED) queue(level,e.id,1);
             else if(ApplianceService.available(level,e.root)) level.scheduleTick(e.root,MillRegistry.MILL.get(),1);
+        }
+    }
+    public static void chunkUnloaded(ServerLevel level,net.minecraft.world.level.ChunkPos chunk) {
+        for(var e:MillStructures.get(level).inChunk(chunk)) {
+            e.unloadingChunks.add(chunk.toLong());
+            if(!e.contents.busy() || !ApplianceService.available(level,e.root)) continue;
+            if(level.getBlockEntity(e.root) instanceof MillBlockEntity root && e.id.equals(root.installationId) && !root.workPaused()) {
+                root.setWorkPaused(true);synchronize(level,e);
+            }
         }
     }
 }

@@ -1,0 +1,11 @@
+{
+  "type": "britannia_mod:milling",
+  "input": "rye",
+  "mode": "fine",
+  "count": 10,
+  "duration": 100,
+  "result": {
+    "id": "britannia_mod:rye_flour",
+    "count": 1
+  }
+}

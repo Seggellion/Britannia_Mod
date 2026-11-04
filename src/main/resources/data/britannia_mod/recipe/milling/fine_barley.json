@@ -1,0 +1,11 @@
+{
+  "type": "britannia_mod:milling",
+  "input": "barley",
+  "mode": "fine",
+  "count": 10,
+  "duration": 100,
+  "result": {
+    "id": "britannia_mod:barley_flour",
+    "count": 1
+  }
+}

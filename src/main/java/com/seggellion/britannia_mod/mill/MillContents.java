@@ -73,6 +73,39 @@ public final class MillContents {
         output=ItemStack.EMPTY; return true;
     }
 
+    public List<ItemStack> previewBatch() {
+        if(busy() || storedCount()<10) return List.of();
+        var paid=new ArrayList<ItemStack>();int remaining=10;
+        for(var source:input) {
+            int n=Math.min(remaining,source.getCount());paid.add(source.copyWithCount(n));remaining-=n;
+            if(remaining==0) break;
+        }
+        return List.copyOf(paid);
+    }
+    /** Domain validation belongs to the recipe/service; this boundary owns only exact payment/state. */
+    public boolean begin(ResourceLocation recipe,MillMode expectedMode,List<ItemStack> expectedBatch,ItemStack result,long epoch) {
+        if(busy() || !output.isEmpty() || mode!=expectedMode) return false;
+        var paid=previewBatch();
+        if(paid.isEmpty() || paid.size()!=expectedBatch.size()) return false;
+        for(int i=0;i<paid.size();i++) if(!ItemStack.matches(paid.get(i),expectedBatch.get(i))) return false;
+        final Job prepared;
+        try {prepared=new Job(recipe,mode,paid,result,100,0,epoch);} catch(RuntimeException invalid) {return false;}
+        var remainder=new ArrayList<ItemStack>();int left=10;
+        for(var source:input) {
+            int n=Math.min(left,source.getCount());left-=n;
+            if(source.getCount()>n) remainder.add(source.copyWithCount(source.getCount()-n));
+        }
+        input.clear();input.addAll(remainder);job=prepared;return true;
+    }
+    public enum WorkStep { IDLE, RUNNING, COMPLETED }
+    /** One call per eligible server tick, enforced by the installation service. */
+    public WorkStep advanceEligibleTick() {
+        if(job==null) return WorkStep.IDLE;
+        if(job.elapsed+1>=job.duration) {output=job.result();job=null;return WorkStep.COMPLETED;}
+        job=new Job(job.recipe,job.mode,job.escrow,job.result,job.duration,job.elapsed+1,job.epoch);
+        return WorkStep.RUNNING;
+    }
+
     public static Optional<String> kind(ItemStack stack) {
         if(stack.isEmpty()) return Optional.empty();
         if(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals("britannia_mod:malted_barley")) return Optional.of("malted_barley");

@@ -108,10 +108,12 @@ public final class GrainMillVisualFixture {
             case "front"->new Vec3(1,1.65,-3);case "back"->new Vec3(1,2,6);
             case "side"->new Vec3(5,2.2,1.5);case "lever"->new Vec3(3.6,2.4,.5);
             case "inside"->new Vec3(1,4.5,-.5);case "boundary"->new Vec3(-3,4,6);
+            case "edge"->new Vec3(1.55,2.3,-2.5);
             default->new Vec3(4.7,3.4,-3.2);
         };
         var camera=MillGeometry.world(root(slot),FACINGS.get(slot),local);
-        var target=MillGeometry.world(root(slot),FACINGS.get(slot),view.equals("lever")?MillGeometry.LEVER.getCenter():new Vec3(1,1.55,1.5));
+        var target=MillGeometry.world(root(slot),FACINGS.get(slot),view.equals("edge")?new Vec3(6.5787,2.3,1.5)
+                :view.equals("lever")?MillGeometry.LEVER.getCenter():new Vec3(1,1.55,1.5));
         player.setGameMode(GameType.SPECTATOR);player.teleportTo(camera.x,camera.y-player.getEyeHeight(),camera.z);
         player.lookAt(EntityAnchorArgument.Anchor.EYES,target);player.setOldPosAndRot();
     }

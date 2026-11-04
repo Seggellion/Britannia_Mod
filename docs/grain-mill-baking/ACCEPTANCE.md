@@ -1,6 +1,6 @@
 # Patch 19 grain mill and baking acceptance
 
-Current execution checkpoint: M0–M2 complete, M3 in progress. No final feature package, integration merge, native Minecraft pass or M0–M8 completion is claimed. The detailed chronological ledger and exact commands are in `IMPLEMENTATION_STATUS.md`; the owner-controlled requirements are in `PROJECT_PLAYBOOK.md`.
+Current execution checkpoint: M0–M2 complete; M3 native review and M4 native processing review in progress. M4 backend and separate-process persistence gates pass. No final feature package, integration merge, native Minecraft pass or M0–M8 completion is claimed. The detailed chronological ledger and exact commands are in `IMPLEMENTATION_STATUS.md`; the owner-controlled requirements are in `PROJECT_PLAYBOOK.md`.
 
 | Check | Actual evidence at this checkpoint | Remaining work |
 |---|---|---|
@@ -8,8 +8,8 @@ Current execution checkpoint: M0–M2 complete, M3 in progress. No final feature
 | A02 stable identities / legacy compatibility | Custom-soil `CropId=wheat` distinguishes Britannia Wheat within `minecraft:wheat`; M2 component/legacy world checks pass | New oven content and final historical-save loops |
 | A03 18-cell deed and axe lifecycle | M3 corrected candidate: 40 units and 13 world tests pass, including all facings, veto, authorization, replay, canceled refunds, saved identities and copied-member refusal | Native gestures |
 | A04 supplied model, fill, lever, motion | Blockbench export/bounds/collision pass; first native view shows model/atlas and attached lever but rejects live view updates; packet and finite-section corrections pass server checks | Corrected native fill/light/culling review awaits desktop unlock; M4 job/paused/late-tracker animation |
-| A05 exact ten-input recipes | Six approved grain identities and separate malt item registered | Six fine, six cracked, one grist recipe and live processing |
-| A06 99/100 work and escrow | Saved immutable job schema, component buffer and journal units pass | Live activation, settlement, interrupted-job/refund/restart/races |
+| A05 exact ten-input recipes | M4: all13 registered recipes and live paid processing pass; 47 units and 19 required world tests | Native activation/work and final full survival loops |
+| A06 99/100 work and escrow | M4: actual scheduled99/100, immutable recipe reload, busy lock, two-authority collectors, refunds, physical partial chunk-load orders and separate Java write/read phases pass | Actual two-client race and native work/late-tracker |
 | A07 20 flour portions / 20 loaves | M2 split 64 full bags, twenty-scoop depletion and opaque save/load checks pass | Survival gesture, twenty dough and twenty completed loaves |
 | A08 pitcher 2→1→0 and bowl returns | M2 legacy precedence, numeric units, all refill paths, juice refusal and nonempty placement refusal pass | Both paid dough-water routes and exact returned bowls |
 | A09 shared preparation / hold guard | Existing preparation baseline passes; flour bowl class and planning exist | Connect flour/soaking to shared dispatcher and 60-tick emptying guard |

@@ -34,6 +34,9 @@ public final class MillStructures extends SavedData {
         public boolean paid;
         public boolean stagingHere;
         public long epoch;
+        long lastWorkTick=Long.MIN_VALUE;
+        boolean invalidJob;
+        final Set<Long> unloadingChunks=new HashSet<>();
         final Set<BlockPos> cleanup=new LinkedHashSet<>();
         final List<ItemStack> owed=new ArrayList<>();
 
@@ -123,6 +126,7 @@ public final class MillStructures extends SavedData {
                 entry.paid=paid==1;entry.epoch=row.getLong("Epoch");
                 if(entry.epoch<0 || (entry.status==Status.COMMITTED)!=entry.paid) throw new IllegalArgumentException("Installation payment/epoch");
                 entry.contents=MillContents.load(row.getCompound("Contents"),registries);
+                if(entry.contents.job().isPresent() && entry.contents.job().get().epoch()!=entry.epoch) throw new IllegalArgumentException("Job/installation epoch mismatch");
                 if(entry.status!=Status.COMMITTED && !entry.contents.empty()) throw new IllegalArgumentException("Contents outside committed installation");
                 var cells=MillGeometry.cells(entry.root,entry.facing);
                 long[] cleanup=row.getLongArray("Cleanup");if(cleanup.length>18) throw new IllegalArgumentException("Cleanup size");

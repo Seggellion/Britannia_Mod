@@ -173,7 +173,7 @@ public final class MillPlacementGameTests {
             if(event.getLevel()==level && event.getEntity() instanceof ItemEntity drop && bounds.contains(drop.position())) {calls++;event.setCanceled(true);}
         }
     }
-    private static final class Fixture implements AutoCloseable {
+    static final class Fixture implements AutoCloseable {
         final ServerLevel level;final ServerPlayer owner;final BlockPos root;final StructureRecord house;
         Fixture(GameTestHelper h) {
             level=h.getLevel();root=h.absolutePos(new BlockPos(3,2,3));

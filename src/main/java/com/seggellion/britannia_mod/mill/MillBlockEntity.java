@@ -43,7 +43,7 @@ public final class MillBlockEntity extends MillMemberBlockEntity implements GeoB
 
     public void synchronize() {
         setChanged();
-        if(level instanceof ServerLevel) level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),3);
+        if(level instanceof ServerLevel) level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
     }
     @Override protected void saveAdditional(CompoundTag tag,HolderLookup.Provider registries) {
         super.saveAdditional(tag,registries);tag.putBoolean("WorkPaused",workPaused);
@@ -59,7 +59,9 @@ public final class MillBlockEntity extends MillMemberBlockEntity implements GeoB
         if(entry==null) return tag;
         tag.putUUID("Installation",entry.id);tag.putString("Mode",entry.contents.mode().name());
         tag.putInt("Count",entry.contents.storedCount());tag.putBoolean("Busy",entry.contents.busy());
-        tag.putBoolean("Paused",workPaused);tag.putLong("Epoch",entry.epoch);
+        boolean paused=workPaused || entry.contents.busy() && (!entry.unloadingChunks.isEmpty()
+                || MillGeometry.cells(entry.root,entry.facing).stream().anyMatch(p->!com.seggellion.britannia_mod.appliance.ApplianceService.available(server,p)));
+        tag.putBoolean("Paused",paused);tag.putLong("Epoch",entry.epoch);
         tag.putInt("Elapsed",entry.contents.job().map(MillContents.Job::elapsed).orElse(0));
         return tag;
     }
