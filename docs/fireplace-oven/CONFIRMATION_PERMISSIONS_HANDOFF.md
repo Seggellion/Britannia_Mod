@@ -1,5 +1,7 @@
 # Appliance confirmation and permissions correction
 
+Current follow-up: [appliance mouth/content recovery, universal actual-admin recovery, linked teardown and discrete wood](native-three-fixes/RECOVERY.md). Its [status](native-three-fixes/STATUS.md) separates executed gates from pending work; historical results below retain their original scope.
+
 Correction, native qualification and clean-source packaging completed on 2026-10-27. Source-bearing commit: **`a070fae8a61aa15301777580b926f83648c46e02`** on `patch-19`. The subsequent local documentation-only record commit does not change the code or the JAR source identity.
 
 ## Contract and source

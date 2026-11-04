@@ -32,10 +32,12 @@ public final class BakingClientEvents {
         public ContentRenderer(BlockEntityRendererProvider.Context context) {}
         @Override public void render(BakingContentBlockEntity food,float partial,PoseStack poses,MultiBufferSource buffers,int light,int overlay) {
             var payload=food.payload();if(payload.isEmpty()) return;
-            poses.pushPose();poses.translate(.5,.5,.5);
-            // The symmetric short loaf/bowl is the same item mesh used in hand, on ground and here.
-            Minecraft.getInstance().getItemRenderer().renderStatic(payload,ItemDisplayContext.FIXED,light,overlay,poses,buffers,food.getLevel(),(int)food.getBlockPos().asLong());
-            poses.popPose();
+            poses.pushPose();try {
+                poses.translate(.5,.5,.5);
+                // Models already lie flat. Only the installation's horizontal facing is applied.
+                poses.mulPose(Axis.YP.rotationDegrees(180-food.getBlockState().getValue(BakingContentBlock.FACING).toYRot()));
+                Minecraft.getInstance().getItemRenderer().renderStatic(payload,ItemDisplayContext.FIXED,light,overlay,poses,buffers,food.getLevel(),(int)food.getBlockPos().asLong());
+            } finally {poses.popPose();}
         }
     }
 }

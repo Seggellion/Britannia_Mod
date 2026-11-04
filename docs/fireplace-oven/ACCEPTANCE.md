@@ -1,5 +1,7 @@
 # Patch 19 acceptance matrix
 
+Current follow-up: [appliance mouth/content recovery, universal actual-admin recovery, linked teardown and discrete wood](native-three-fixes/RECOVERY.md). Its [status](native-three-fixes/STATUS.md) separates executed gates from pending work; historical results below retain their original scope.
+
 ## Confirmation and permissions correction — 2026-10-27
 
 Completed from clean source `a070fae8a61aa15301777580b926f83648c46e02`: 4,595 unit tests/0 failures/0 errors/23 existing skips, 33/33 appliance GameTests, separate lifecycle 2/2 write + 2/2 read, actual dedicated/client warning/dismissal/Confirm/permissions and restart checks. Clean 0.1.9 bundled package is 37,641,200 bytes, SHA256 `aac71c94fc13eed1692f259ac0aa5dbf1f3bca0d16ad23b99b0418028c50f03b`; 87 production classes and 180 runtime resources match native bytes. Qualification processes saved/exited normally. The later record commit changes documentation only.

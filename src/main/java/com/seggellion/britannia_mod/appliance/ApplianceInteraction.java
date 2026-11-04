@@ -26,13 +26,13 @@ public final class ApplianceInteraction {
         if(!(actor instanceof ServerPlayer player)||!(level instanceof ServerLevel server)||!player.canInteractWithBlock(pos,0))return ItemInteractionResult.FAIL;
         ApplianceStructures.Installation e=ApplianceStructures.get(server).at(pos);
         if(e==null){ApplianceService.tell(player,"This member has no usable installation journal. Preserve the world and ask an administrator to inspect its original saved data.");return ItemInteractionResult.FAIL;}
+        if(axe)return ApplianceConfirmation.request(server,player,pos)?ItemInteractionResult.SUCCESS:ItemInteractionResult.FAIL;
         if(e!=null&&e.status==ApplianceStructures.Status.DAMAGED){ApplianceService.tell(player,"This installation is damaged. Preserve its saved journal and ask an administrator to inspect the missing or changed members before removal; adding fuel cannot repair it.");return ItemInteractionResult.FAIL;}
         if(e.status!=ApplianceStructures.Status.COMMITTED){ApplianceService.tell(player,"This saved installation is awaiting placement or removal reconciliation; its contents are preserved.");return ItemInteractionResult.FAIL;}
         if(!ApplianceService.available(server,e.root)){ApplianceService.tell(player,"The controller chunk is unloaded. Retry when the whole installation is loaded; fuel is preserved.");return ItemInteractionResult.FAIL;}
         if(!(server.getBlockEntity(e.root) instanceof ApplianceBlockEntity root)||!e.id.equals(root.installationId)){ApplianceService.tell(player,"The saved controller identity differs or is missing. Preserve the journal and ask an administrator to inspect it.");return ItemInteractionResult.FAIL;}
         if(root.invalidFuel){ApplianceService.tell(player,"The saved fuel data requires inspection; its recovery data is preserved.");return ItemInteractionResult.FAIL;}
-        if(!ApplianceService.canOperate(server,player,e)){ApplianceService.tell(player,"Only the current house owner or current admin creator may use this. If house records are still loading, retry shortly.");return ItemInteractionResult.FAIL;}
-        if(axe)return ApplianceConfirmation.request(server,player,pos)?ItemInteractionResult.SUCCESS:ItemInteractionResult.FAIL;
+        if(!ApplianceService.canOperate(server,player,e)){ApplianceService.tell(player,"Only the current house owner or an authorized administrator may use this. If house records are still loading, retry shortly.");return ItemInteractionResult.FAIL;}
         if(root.fuel.pendingTinder()>0)ApplianceService.tell(player,root.fuel.pendingTinder()+" excess legacy kindling are saved. Shift-use empty-handed to extinguish and claim them, or reclaim them on removal.");
         if(tinder){
             if(!root.fuel.addTinder()){ApplianceService.tell(player,"Not enough room for a whole two-minute kindling ("+ApplianceFuel.TICKS_PER_TINDER+" ticks): "+root.fuel.remainingActiveTicks()+" of "+ApplianceFuel.MAX_ACTIVE_TICKS+" active ticks remain. Held kindling preserved.");return ItemInteractionResult.FAIL;}

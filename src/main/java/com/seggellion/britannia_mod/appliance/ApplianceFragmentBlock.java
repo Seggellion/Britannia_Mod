@@ -44,5 +44,5 @@ public final class ApplianceFragmentBlock extends Block implements EntityBlock {
     @Override protected List<ItemStack> getDrops(BlockState s,LootParams.Builder b){return List.of();}
     @Override protected ItemInteractionResult useItemOn(ItemStack s,BlockState state,Level l,BlockPos p,Player player,InteractionHand hand,BlockHitResult hit){return ApplianceInteraction.use(l,p,player,hand,s);}
     @Override protected InteractionResult useWithoutItem(BlockState s,Level l,BlockPos p,Player player,BlockHitResult hit){return ApplianceInteraction.empty(l,p,player);}
-    @Override protected void onRemove(BlockState old,Level l,BlockPos p,BlockState next,boolean moving){if(l instanceof ServerLevel server&&old.getBlock()!=next.getBlock())ApplianceService.damage(server,p);super.onRemove(old,l,p,next,moving);}
+    @Override protected void onRemove(BlockState old,Level l,BlockPos p,BlockState next,boolean moving){if(l instanceof ServerLevel server&&old.getBlock()!=next.getBlock())ApplianceService.damage(server,p);if(!ApplianceService.removeInertEntity(l,p,old,next))super.onRemove(old,l,p,next,moving);}
 }

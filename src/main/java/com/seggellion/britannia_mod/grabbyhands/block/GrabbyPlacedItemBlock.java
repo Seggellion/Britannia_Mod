@@ -29,7 +29,7 @@ import org.jetbrains.annotations.Nullable;
  * leave lying on a table.
  *
  * <p>It is deliberately inert. It has no use behaviour, because the thing it represents is an item
- * lying on a surface — inventing an interaction would be inventing gameplay this epic did not ask
+ * lying on a surface â€” inventing an interaction would be inventing gameplay this epic did not ask
  * for. Picking it up uses the ordinary Grabby gesture like everything else.
  *
  * <h2>Drop behaviour</h2>
@@ -97,7 +97,7 @@ public class GrabbyPlacedItemBlock extends HorizontalDirectionalBlock implements
      * The portable form of this object is simply the item it holds.
      *
      * <p>Grabby Hands captures through the block's clone-stack path, so returning the payload here is
-     * all that is needed for pickup to preserve the item exactly — including any components this
+     * all that is needed for pickup to preserve the item exactly â€” including any components this
      * class knows nothing about.
      */
     @Override
@@ -117,6 +117,11 @@ public class GrabbyPlacedItemBlock extends HorizontalDirectionalBlock implements
             // be lost unless it is dropped.
             Block.popResource(level, pos, host.grabbyPayload().copy());
             host.detachGrabbyPayload();
+        }
+        if(level instanceof net.minecraft.server.level.ServerLevel server && com.seggellion.britannia_mod.appliance.ApplianceService.mutating()) {
+            var data=com.seggellion.britannia_mod.appliance.ApplianceStructures.get(server);var oven=data.ovenAtCavity(pos);if(oven==null)oven=data.ovenAtAccess(pos);
+            if(oven!=null && oven.status==com.seggellion.britannia_mod.appliance.ApplianceStructures.Status.REMOVING
+                    && com.seggellion.britannia_mod.appliance.ApplianceService.removeInertEntity(level,pos,oldState,newState))return;
         }
         super.onRemove(oldState, level, pos, newState, isMoving);
     }

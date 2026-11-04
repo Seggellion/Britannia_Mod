@@ -1,5 +1,7 @@
 # Patch 19 version policy
 
+Current appliance follow-up: [three corrections, native recovery evidence and qualification](fireplace-oven/native-three-fixes/QUALIFICATION.md). Its final integrated provenance is emitted by the existing artifact identity gates; historical package records below keep their original hashes.
+
 The grain mill, malting and baking project retains0.1.9. Its current qualification and final local delivery record are described in [the grain/baking handoff](grain-mill-baking/FINAL_HANDOFF.md). Prior package identities below remain historical evidence.
 
 Latest local 0.1.9 package: low tapered oven vault, clean source `9525999a1a8ad6c38a607a27b203e2251871deef`, **37,943,951 bytes**, SHA256 `c2334b9101e6f7083942ae63c239523c51ef97a9e6500c2c28aff63c545fd824`. The 121 focused units, unchanged-asset 34 appliance GameTests and normal clean resource/build/package gates pass. Final native appearance passed direct review of all 20 new originals with eight exact geometry6/7 camera pairs. The development client has 75 production classes and 182 resolved resources linked to this package; this is not a new actual packaged-JAR/retail-launcher run. The client saved/exited0. The closing record commit changes documentation/evidence only; the JAR embeds the clean source above. See [current handoff](fireplace-oven/LOW_VAULT_HANDOFF.md) and [package record](fireplace-oven/evidence/low-vault/package.json). Older qualifications and rejected candidates retain their historical identities. The version policy remains unchanged.

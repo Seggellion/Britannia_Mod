@@ -18,9 +18,9 @@ import net.minecraft.world.level.saveddata.SavedData;
 public final class BakingRecovery extends SavedData {
     private record Debt(BlockPos pos,UUID owner,List<ItemStack> items) {}
     private final LinkedHashMap<UUID,Debt> debts=new LinkedHashMap<>();
-    private final ListTag rejected=new ListTag();private CompoundTag unknown;
+    private final ListTag rejected=new ListTag();private CompoundTag unknown;private boolean delivering;
     public static BakingRecovery get(ServerLevel level) {return level.getDataStorage().computeIfAbsent(new Factory<>(BakingRecovery::new,BakingRecovery::load),"britannia_baking_recovery");}
-    boolean enqueue(UUID id,BlockPos pos,UUID owner,List<ItemStack> items) {
+    public boolean enqueue(UUID id,BlockPos pos,UUID owner,List<ItemStack> items) {
         if(id==null || debts.containsKey(id) || items.isEmpty() || items.size()>2) return false;
         var copies=new ArrayList<ItemStack>();for(var item:items) {if(item.isEmpty() || item.getCount()>item.getMaxStackSize()) return false;copies.add(item.copy());}
         debts.put(id,new Debt(pos.immutable(),owner,copies));setDirty();return true;
@@ -30,17 +30,19 @@ public final class BakingRecovery extends SavedData {
         if(debts.isEmpty() || level.getGameTime()%100!=0) return;
         deliverLoaded(level);
     }
-    void deliverLoaded(ServerLevel level) {
-        for(var id:List.copyOf(debts.keySet())) {
+    public void deliverLoaded(ServerLevel level) {
+        if(delivering)return;delivering=true;
+        try {for(var id:List.copyOf(debts.keySet())) {
             var debt=debts.get(id);if(!com.seggellion.britannia_mod.appliance.ApplianceService.available(level,debt.pos)) continue;
             while(!debt.items.isEmpty()) {
-                var item=new ItemEntity(level,debt.pos.getX()+.5,debt.pos.getY()+.2,debt.pos.getZ()+.5,debt.items.getFirst().copy());
+                var paid=debt.items.removeFirst();
+                var item=new ItemEntity(level,debt.pos.getX()+.5,debt.pos.getY()+.2,debt.pos.getZ()+.5,paid.copy());
                 item.setDefaultPickUpDelay();item.setTarget(debt.owner);
-                if(!level.addFreshEntity(item)) break;
-                debt.items.removeFirst();setDirty();
+                setDirty();
+                if(!level.addFreshEntity(item)) {debt.items.addFirst(paid);setDirty();break;}
             }
             if(debt.items.isEmpty()) {debts.remove(id);setDirty();}
-        }
+        }} finally {delivering=false;}
     }
     static BakingRecovery load(CompoundTag tag,HolderLookup.Provider registries) {
         var result=new BakingRecovery();

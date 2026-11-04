@@ -39,7 +39,7 @@ public final class BakingChunkGameTests {
             .thenExecuteAfter(5,()->run(h,order+1));
     }
     private static void check(boolean v,String m) {if(!v) throw new GameTestAssertException(m);}
-    private static final class Fixture {
+    static final class Fixture {
         final ServerLevel level;final BlockPos root,cavity;final ChunkPos rootChunk,foodChunk;
         final UUID houseId=UUID.randomUUID();final Set<ChunkPos> unloaded=new HashSet<>();
         ServerPlayer owner;StructureRecord house;ApplianceStructures.Installation entry;

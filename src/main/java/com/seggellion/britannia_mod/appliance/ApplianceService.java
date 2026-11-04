@@ -37,7 +37,15 @@ public final class ApplianceService {
     private static final int VISUAL_FLAGS=Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE;
     private ApplianceService() {}
     public static boolean mutating(){return MUTATING.get()>0;}
-    private static <T> T mutation(Supplier<T> work){MUTATING.set(MUTATING.get()+1);try{return work.get();}finally{MUTATING.set(MUTATING.get()-1);}}
+    /** These inert BEs have no analog output. Level.removeBlockEntity probes unloaded comparator
+     * neighbors even with known-shape flags. Chunk removal preserves the native BE lifecycle. */
+    public static boolean removeInertEntity(net.minecraft.world.level.Level level,BlockPos pos,BlockState old,BlockState next) {
+        if(!(level instanceof ServerLevel server) || old.is(next.getBlock()) || !old.hasBlockEntity())return false;
+        var chunk=server.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);if(chunk==null)return false;
+        chunk.removeBlockEntity(pos);return true;
+    }
+
+    static <T> T mutation(Supplier<T> work){MUTATING.set(MUTATING.get()+1);try{return work.get();}finally{MUTATING.set(MUTATING.get()-1);}}
     public static void tell(ServerPlayer p,String text){
         p.displayClientMessage(Component.literal(text),true);
         if(System.getProperty("neoforge.enabledGameTestNamespaces","").contains("britannia_appliances"))LOG.info("[appliance-test-feedback] {}",text);
@@ -169,6 +177,7 @@ public final class ApplianceService {
             ApplianceBlockEntity root=controller(level,e);
             e.status=Status.COMMITTED;e.dirty=false;e.lastValidation=level.getGameTime();data.setDirty();
             if(!player.hasInfiniteMaterials())held.shrink(1);
+            ApplianceRecovery.get(level).recordPlacement(level,e,!player.hasInfiniteMaterials());
             for(var row:e.cells.entrySet())level.sendBlockUpdated(row.getKey(),row.getValue().original(),level.getBlockState(row.getKey()),Block.UPDATE_ALL);
             root.synchronize();
             level.playSound(null,e.root,SoundEvents.STONE_PLACE,SoundSource.BLOCKS,1,1);
@@ -246,7 +255,8 @@ public final class ApplianceService {
         return root!=null&&!root.invalidFuel&&e.id.equals(root.installationId)&&sameAuthority(level,player,e);
     }
     private static boolean sameAuthority(ServerLevel level,ServerPlayer player,Installation e){
-        return ApplianceAuthorization.sameAuthority(level,player,e.creator,e.house,e.root);
+        return player.serverLevel()==level && !player.isSpectator()
+                && (ApplianceAuthorization.isAdmin(player) || ApplianceAuthorization.sameAuthority(level,player,e.creator,e.house,e.root));
     }
     static Set<BlockPos> envelope(Installation e){
         if(e.geometryVersion>=3)return ApplianceStructures.allPositions(e);
@@ -329,8 +339,12 @@ public final class ApplianceService {
     }
     public static void damage(ServerLevel level,BlockPos pos){
         if(mutating())return;Installation e=ApplianceStructures.get(level).at(pos);if(e==null)return;
-        e.status=Status.DAMAGED;e.dirty=true;ApplianceStructures.get(level).setDirty();
-        ApplianceBlockEntity root=controller(level,e);if(root!=null){root.fuel.extinguish();root.synchronize();}
+        // onRemove runs before the replacement is installed. Inspect next tick, never tear down
+        // from this callback or confuse our own restoration with fresh external damage.
+        ApplianceRecovery.get(level).capture(level,e);
+        ApplianceRecovery.schedule(level,e.id);
+        e.dirty=true;
+        ApplianceBlockEntity root=controller(level,e);if(root!=null&&e.id.equals(root.installationId)){root.fuel.extinguish();root.synchronize();}
         refresh(level,e,false);
     }
     public static void dirtyNear(ServerLevel level,BlockPos changed){
@@ -344,7 +358,9 @@ public final class ApplianceService {
 
     /** Read-only eligibility shared by prompting and execution; never pauses fire or enters recovery. */
     public static Optional<String> redeedRefusal(ServerLevel level,ServerPlayer player,Installation e){
-        if(!canOperate(level,player,e))return Optional.of("Only the house owner or current admin creator may re-deed this.");
+        if(e==null || player.isSpectator() || player.serverLevel()!=level || ApplianceStructures.get(level).byId(e.id)!=e || ApplianceStructures.get(level).quarantined())return Optional.of("No usable installation journal is available.");
+        if(ApplianceAuthorization.isAdmin(player))return e.status==Status.PREPARING?Optional.of("Placement is still pending."):Optional.empty();
+        if(!canOperate(level,player,e))return Optional.of("Only the house owner or an authorized administrator may re-deed this.");
         if(envelope(e).stream().anyMatch(p->!available(level,p)))return Optional.of("Load every part and restoration contact before re-deeding.");
         if(!matchesAll(level,e))return Optional.of("Installation changed; recovery is required before re-deeding.");
         if(e.variant.kind()==ApplianceKind.OVEN)for(BlockPos p:List.of(ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion),ApplianceCorrectedGeometry.access(e.root,e.facing,e.geometryVersion)))
@@ -363,6 +379,10 @@ public final class ApplianceService {
     }
     private static boolean redeed(ServerLevel level,ServerPlayer player,Installation e,java.util.function.BooleanSupplier targetValid){
         if(mutating())return false;
+        // Admin recovery deliberately does not depend on an intact root, flue, or loaded envelope.
+        if(ApplianceAuthorization.isAdmin(player) && targetValid.getAsBoolean() && redeedRefusal(level,player,e).isEmpty()) {
+            return ApplianceRecovery.get(level).begin(level,e,player);
+        }
         return mutation(()->{
             var refusal=redeedRefusal(level,player,e);
             if(!targetValid.getAsBoolean()||refusal.isPresent()){
@@ -385,7 +405,7 @@ public final class ApplianceService {
                 }else if(fuel.pendingTinder()>0&&!giveBatch(player,List.of(new ItemStack(ApplianceRegistry.TINDER.get(),fuel.pendingTinder())))){
                     throw new IllegalStateException("persisted migration claim delivery refused");
                 }
-                data.remove(e);
+                data.remove(e);ApplianceRecovery.get(level).forget(e.id);
                 tell(player,"Appliance re-deeded; saved construction restored.");return true;
             }catch(RuntimeException ex){
                 boolean rolled=true;

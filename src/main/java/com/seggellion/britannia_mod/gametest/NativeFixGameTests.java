@@ -61,9 +61,10 @@ public final class NativeFixGameTests {
         h.runAfterDelay(1,()->{try{
             h.assertTrue(ApplianceService.validateDetailed(f.level,e).valid(),"pending validation did not recover on a later tick");
             var pos=e.cells.keySet().stream().filter(p->!p.equals(e.root)).findFirst().orElseThrow();f.level.setBlock(pos,Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);
-            h.assertTrue(e.status==ApplianceStructures.Status.DAMAGED,"genuine missing member not marked damaged");long fuel=root.fuel.remainingActiveTicks();var flint=new ItemStack(Items.FLINT_AND_STEEL);f.click(f.owner,e.root,flint);
-            h.assertTrue(!root.fuel.ignited()&&root.fuel.remainingActiveTicks()==fuel&&flint.getDamageValue()==0,"damaged ignition consumed fuel/tool or claimed validity");h.succeed();
-        }finally{f.close();}});
+            h.assertTrue(e.dirty,"genuine missing member did not invalidate heat before reconciliation");long fuel=root.fuel.remainingActiveTicks();var flint=new ItemStack(Items.FLINT_AND_STEEL);f.click(f.owner,e.root,flint);
+            h.assertTrue(!root.fuel.ignited()&&root.fuel.remainingActiveTicks()==fuel&&flint.getDamageValue()==0,"damaged ignition consumed fuel/tool or claimed validity");
+            h.runAfterDelay(3,()->{try{h.assertTrue(f.data().byId(e.id)==null,"confirmed damage left permanent remnants");h.succeed();}finally{f.close();}});
+        }catch(RuntimeException failure){f.close();throw failure;}});
     }
     @GameTest(template=TEMPLATE,timeoutTicks=100,batch="native-fix-delivery")
     public static void canceledSpawnWithReentrantTeardownHasOneOutputAndOnlyUnusedInputRefund(GameTestHelper h){reentrantDelivery(h,true);}

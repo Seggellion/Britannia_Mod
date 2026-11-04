@@ -1,5 +1,7 @@
 # Low tapered oven vault — Patch 19
 
+Current follow-up: [appliance mouth/content recovery, universal actual-admin recovery, linked teardown and discrete wood](native-three-fixes/RECOVERY.md). Its [status](native-three-fixes/STATUS.md) separates executed gates from pending work; historical results below retain their original scope.
+
 The user's [correction request](../ULTIMACRAFT_PATCH19_REALISTIC_LOW_VAULT_OVEN_PROMPT.md) rejects geometry6's nearly rectangular upper chamber. Baseline is clean `patch-19` at `acabb5859f4728f19015d176474915f8772fc605`. Geometry7 supersedes the full-cube clearance requirement for new ovens; old geometry assets and installations remain unchanged.
 
 ## Final qualification — 2026-10-27

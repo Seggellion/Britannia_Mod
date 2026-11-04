@@ -57,6 +57,6 @@ public class AppliancePartBlock extends HorizontalDirectionalBlock {
     }
     @Override protected void onRemove(BlockState old, Level level, BlockPos pos, BlockState next, boolean moving) {
         if (level instanceof ServerLevel server && old.getBlock() != next.getBlock()) ApplianceService.damage(server, pos);
-        super.onRemove(old, level, pos, next, moving);
+        if(!ApplianceService.removeInertEntity(level,pos,old,next))super.onRemove(old, level, pos, next, moving);
     }
 }
