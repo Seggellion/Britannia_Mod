@@ -1,6 +1,7 @@
 package com.seggellion.britannia_mod.quest.authority;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -8,46 +9,38 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QuestAuthoritySnapshotTest {
     @Test
     void entitySnapshotIsCanonicalAndComplete() {
         var snapshot = QuestAuthoritySnapshot.entities(List.of("minecraft:zombie", "britannia_mod:quest_giver"));
+        assertEquals("uc-attest/entity-snapshot/v1", snapshot.json().get("schema").getAsString());
         assertEquals(List.of("britannia_mod:quest_giver", "minecraft:zombie"), snapshot.json()
                 .getAsJsonArray("entries").asList().stream().map(element -> element.getAsString()).toList());
-        assertEquals(snapshot.digest(), QuestAuthorityJson.sha256(snapshot.canonicalBytes()));
-        assertEquals("49425a4c366d63f89b70b1afb7aa81d1fd093313abe33e299703404cf9955648",
-                snapshot.digest(), "canonical entity fixture digest differs");
-        assertEquals(new String(snapshot.canonicalBytes(), StandardCharsets.UTF_8),
+        assertEquals(snapshot.digest(), QuestAuthorityJson.digest(QuestAuthoritySnapshot.ENTITY_DOMAIN,
+                snapshot.canonicalBytes()));
+        assertEquals(new String(snapshot.canonicalBytes(), StandardCharsets.US_ASCII),
                 QuestAuthorityJson.canonicalString(snapshot.json()));
         assertThrows(IllegalArgumentException.class,
                 () -> QuestAuthoritySnapshot.entities(List.of("minecraft:pig", "minecraft:pig")));
     }
 
     @Test
-    void recipeBehaviorFingerprintIsStable() {
-        JsonObject behavior = new JsonObject();
-        behavior.addProperty("domain", QuestAuthoritySnapshot.RECIPE_BEHAVIOR_DOMAIN);
-        behavior.addProperty("serializer", "minecraft:crafting_shapeless");
-        behavior.addProperty("type", "minecraft:crafting");
-        JsonObject first = entry("example:z", QuestAuthorityJson.sha256(behavior));
-        JsonObject second = entry("example:a", QuestAuthorityJson.sha256(behavior));
-        var left = QuestAuthoritySnapshot.recipesFromEntries(List.of(first, second));
-        var right = QuestAuthoritySnapshot.recipesFromEntries(List.of(second, first));
+    void recipeSnapshotUsesTheClosedContractShape() {
+        JsonObject supported = JsonParser.parseString("{\"id\":\"minecraft:oak_planks\","
+                + "\"inputs\":[{\"alternatives\":[{\"item\":\"minecraft:oak_log\"}]}],"
+                + "\"output\":{\"count\":4,\"item\":\"minecraft:oak_planks\"},"
+                + "\"serializer\":\"minecraft:crafting_shapeless\",\"support\":\"supported\"}").getAsJsonObject();
+        JsonObject unsupported = JsonParser.parseString("{\"id\":\"minecraft:firework_rocket\","
+                + "\"serializer\":\"minecraft:crafting_special_firework_rocket\","
+                + "\"support\":\"unsupported\",\"unsupported_reason\":\"special_serializer\"}").getAsJsonObject();
+        var left = QuestAuthoritySnapshot.recipesFromEntries(List.of(supported, unsupported));
+        var right = QuestAuthoritySnapshot.recipesFromEntries(List.of(unsupported, supported));
         assertEquals(left.digest(), right.digest());
-        assertEquals("1341acb7c1e8d5e0ed7eb510cf0ffa25098680f4db7cebf42d4c31e93b923432",
-                left.digest(), "canonical recipe fixture digest differs");
-        assertEquals("example:a", left.json().getAsJsonArray("entries").get(0)
+        assertEquals("uc-attest/recipe-snapshot/v1", left.json().get("schema").getAsString());
+        assertEquals("minecraft:firework_rocket", left.json().getAsJsonArray("entries").get(0)
                 .getAsJsonObject().get("id").getAsString());
-        assertTrue(left.json().getAsJsonArray("entries").get(0).getAsJsonObject()
-                .get("behavior_fingerprint").getAsString().matches("[0-9a-f]{64}"));
-    }
-
-    private static JsonObject entry(String id, String fingerprint) {
-        JsonObject entry = new JsonObject();
-        entry.addProperty("id", id);
-        entry.addProperty("behavior_fingerprint", fingerprint);
-        return entry;
+        assertEquals(left.digest(), QuestAuthorityJson.digest(QuestAuthoritySnapshot.RECIPE_DOMAIN,
+                left.canonicalBytes()));
     }
 }

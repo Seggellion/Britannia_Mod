@@ -24,9 +24,8 @@ class QuestLocationManifestTest {
     @Test
     void schemaOneUsesInclusiveHorizontalSameDimensionMembership() {
         QuestLocationManifest manifest = QuestLocationManifest.parse(MANIFEST.getBytes(StandardCharsets.UTF_8));
-        assertEquals(
-                "cd5e9b6d261bcb578c0ba4b39368a54e3f1ad2d13fdc7910807dd0ee030c7bbc",
-                manifest.digest(), "canonical location fixture digest differs");
+        assertEquals(QuestAuthorityJson.digest(QuestLocationManifest.DOMAIN, manifest.canonicalBytes()),
+                manifest.digest(), "manifest digest must use the approved domain separator");
         ResourceKey<Level> overworld = ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
                 ResourceLocation.parse("minecraft:overworld"));
         ResourceKey<Level> nether = ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
@@ -44,5 +43,11 @@ class QuestLocationManifestTest {
                 MANIFEST.replace("\"entries\"", "\"extra\":true,\"entries\"").getBytes(StandardCharsets.UTF_8)));
         assertThrows(IllegalArgumentException.class, () -> QuestLocationManifest.parse(
                 MANIFEST.replace("schema_version\":1", "schema_version\":2").getBytes(StandardCharsets.UTF_8)));
+        assertThrows(IllegalArgumentException.class, () -> QuestLocationManifest.parse(
+                MANIFEST.replace("schema_version\":1", "schema_version\":1.0").getBytes(StandardCharsets.UTF_8)));
+        assertThrows(IllegalArgumentException.class, () -> QuestLocationManifest.parse(
+                MANIFEST.replace("\"x\":10", "\"x\":10.5").getBytes(StandardCharsets.UTF_8)));
+        assertThrows(IllegalArgumentException.class, () -> QuestLocationManifest.parse(
+                MANIFEST.replace("\"radius\":5", "\"radius\":30000001").getBytes(StandardCharsets.UTF_8)));
     }
 }

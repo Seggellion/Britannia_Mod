@@ -6,7 +6,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
-import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -14,28 +14,53 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.regex.Pattern;
 
-/** Canonical bytes and SHA-256 used by every Quest authority document. */
+/** The approved {@code uc-attest-json/v1} canonical profile and domain-separated SHA-256. */
 public final class QuestAuthorityJson {
     public static final String CANONICALIZATION = "uc-attest-json/v1";
+    public static final long MAX_INTEGER = (1L << 53) - 1L;
+    public static final int MAX_DEPTH = 32;
+    private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{0,63}");
+    private static final Pattern INTEGER = Pattern.compile("-?(0|[1-9][0-9]*)");
 
     private QuestAuthorityJson() {}
 
+    /** Encodes only a top-level object, as required by the approved profile. */
     public static byte[] canonicalBytes(JsonElement value) {
+        if (value == null || !value.isJsonObject()) {
+            throw new IllegalArgumentException("top_level_not_object");
+        }
         StringBuilder out = new StringBuilder();
-        append(requireValue(value), out);
-        return out.toString().getBytes(StandardCharsets.UTF_8);
+        append(value, 1, out);
+        return out.toString().getBytes(StandardCharsets.US_ASCII);
     }
 
     public static String canonicalString(JsonElement value) {
-        return new String(canonicalBytes(value), StandardCharsets.UTF_8);
+        return new String(canonicalBytes(value), StandardCharsets.US_ASCII);
     }
 
-    public static String sha256(JsonElement value) {
-        return sha256(canonicalBytes(value));
+    public static String digest(String domain, JsonElement value) {
+        return digest(domain, canonicalBytes(value));
     }
 
-    public static String sha256(byte[] bytes) {
+    public static String digest(String domain, byte[] canonicalBytes) {
+        if (domain == null || domain.isEmpty() || !isPrintableAscii(domain)) {
+            throw new IllegalArgumentException("invalid_digest_domain");
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(domain.getBytes(StandardCharsets.US_ASCII));
+            digest.update((byte) 0);
+            digest.update(canonicalBytes);
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
+    }
+
+    /** Raw SHA-256 is used only for opaque file and transport bytes, never canonical documents. */
+    public static String rawSha256(byte[] bytes) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
         } catch (NoSuchAlgorithmException impossible) {
@@ -43,45 +68,43 @@ public final class QuestAuthorityJson {
         }
     }
 
-    private static JsonElement requireValue(JsonElement value) {
-        if (value == null) throw new IllegalArgumentException("canonical JSON value is null");
-        return value;
-    }
-
-    private static void append(JsonElement value, StringBuilder out) {
-        if (value instanceof JsonNull) {
+    private static void append(JsonElement value, int depth, StringBuilder out) {
+        if (value == null || value instanceof JsonNull) {
             out.append("null");
         } else if (value instanceof JsonObject object) {
-            appendObject(object, out);
+            if (depth > MAX_DEPTH) throw new IllegalArgumentException("nesting_too_deep");
+            appendObject(object, depth, out);
         } else if (value instanceof JsonArray array) {
-            appendArray(array, out);
+            if (depth > MAX_DEPTH) throw new IllegalArgumentException("nesting_too_deep");
+            appendArray(array, depth, out);
         } else if (value instanceof JsonPrimitive primitive) {
             appendPrimitive(primitive, out);
         } else {
-            throw new IllegalArgumentException("unsupported JSON value: " + value.getClass().getName());
+            throw new IllegalArgumentException("unsupported_value");
         }
     }
 
-    private static void appendObject(JsonObject object, StringBuilder out) {
+    private static void appendObject(JsonObject object, int depth, StringBuilder out) {
         List<String> names = new ArrayList<>(object.keySet());
         names.sort(Comparator.naturalOrder());
         out.append('{');
         boolean comma = false;
         for (String name : names) {
+            if (!KEY.matcher(name).matches()) throw new IllegalArgumentException("invalid_key");
             if (comma) out.append(',');
             appendString(name, out);
             out.append(':');
-            append(requireValue(object.get(name)), out);
+            append(object.get(name), depth + 1, out);
             comma = true;
         }
         out.append('}');
     }
 
-    private static void appendArray(JsonArray array, StringBuilder out) {
+    private static void appendArray(JsonArray array, int depth, StringBuilder out) {
         out.append('[');
         for (int index = 0; index < array.size(); index++) {
             if (index > 0) out.append(',');
-            append(requireValue(array.get(index)), out);
+            append(array.get(index), depth + 1, out);
         }
         out.append(']');
     }
@@ -95,45 +118,34 @@ public final class QuestAuthorityJson {
             out.append(primitive.getAsBoolean() ? "true" : "false");
             return;
         }
-        if (!primitive.isNumber()) throw new IllegalArgumentException("unsupported JSON primitive");
-        BigDecimal number;
-        try {
-            number = new BigDecimal(primitive.getAsString());
-        } catch (NumberFormatException malformed) {
-            throw new IllegalArgumentException("non-finite or malformed JSON number", malformed);
+        if (!primitive.isNumber()) throw new IllegalArgumentException("unsupported_value");
+        String token = primitive.getAsString();
+        if (!INTEGER.matcher(token).matches() || token.equals("-0")) {
+            throw new IllegalArgumentException("non_integer_number");
         }
-        if (number.signum() == 0) {
-            out.append('0');
-            return;
+        BigInteger integer = new BigInteger(token);
+        if (integer.abs().compareTo(BigInteger.valueOf(MAX_INTEGER)) > 0) {
+            throw new IllegalArgumentException("integer_out_of_range");
         }
-        out.append(number.stripTrailingZeros().toPlainString());
+        out.append(token);
     }
 
     private static void appendString(String value, StringBuilder out) {
+        if (!isPrintableAscii(value)) throw new IllegalArgumentException("string_not_printable_ascii");
         out.append('"');
-        for (int offset = 0; offset < value.length();) {
-            int codePoint = value.codePointAt(offset);
-            offset += Character.charCount(codePoint);
-            switch (codePoint) {
-                case '"' -> out.append("\\\"");
-                case '\\' -> out.append("\\\\");
-                case '\b' -> out.append("\\b");
-                case '\f' -> out.append("\\f");
-                case '\n' -> out.append("\\n");
-                case '\r' -> out.append("\\r");
-                case '\t' -> out.append("\\t");
-                default -> {
-                    if (codePoint < 0x20) {
-                        out.append("\\u").append("0000", 0, 4 - Integer.toHexString(codePoint).length())
-                                .append(Integer.toHexString(codePoint));
-                    } else if (Character.isSurrogate((char) codePoint)) {
-                        throw new IllegalArgumentException("unpaired surrogate in JSON string");
-                    } else {
-                        out.appendCodePoint(codePoint);
-                    }
-                }
-            }
+        for (int index = 0; index < value.length(); index++) {
+            char character = value.charAt(index);
+            if (character == '"' || character == '\\') out.append('\\');
+            out.append(character);
         }
         out.append('"');
+    }
+
+    private static boolean isPrintableAscii(String value) {
+        for (int index = 0; index < value.length(); index++) {
+            char character = value.charAt(index);
+            if (character < 0x20 || character > 0x7e) return false;
+        }
+        return true;
     }
 }

@@ -23,14 +23,15 @@ public final class QuestLocationManifest {
     public static final int DETECTOR_SCHEMA_VERSION = 1;
     public static final int MAX_ENTRIES = 4_096;
 
-    public record Location(String publicId, String dimension, double x, double y, double z, double radius) {
+    public static final int MAX_RADIUS = 30_000_000;
+
+    public record Location(String publicId, String dimension, long x, long y, long z, long radius) {
         public Location {
             if (publicId == null || publicId.isBlank() || publicId.length() > 128) {
                 throw new IllegalArgumentException("invalid location public_id");
             }
             ResourceLocation.parse(dimension);
-            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
-                    || !Double.isFinite(radius) || radius <= 0.0D) {
+            if (radius <= 0L || radius > MAX_RADIUS) {
                 throw new IllegalArgumentException("invalid location geometry");
             }
         }
@@ -44,7 +45,7 @@ public final class QuestLocationManifest {
     private QuestLocationManifest(JsonObject exactDocument, List<Location> locations) {
         this.exactDocument = exactDocument.deepCopy();
         this.canonicalBytes = QuestAuthorityJson.canonicalBytes(exactDocument);
-        this.digest = QuestAuthorityJson.sha256(canonicalBytes);
+        this.digest = QuestAuthorityJson.digest(DOMAIN, canonicalBytes);
         Map<String, Location> indexed = new HashMap<>();
         for (Location location : locations) {
             if (indexed.put(location.publicId(), location) != null) {
@@ -67,8 +68,7 @@ public final class QuestLocationManifest {
         requireKeys(root, "canonicalization", "detector_schema_version", "domain", "entries");
         requireString(root, "canonicalization", QuestAuthorityJson.CANONICALIZATION);
         requireString(root, "domain", DOMAIN);
-        if (!root.get("detector_schema_version").isJsonPrimitive()
-                || root.get("detector_schema_version").getAsInt() != DETECTOR_SCHEMA_VERSION) {
+        if (requiredInteger(root, "detector_schema_version") != DETECTOR_SCHEMA_VERSION) {
             throw new IllegalArgumentException("unsupported location detector schema");
         }
         JsonElement entriesValue = root.get("entries");
@@ -88,8 +88,8 @@ public final class QuestLocationManifest {
                 throw new IllegalArgumentException("location entries must be uniquely sorted by public_id");
             }
             previous = publicId;
-            locations.add(new Location(publicId, requiredString(entry, "dimension"), requiredNumber(entry, "x"),
-                    requiredNumber(entry, "y"), requiredNumber(entry, "z"), requiredNumber(entry, "radius")));
+            locations.add(new Location(publicId, requiredString(entry, "dimension"), requiredInteger(entry, "x"),
+                    requiredInteger(entry, "y"), requiredInteger(entry, "z"), requiredInteger(entry, "radius")));
         }
         return new QuestLocationManifest(root, locations);
     }
@@ -129,13 +129,23 @@ public final class QuestLocationManifest {
         return value.getAsString();
     }
 
-    private static double requiredNumber(JsonObject object, String name) {
+    private static long requiredInteger(JsonObject object, String name) {
         JsonElement value = object.get(name);
         if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
             throw new IllegalArgumentException("invalid " + name);
         }
-        double number = value.getAsDouble();
-        if (!Double.isFinite(number)) throw new IllegalArgumentException("invalid " + name);
-        return number;
+        String token = value.getAsString();
+        if (!token.matches("-?(0|[1-9][0-9]*)") || token.equals("-0")) {
+            throw new IllegalArgumentException("invalid " + name);
+        }
+        try {
+            long number = Long.parseLong(token);
+            if (number < -QuestAuthorityJson.MAX_INTEGER || number > QuestAuthorityJson.MAX_INTEGER) {
+                throw new IllegalArgumentException("invalid " + name);
+            }
+            return number;
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException("invalid " + name, invalid);
+        }
     }
 }

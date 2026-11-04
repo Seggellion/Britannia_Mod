@@ -2,30 +2,47 @@ package com.seggellion.britannia_mod.quest.authority;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.RegistryOps;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.AbstractCookingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
+import net.minecraft.world.item.crafting.SingleItemRecipe;
+import net.minecraft.world.item.crafting.SmithingTransformRecipe;
+import net.neoforged.neoforge.common.crafting.CompoundIngredient;
+import net.neoforged.neoforge.common.crafting.DifferenceIngredient;
+import net.neoforged.neoforge.common.crafting.ICustomIngredient;
+import net.neoforged.neoforge.common.crafting.IntersectionIngredient;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
-/** Immutable canonical entity and recipe snapshots captured from the server registries. */
+/** Immutable contract-v1 entity and recipe snapshots captured from loaded server state. */
 public final class QuestAuthoritySnapshot {
     public static final String ENTITY_DOMAIN = "uc-attest/entity-snapshot/v1";
     public static final String RECIPE_DOMAIN = "uc-attest/recipe-snapshot/v1";
-    public static final String RECIPE_BEHAVIOR_DOMAIN = "uc-attest/recipe-behavior/v1";
+    public static final String RECIPE_ENTRY_DOMAIN = "uc-attest/recipe-entry/v1";
     public static final int MAX_ENTITY_ENTRIES = 4_096;
     public static final int MAX_RECIPE_ENTRIES = 20_000;
+    private static final Set<String> SUPPORTED_SERIALIZERS = Set.of(
+            "minecraft:crafting_shaped", "minecraft:crafting_shapeless", "minecraft:smelting",
+            "minecraft:blasting", "minecraft:smoking", "minecraft:campfire_cooking",
+            "minecraft:stonecutting", "minecraft:smithing_transform");
 
     private QuestAuthoritySnapshot() {}
 
@@ -33,9 +50,7 @@ public final class QuestAuthoritySnapshot {
         public Document {
             json = Objects.requireNonNull(json).deepCopy();
             canonicalBytes = canonicalBytes.clone();
-            if (digest == null || !digest.matches("[0-9a-f]{64}")) {
-                throw new IllegalArgumentException("invalid snapshot digest");
-            }
+            if (digest == null || !digest.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("invalid digest");
         }
         @Override public JsonObject json() { return json.deepCopy(); }
         @Override public byte[] canonicalBytes() { return canonicalBytes.clone(); }
@@ -48,30 +63,29 @@ public final class QuestAuthoritySnapshot {
         requireUniqueAndBounded(ids, MAX_ENTITY_ENTRIES, "entity");
         JsonArray entries = new JsonArray();
         ids.forEach(entries::add);
-        JsonObject document = document(ENTITY_DOMAIN, entries);
-        return freeze(document);
+        JsonObject document = new JsonObject();
+        document.addProperty("schema", ENTITY_DOMAIN);
+        document.add("entries", entries);
+        return freeze(document, ENTITY_DOMAIN);
     }
 
     public static Document entitiesFromRegistry() {
         return entities(BuiltInRegistries.ENTITY_TYPE.keySet().stream().map(Object::toString).toList());
     }
 
-    public static Document recipes(MinecraftServer server) {
+    public static Document recipes(net.minecraft.server.MinecraftServer server) {
         Objects.requireNonNull(server, "server");
         HolderLookup.Provider registries = server.registryAccess();
         List<JsonObject> entries = new ArrayList<>();
-        for (RecipeHolder<?> holder : server.getRecipeManager().getRecipes()) {
-            entries.add(recipeEntry(holder, registries));
-        }
+        for (RecipeHolder<?> holder : server.getRecipeManager().getRecipes()) entries.add(recipeEntry(holder, registries));
         return recipesFromEntries(entries);
     }
 
     static Document recipesFromEntries(List<JsonObject> sourceEntries) {
-        List<JsonObject> entries = sourceEntries.stream().map(JsonObject::deepCopy).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        List<JsonObject> entries = sourceEntries.stream().map(JsonObject::deepCopy)
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
         entries.sort(Comparator.comparing(entry -> entry.get("id").getAsString()));
-        if (entries.size() > MAX_RECIPE_ENTRIES) {
-            throw new IllegalStateException("recipe snapshot exceeds " + MAX_RECIPE_ENTRIES + " entries");
-        }
+        if (entries.size() > MAX_RECIPE_ENTRIES) throw new IllegalStateException("recipe snapshot exceeds limit");
         for (int index = 1; index < entries.size(); index++) {
             if (entries.get(index - 1).get("id").equals(entries.get(index).get("id"))) {
                 throw new IllegalStateException("duplicate recipe id in RecipeManager");
@@ -79,97 +93,194 @@ public final class QuestAuthoritySnapshot {
         }
         JsonArray array = new JsonArray();
         entries.forEach(array::add);
-        return freeze(document(RECIPE_DOMAIN, array));
+        JsonObject document = new JsonObject();
+        document.addProperty("schema", RECIPE_DOMAIN);
+        document.add("entries", array);
+        return freeze(document, RECIPE_DOMAIN);
     }
 
     static JsonObject recipeEntry(RecipeHolder<?> holder, HolderLookup.Provider registries) {
         String id = requireNamespacedId(holder.id().toString(), "recipe");
         Recipe<?> recipe = holder.value();
+        var serializerKey = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
+        if (serializerKey == null) throw new IllegalStateException("unregistered recipe serializer");
+        String serializer = serializerKey.toString();
         JsonObject entry = new JsonObject();
         entry.addProperty("id", id);
+        entry.addProperty("serializer", serializer);
         try {
-            JsonObject behavior = recipeBehavior(recipe, registries);
-            entry.addProperty("behavior_fingerprint", QuestAuthorityJson.sha256(behavior));
+            if (recipe.isSpecial() || serializer.equals("minecraft:smithing_trim")
+                    || serializer.equals("minecraft:crafting_decorated_pot")) {
+                throw new UnsupportedRecipe("special_serializer");
+            }
+            if (!SUPPORTED_SERIALIZERS.contains(serializer)) throw new UnsupportedRecipe("unknown_serializer");
+            entry.addProperty("support", "supported");
+            addShape(entry, serializer, recipe, registries);
+            entry.add("output", output(recipe, registries));
         } catch (UnsupportedRecipe unsupported) {
-            entry.addProperty("unsupported", unsupported.safeCode);
+            entry.addProperty("support", "unsupported");
+            entry.addProperty("unsupported_reason", unsupported.safeCode);
         }
         return entry;
     }
 
-    static JsonObject recipeBehavior(Recipe<?> recipe, HolderLookup.Provider registries) {
-        JsonObject behavior = new JsonObject();
-        behavior.addProperty("domain", RECIPE_BEHAVIOR_DOMAIN);
-        var serializerKey = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
-        var typeKey = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType());
-        if (serializerKey == null || typeKey == null) throw new UnsupportedRecipe("unregistered_recipe_kind");
-        behavior.addProperty("serializer", serializerKey.toString());
-        behavior.addProperty("type", typeKey.toString());
-
-        List<Ingredient> ingredients = recipe.getIngredients();
-        if (ingredients.isEmpty()) throw new UnsupportedRecipe("no_declared_ingredients");
-        RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, registries);
-        List<JsonElement> encoded = new ArrayList<>();
-        for (Ingredient ingredient : ingredients) {
-            JsonElement value = Ingredient.CODEC.encodeStart(ops, ingredient)
-                    .result().orElseThrow(() -> new UnsupportedRecipe("unsupported_ingredient"));
-            if (QuestAuthorityJson.canonicalString(value)
-                    .contains("\"type\":\"britannia_mod:graded_stone\"")) {
-                throw new UnsupportedRecipe("undeclared_resolver_version");
+    private static void addShape(JsonObject entry, String serializer, Recipe<?> recipe,
+                                 HolderLookup.Provider registries) {
+        switch (serializer) {
+            case "minecraft:crafting_shaped" -> {
+                if (!(recipe instanceof ShapedRecipe shaped)) throw new UnsupportedRecipe("unknown_serializer");
+                JsonObject shape = new JsonObject();
+                shape.addProperty("width", shaped.getWidth());
+                shape.addProperty("height", shaped.getHeight());
+                JsonArray slots = new JsonArray();
+                List<Ingredient> ingredients = shaped.getIngredients();
+                if (ingredients.size() != shaped.getWidth() * shaped.getHeight()) {
+                    throw new UnsupportedRecipe("custom_ingredient");
+                }
+                for (Ingredient ingredient : ingredients) {
+                    slots.add(ingredient.isEmpty() ? JsonNull.INSTANCE : ingredient(ingredient, 0));
+                }
+                shape.add("slots", slots);
+                entry.add("shape", shape);
             }
-            encoded.add(normalizeAlternatives(value));
+            case "minecraft:crafting_shapeless" -> {
+                if (!(recipe instanceof ShapelessRecipe)) throw new UnsupportedRecipe("unknown_serializer");
+                addInputs(entry, recipe.getIngredients(), true);
+            }
+            case "minecraft:smelting", "minecraft:blasting", "minecraft:smoking",
+                    "minecraft:campfire_cooking" -> {
+                if (!(recipe instanceof AbstractCookingRecipe)) throw new UnsupportedRecipe("unknown_serializer");
+                addInputs(entry, exactlyOne(recipe.getIngredients()), false);
+            }
+            case "minecraft:stonecutting" -> {
+                if (!(recipe instanceof SingleItemRecipe)) throw new UnsupportedRecipe("unknown_serializer");
+                addInputs(entry, exactlyOne(recipe.getIngredients()), false);
+            }
+            case "minecraft:smithing_transform" -> {
+                if (!(recipe instanceof SmithingTransformRecipe)) throw new UnsupportedRecipe("unknown_serializer");
+                RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, registries);
+                JsonObject encoded = Recipe.CODEC.encodeStart(ops, recipe).result()
+                        .orElseThrow(() -> new UnsupportedRecipe("custom_ingredient")).getAsJsonObject();
+                JsonObject roles = new JsonObject();
+                for (String role : List.of("template", "base", "addition")) {
+                    Ingredient value = Ingredient.CODEC.parse(ops, encoded.get(role)).result()
+                            .orElseThrow(() -> new UnsupportedRecipe("custom_ingredient"));
+                    roles.add(role, ingredient(value, 0));
+                }
+                entry.add("roles", roles);
+            }
+            default -> throw new UnsupportedRecipe("unknown_serializer");
         }
-        if (recipe instanceof ShapelessRecipe) {
-            encoded.sort(Comparator.comparing(QuestAuthorityJson::canonicalString));
-        }
-        JsonArray ingredientArray = new JsonArray();
-        encoded.forEach(ingredientArray::add);
-        behavior.add("ingredients", ingredientArray);
+    }
 
+    private static List<Ingredient> exactlyOne(List<Ingredient> ingredients) {
+        if (ingredients.size() != 1) throw new UnsupportedRecipe("custom_ingredient");
+        return ingredients;
+    }
+
+    private static void addInputs(JsonObject entry, List<Ingredient> ingredients, boolean sort) {
+        if (ingredients.isEmpty() || ingredients.size() > 9) throw new UnsupportedRecipe("custom_ingredient");
+        List<JsonObject> normalized = ingredients.stream().map(value -> ingredient(value, 0))
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        if (sort) normalized.sort(Comparator.comparing(QuestAuthorityJson::canonicalString));
+        JsonArray inputs = new JsonArray();
+        normalized.forEach(inputs::add);
+        entry.add("inputs", inputs);
+    }
+
+    private static JsonObject output(Recipe<?> recipe, HolderLookup.Provider registries) {
         ItemStack result;
         try {
             result = recipe.getResultItem(registries);
-        } catch (RuntimeException dynamic) {
-            throw new UnsupportedRecipe("dynamic_output");
+        } catch (RuntimeException failure) {
+            throw new UnsupportedRecipe("empty_output");
         }
-        if (result.isEmpty()) throw new UnsupportedRecipe("no_declared_output");
-        var outputKey = BuiltInRegistries.ITEM.getKey(result.getItem());
-        if (outputKey == null || result.getCount() < 1) throw new UnsupportedRecipe("invalid_output");
+        if (result.isEmpty()) throw new UnsupportedRecipe("empty_output");
+        if (!result.isComponentsPatchEmpty()) throw new UnsupportedRecipe("output_components");
+        var item = BuiltInRegistries.ITEM.getKey(result.getItem());
+        if (item == null || result.getCount() < 1) throw new UnsupportedRecipe("empty_output");
         JsonObject output = new JsonObject();
+        output.addProperty("item", item.toString());
         output.addProperty("count", result.getCount());
-        output.addProperty("id", outputKey.toString());
-        behavior.add("output", output);
-        return behavior;
+        return output;
     }
 
-    private static JsonElement normalizeAlternatives(JsonElement value) {
-        if (value.isJsonArray()) {
-            List<JsonElement> values = new ArrayList<>();
-            value.getAsJsonArray().forEach(element -> values.add(normalizeAlternatives(element)));
-            values.sort(Comparator.comparing(QuestAuthorityJson::canonicalString));
-            JsonArray normalized = new JsonArray();
-            values.forEach(normalized::add);
-            return normalized;
+    private static JsonObject ingredient(Ingredient ingredient, int resolverDepth) {
+        if (ingredient == null || ingredient.isEmpty()) throw new UnsupportedRecipe("empty_ingredient");
+        TreeMap<String, JsonObject> alternatives = new TreeMap<>();
+        TreeSet<String> allMembers = new TreeSet<>();
+        if (ingredient.isCustom()) {
+            ICustomIngredient custom = ingredient.getCustomIngredient();
+            if (custom == null || !custom.isSimple() || resolverDepth >= 4) {
+                throw new UnsupportedRecipe("custom_ingredient");
+            }
+            String resolver = String.valueOf(NeoForgeRegistries.INGREDIENT_TYPES.getKey(custom.getType()));
+            List<Ingredient> children;
+            if (custom instanceof CompoundIngredient compound && resolver.equals("neoforge:compound")) {
+                children = compound.children();
+            } else if (custom instanceof IntersectionIngredient intersection && resolver.equals("neoforge:intersection")) {
+                children = intersection.children();
+            } else if (custom instanceof DifferenceIngredient difference && resolver.equals("neoforge:difference")) {
+                children = List.of(difference.base(), difference.subtracted());
+            } else {
+                throw new UnsupportedRecipe("custom_ingredient");
+            }
+            JsonObject alternative = new JsonObject();
+            alternative.addProperty("resolver", resolver);
+            alternative.addProperty("resolver_version", 1);
+            JsonArray inputs = new JsonArray();
+            children.forEach(child -> inputs.add(ingredient(child, resolverDepth + 1)));
+            alternative.add("inputs", inputs);
+            JsonArray members = memberArray(ingredient.getItems(), allMembers);
+            alternative.add("members", members);
+            alternatives.put(QuestAuthorityJson.canonicalString(alternative), alternative);
+        } else {
+            for (Ingredient.Value value : ingredient.getValues()) {
+                JsonObject alternative = new JsonObject();
+                if (value instanceof Ingredient.ItemValue itemValue) {
+                    if (!itemValue.item().isComponentsPatchEmpty()) throw new UnsupportedRecipe("custom_ingredient");
+                    String item = itemId(itemValue.item());
+                    alternative.addProperty("item", item);
+                    allMembers.add(item);
+                } else if (value instanceof Ingredient.TagValue tagValue) {
+                    alternative.addProperty("tag", tagValue.tag().location().toString());
+                    alternative.add("members", memberArray(value.getItems(), allMembers));
+                } else {
+                    throw new UnsupportedRecipe("custom_ingredient");
+                }
+                alternatives.put(QuestAuthorityJson.canonicalString(alternative), alternative);
+            }
         }
-        if (value.isJsonObject()) {
-            JsonObject normalized = new JsonObject();
-            value.getAsJsonObject().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
-                    .forEach(entry -> normalized.add(entry.getKey(), normalizeAlternatives(entry.getValue())));
-            return normalized;
-        }
-        return value.deepCopy();
+        if (alternatives.isEmpty() || allMembers.isEmpty()) throw new UnsupportedRecipe("empty_ingredient");
+        JsonArray values = new JsonArray();
+        alternatives.values().forEach(values::add);
+        JsonObject result = new JsonObject();
+        result.add("alternatives", values);
+        return result;
     }
 
-    private static JsonObject document(String domain, JsonArray entries) {
-        JsonObject document = new JsonObject();
-        document.addProperty("canonicalization", QuestAuthorityJson.CANONICALIZATION);
-        document.addProperty("domain", domain);
-        document.add("entries", entries);
-        return document;
+    private static JsonArray memberArray(java.util.Collection<ItemStack> stacks, Set<String> aggregate) {
+        return memberArray(stacks.stream().toArray(ItemStack[]::new), aggregate);
     }
 
-    private static Document freeze(JsonObject document) {
+    private static JsonArray memberArray(ItemStack[] stacks, Set<String> aggregate) {
+        TreeSet<String> members = new TreeSet<>();
+        for (ItemStack stack : stacks) members.add(itemId(stack));
+        aggregate.addAll(members);
+        JsonArray result = new JsonArray();
+        members.forEach(result::add);
+        return result;
+    }
+
+    private static String itemId(ItemStack stack) {
+        var key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (key == null) throw new UnsupportedRecipe("custom_ingredient");
+        return key.toString();
+    }
+
+    private static Document freeze(JsonObject document, String domain) {
         byte[] bytes = QuestAuthorityJson.canonicalBytes(document);
-        return new Document(document, bytes, QuestAuthorityJson.sha256(bytes));
+        return new Document(document, bytes, QuestAuthorityJson.digest(domain, bytes));
     }
 
     private static String requireNamespacedId(String value, String kind) {
@@ -180,12 +291,8 @@ public final class QuestAuthoritySnapshot {
     }
 
     private static void requireUniqueAndBounded(List<String> ids, int maximum, String kind) {
-        if (ids.size() > maximum) throw new IllegalStateException(kind + " snapshot exceeds " + maximum + " entries");
-        for (int index = 1; index < ids.size(); index++) {
-            if (ids.get(index - 1).equals(ids.get(index))) {
-                throw new IllegalArgumentException("duplicate " + kind + " id: " + ids.get(index));
-            }
-        }
+        if (ids.size() > maximum) throw new IllegalStateException(kind + " snapshot exceeds limit");
+        if (new LinkedHashSet<>(ids).size() != ids.size()) throw new IllegalArgumentException("duplicate " + kind + " id");
     }
 
     private static final class UnsupportedRecipe extends RuntimeException {

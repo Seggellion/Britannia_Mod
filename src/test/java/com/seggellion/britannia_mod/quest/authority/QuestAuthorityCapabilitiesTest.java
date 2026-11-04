@@ -10,11 +10,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 class QuestAuthorityCapabilitiesTest {
     @Test
     void dialogueDeclaresSchemaAndCommandWithoutAManifest() {
-        var evidence = QuestAuthorityCapabilities.evidence();
+        var dialogue = QuestAuthorityCapabilities.dialogue();
+        var evidence = QuestAuthorityCapabilities.capabilities();
         assertEquals(QuestAuthorityCapabilities.DIALOGUE_SCHEMA,
-                evidence.getAsJsonObject("dialogue").get("schema").getAsString());
-        assertEquals(QuestAuthorityCapabilities.DIALOGUE_COMMAND,
-                evidence.getAsJsonObject("dialogue").get("command").getAsString());
+                dialogue.get("schema").getAsString());
+        assertEquals(java.util.List.of(1), dialogue.getAsJsonArray("protocol_versions").asList().stream()
+                .map(value -> value.getAsInt()).toList());
+        assertEquals(true, evidence.getAsJsonArray("tokens").asList().stream()
+                .anyMatch(value -> value.getAsString().equals(QuestAuthorityCapabilities.DIALOGUE_COMMAND)));
         assertFalse(evidence.has("dialogue_manifest"));
         assertFalse(QuestAuthorityJson.canonicalString(evidence).contains("observation"));
     }

@@ -304,8 +304,10 @@ public final class RailsApiUrlResolver {
         QUEST_V2_REQUIREMENTS("v2/quests/requirements", "contract_version", "player_uuid", "run_public_id"),
         /** D-0130 / attestation contract v1: Rails-owned location manifest, signed server GET. */
         QUEST_AUTHORITY_LOCATION_MANIFEST("v2/quest_authority/location_manifest"),
-        /** D-0130 / attestation contract v1: signed loader-server evidence envelopes. */
-        QUEST_AUTHORITY_ATTESTATIONS("v2/quest_authority/attestations"),
+        /** D-0130 / attestation contract v1 r3: opens the loader process session. */
+        SERVER_ATTESTATION_SESSIONS("v2/server_attestations/sessions"),
+        /** D-0130 / attestation contract v1 r3: signed, gzip-compressed evidence envelopes. */
+        SERVER_ATTESTATIONS("v2/server_attestations"),
         BANKING_OPEN("banking/open"),
         BANKING_DEPOSIT_PREPARE("banking/deposit/prepare"),
         BANKING_WITHDRAWAL_PREPARE("banking/withdrawal/prepare"),

@@ -384,6 +384,11 @@ public final class QuestV2Loader {
     }
 
     public synchronized boolean accept(MinecraftServer server, UUID playerUuid, UUID token, int index) throws IOException {
+        if (server != null && !com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationService
+                .admissionsAllowed(server)) {
+            sink.message(playerUuid, "Quests are temporarily unavailable while server content is verified.");
+            return false;
+        }
         OfferSession session;
         QuestV2QueueStore.Pending pending;
         synchronized (this) {
@@ -488,6 +493,11 @@ public final class QuestV2Loader {
     }
 
     public boolean accept(MinecraftServer server, UUID playerUuid, UUID questDefinitionPublicId) throws IOException {
+        if (server != null && !com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationService
+                .admissionsAllowed(server)) {
+            sink.message(playerUuid, "Quests are temporarily unavailable while server content is verified.");
+            return false;
+        }
         if (sessionBound) {
             LOGGER.warn("Quest v2 definition acceptance rejected player={} reason=session_bound_runtime", playerUuid);
             sink.message(playerUuid, "That quest offer is no longer available.");

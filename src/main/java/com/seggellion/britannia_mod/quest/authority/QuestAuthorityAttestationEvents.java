@@ -4,9 +4,12 @@ import com.seggellion.britannia_mod.BritanniaMod;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
+import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+import java.util.concurrent.CompletableFuture;
 
 /** Common-side only: no client payload or client event can create authority evidence. */
 @EventBusSubscriber(modid = BritanniaMod.MODID, bus = EventBusSubscriber.Bus.GAME)
@@ -16,6 +19,23 @@ public final class QuestAuthorityAttestationEvents {
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         QuestAuthorityAttestationService.start(event.getServer());
+    }
+
+    @SubscribeEvent
+    public static void onAddReloadListener(AddReloadListenerEvent event) {
+        event.addListener((barrier, resources, preparationsProfiler, reloadProfiler,
+                           backgroundExecutor, gameExecutor) -> {
+            net.minecraft.server.MinecraftServer server =
+                    net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+            if (server == null) return barrier.wait(null);
+            return QuestAuthorityAttestationService.beforeDatapackReload(server).thenCompose(acknowledged -> {
+                if (!acknowledged) {
+                    return CompletableFuture.failedFuture(new IllegalStateException(
+                            "reload deferred: attestation fence not acknowledged"));
+                }
+                return barrier.wait(null);
+            });
+        });
     }
 
     @SubscribeEvent
@@ -33,6 +53,14 @@ public final class QuestAuthorityAttestationEvents {
 
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
-        QuestAuthorityAttestationService.stop(event.getServer());
+        try {
+            QuestAuthorityAttestationService.stopping(event.getServer()).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException ignored) {
+            // Contract v1 permits shutdown to continue after the bounded acknowledgement wait.
+        } finally {
+            QuestAuthorityAttestationService.stop(event.getServer());
+        }
     }
 }

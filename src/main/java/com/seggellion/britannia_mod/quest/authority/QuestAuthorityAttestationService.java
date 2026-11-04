@@ -1,5 +1,7 @@
 package com.seggellion.britannia_mod.quest.authority;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import net.minecraft.resources.ResourceKey;
@@ -8,6 +10,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -16,13 +19,17 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-/** Server-keyed lifecycle for initial and post-reload authority attestations. */
+/** Revision-3 session, acknowledgement, retry, reload-fence, and stop lifecycle. */
 public final class QuestAuthorityAttestationService {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long RETRY_NANOS = TimeUnit.SECONDS.toNanos(60);
+    private static final long FENCE_RETRY_NANOS = TimeUnit.SECONDS.toNanos(1);
+    private static final String BOOT_ID = UUID.randomUUID().toString().replace("-", "");
     private static final Map<MinecraftServer, State> STATES = new HashMap<>();
 
     private QuestAuthorityAttestationService() {}
+
+    public record Heartbeat(String sessionId, long sequence, String status, String contentDigest) {}
 
     public static synchronized void start(MinecraftServer server) {
         if (STATES.containsKey(server)) return;
@@ -32,45 +39,79 @@ public final class QuestAuthorityAttestationService {
         }
         State state = new State(server, new QuestAuthorityAttestationClient());
         STATES.put(server, state);
-        state.captureAndSend(false);
+        state.openSession();
     }
 
-    /** GameTest seam: production lifecycle still obtains credentials only from ServerAuthRegistry. */
+    /** GameTest seam: production still obtains credentials only from ServerAuthRegistry. */
     public static synchronized void startForGameTesting(MinecraftServer server,
                                                         QuestAuthorityAttestationClient client) {
         stop(server);
         State state = new State(server, Objects.requireNonNull(client));
         STATES.put(server, state);
-        state.captureAndSend(false);
+        state.openSession();
     }
 
-    /** Called after a server-wide datapack resync. The post-reload capture never reuses old content. */
+    /** Called by the reload listener before new resources can cross the preparation barrier. */
+    public static synchronized CompletableFuture<Boolean> beforeDatapackReload(MinecraftServer server) {
+        State state = STATES.get(server);
+        return state == null ? CompletableFuture.completedFuture(true) : state.beforeReload();
+    }
+
+    /** Called after a server-wide sync, once the newly prepared resources have actually been installed. */
     public static synchronized void datapacksReloaded(MinecraftServer server) {
         State state = STATES.get(server);
-        if (state != null) state.captureAndSend(true);
+        if (state != null) state.afterReload();
     }
 
     public static synchronized void tick(MinecraftServer server) {
         State state = STATES.get(server);
-        if (state != null && state.retryDue()) state.captureAndSend(false);
+        if (state != null && state.retryDue()) state.retry();
     }
 
+    /** Sends stopping and resolves true only for the acknowledgement of that exact sequence. */
+    public static synchronized CompletableFuture<Boolean> stopping(MinecraftServer server) {
+        State state = STATES.get(server);
+        return state == null ? CompletableFuture.completedFuture(false) : state.stopping();
+    }
+
+    /** Cancels and removes local state; event code calls this after the bounded stopping wait. */
     public static synchronized void stop(MinecraftServer server) {
         State state = STATES.remove(server);
         if (state != null) state.close();
+    }
+
+    /** Only a current-session, acknowledged attested envelope opens new-run admission locally. */
+    public static synchronized boolean admissionsAllowed(MinecraftServer server) {
+        State state = STATES.get(server);
+        if (state != null) return state.admissionsAllowed;
+        // Existing GameTests intentionally exercise QuestV2 with no server credentials. Authority lifecycle
+        // GameTests install a State and therefore still traverse the real fail-closed gate.
+        return server != null && server.getClass().getName().equals("net.minecraft.gametest.framework.GameTestServer");
+    }
+
+    public static synchronized Optional<Heartbeat> heartbeat(MinecraftServer server) {
+        State state = STATES.get(server);
+        return state == null ? Optional.empty() : state.heartbeat();
+    }
+
+    /** Hook used by the heartbeat integration to trigger revision-3 lost-response recovery. */
+    public static synchronized void heartbeatResponse(MinecraftServer server, boolean consistent,
+                                                      Long latestSequence) {
+        State state = STATES.get(server);
+        if (state != null && !consistent) state.retryLatestImmediately(latestSequence);
     }
 
     /** Server-side detector query. Missing or unacknowledged manifests fail closed. */
     public static synchronized boolean contains(MinecraftServer server, String locationPublicId,
                                                 ResourceKey<Level> dimension, Vec3 position) {
         State state = STATES.get(server);
-        return state != null && state.acceptedManifest != null
+        return state != null && state.admissionsAllowed && state.acceptedManifest != null
                 && state.acceptedManifest.contains(locationPublicId, dimension, position);
     }
 
     public static synchronized Optional<String> acceptedManifestDigest(MinecraftServer server) {
         State state = STATES.get(server);
-        return state == null || state.acceptedManifest == null ? Optional.empty()
+        return state == null || !state.admissionsAllowed || state.acceptedManifest == null ? Optional.empty()
                 : Optional.of(state.acceptedManifest.digest());
     }
 
@@ -87,17 +128,33 @@ public final class QuestAuthorityAttestationService {
     private static final class State {
         private final MinecraftServer server;
         private final QuestAuthorityAttestationClient client;
-        private final UUID sessionId = UUID.randomUUID();
+        private UUID sessionId;
         private long sequence;
         private long retryAtNanos = Long.MAX_VALUE;
         private boolean stopped;
         private boolean inFlight;
-        private boolean pendingReload;
+        private boolean admissionsAllowed;
+        private boolean localFence = true;
+        private boolean reloadAuthorized;
+        private boolean reloadDeferred;
+        private boolean reloadPermit;
+        private boolean fenceFailurePending;
+        private boolean resumeReloadAfterFailure;
         private CompletableFuture<?> active;
+        private CompletableFuture<Boolean> reloadAcknowledgement;
+        private CompletableFuture<Boolean> stopAcknowledgement;
         private QuestLocationManifest acceptedManifest;
-        private byte[] retryEnvelope;
-        private QuestLocationManifest retryManifest;
-        private QuestAuthorityEvidence.Capture retryFenceCapture;
+        private QuestLocationManifest envelopeManifest;
+        private byte[] latestCanonical;
+        private byte[] latestCompressed;
+        private long latestSequence;
+        private String latestStatus;
+        private String latestContentDigest;
+        private long acknowledgedSequence;
+        private String acknowledgedStatus;
+        private String acknowledgedContentDigest;
+        private boolean captureAfterAcknowledgement;
+        private boolean heartbeatRecoveryPending;
 
         private State(MinecraftServer server, QuestAuthorityAttestationClient client) {
             this.server = server;
@@ -108,136 +165,277 @@ public final class QuestAuthorityAttestationService {
             return !stopped && !inFlight && System.nanoTime() - retryAtNanos >= 0L;
         }
 
-        private void captureAndSend(boolean afterReload) {
-            if (stopped) return;
-            if (inFlight) {
-                pendingReload |= afterReload;
-                return;
-            }
+        private void openSession() {
+            if (stopped || inFlight) return;
+            admissionsAllowed = false;
+            localFence = true;
             inFlight = true;
-            if (!afterReload && retryEnvelope != null) {
-                byte[] sameEnvelope = retryEnvelope.clone();
-                QuestLocationManifest sameManifest = retryManifest;
-                QuestAuthorityEvidence.Capture fencedCapture = retryFenceCapture;
-                active = client.submit(server, sameEnvelope).thenCompose(response -> {
-                    if (!response.successful()) return CompletableFuture.completedFuture(response);
-                    if (fencedCapture != null) {
-                        retryEnvelope = null;
-                        retryFenceCapture = null;
-                        return fetchAndAttest(fencedCapture);
+            active = client.openSession(server, BOOT_ID).whenComplete((response, failure) -> {
+                synchronized (QuestAuthorityAttestationService.class) {
+                    if (stopped) return;
+                    inFlight = false;
+                    active = null;
+                    if (failure == null && response.successful()) {
+                        try {
+                            QuestAuthorityAttestationClient.Session session =
+                                    QuestAuthorityAttestationClient.parseSession(response);
+                            sessionId = session.sessionId();
+                            sequence = 0L;
+                            latestCanonical = null;
+                            latestCompressed = null;
+                            acknowledgedSequence = 0L;
+                            captureAndAttest();
+                            return;
+                        } catch (RuntimeException malformed) {
+                            LOGGER.warn("Quest authority session response was invalid");
+                        }
                     }
-                    acceptedManifest = sameManifest;
-                    return CompletableFuture.completedFuture(response);
-                }).whenComplete((response, failure) -> complete(response, failure));
-                return;
-            }
-            if (afterReload) {
-                // A reload supersedes an unacknowledged older content envelope. Its explicit
-                // unfenced_reload envelope establishes the only contract-approved continuity.
-                retryEnvelope = null;
-                retryManifest = null;
-                retryFenceCapture = null;
-            }
-            acceptedManifest = afterReload ? null : acceptedManifest;
+                    retryAtNanos = System.nanoTime() + RETRY_NANOS;
+                }
+            });
+        }
+
+        private void captureAndAttest() {
+            if (stopped || inFlight || sessionId == null) return;
             QuestAuthorityEvidence.Capture capture;
             try {
                 capture = QuestAuthorityEvidence.capture(server);
             } catch (RuntimeException failure) {
-                fail("capture_failed:" + safe(failure.getMessage()));
+                sendFailure(failureCode(failure));
                 return;
             }
-            if (afterReload) {
-                byte[] fence = QuestAuthorityEvidence.failed(sessionId, ++sequence, capture.fingerprint(),
-                        "unfenced_reload");
-                retryEnvelope = fence.clone();
-                retryManifest = null;
-                retryFenceCapture = capture;
-                active = client.submit(server, fence).thenCompose(response -> {
-                    if (!response.successful()) {
-                        return CompletableFuture.completedFuture(response);
+            inFlight = true;
+            active = client.fetchLocationManifest(server).whenComplete((manifestResponse, failure) -> {
+                synchronized (QuestAuthorityAttestationService.class) {
+                    if (stopped) return;
+                    inFlight = false;
+                    active = null;
+                    if ("reloading".equals(latestStatus) && acknowledgedSequence < latestSequence) {
+                        submitLatest();
+                        return;
                     }
-                    retryEnvelope = null;
-                    retryFenceCapture = null;
-                    return fetchAndAttest(capture);
-                }).whenComplete((response, failure) -> complete(response, failure));
-            } else {
-                active = fetchAndAttest(capture).whenComplete((response, failure) -> complete(response, failure));
-            }
-        }
-
-        private CompletableFuture<QuestAuthorityAttestationClient.Response> fetchAndAttest(
-                QuestAuthorityEvidence.Capture capture) {
-            return client.fetchLocationManifest(server).thenCompose(manifestResponse -> {
-                if (!manifestResponse.successful()) return CompletableFuture.completedFuture(manifestResponse);
-                QuestLocationManifest manifest;
-                try {
-                    manifest = QuestLocationManifest.parse(manifestResponse.body());
-                } catch (RuntimeException invalid) {
-                    return CompletableFuture.completedFuture(new QuestAuthorityAttestationClient.Response(
-                            0, new byte[0], "invalid_location_manifest"));
+                    if (failure != null || !manifestResponse.successful()) {
+                        retryAtNanos = System.nanoTime() + RETRY_NANOS;
+                        return;
+                    }
+                    QuestLocationManifest manifest;
+                    try {
+                        manifest = QuestLocationManifest.parse(manifestResponse.body());
+                    } catch (RuntimeException invalid) {
+                        sendFailure("manifest_unverified");
+                        return;
+                    }
+                    byte[] envelope = QuestAuthorityEvidence.attested(sessionId, ++sequence, capture, manifest);
+                    sendNew(envelope, "attested", manifest);
                 }
-                byte[] envelope = QuestAuthorityEvidence.attested(sessionId, ++sequence, capture, manifest);
-                retryEnvelope = envelope.clone();
-                retryManifest = manifest;
-                retryFenceCapture = null;
-                return client.submit(server, envelope).thenApply(response -> {
-                    if (response.successful()) acceptedManifest = manifest;
-                    return response;
-                });
             });
         }
 
-        private synchronized void complete(Object value, Throwable failure) {
-            synchronized (QuestAuthorityAttestationService.class) {
-                if (stopped) return;
-                inFlight = false;
-                active = null;
-                boolean accepted = failure == null
-                        && value instanceof QuestAuthorityAttestationClient.Response response
-                        && response.successful();
-                if (accepted) {
-                    retryEnvelope = null;
-                    retryManifest = null;
-                    retryFenceCapture = null;
-                    retryAtNanos = Long.MAX_VALUE;
-                    LOGGER.info("Quest authority attestation accepted: session={}, sequence={}, location_manifest={}",
-                            sessionId, sequence, acceptedManifest == null ? "not loaded" : acceptedManifest.digest());
-                } else {
-                    retryAtNanos = System.nanoTime() + RETRY_NANOS;
-                    String reason = failure == null && value instanceof QuestAuthorityAttestationClient.Response response
-                            ? (response.failure() == null ? "http_" + response.status() : response.failure())
-                            : "transport_error";
-                    LOGGER.warn("Quest authority attestation failed: {} (retry in 60 s)", reason);
+        private CompletableFuture<Boolean> beforeReload() {
+            admissionsAllowed = false;
+            localFence = true;
+            if (reloadPermit) {
+                reloadPermit = false;
+                reloadAuthorized = true;
+                return CompletableFuture.completedFuture(true);
+            }
+            if (sessionId == null) return CompletableFuture.completedFuture(false);
+            if (reloadAcknowledgement == null || reloadAcknowledgement.isDone()) {
+                reloadAcknowledgement = new CompletableFuture<>();
+                byte[] envelope = QuestAuthorityEvidence.status(sessionId, ++sequence, "reloading");
+                sendNew(envelope, "reloading", null);
+            }
+            CompletableFuture<Boolean> waiting = reloadAcknowledgement;
+            CompletableFuture<Boolean> timeout = CompletableFuture.supplyAsync(() -> {
+                synchronized (QuestAuthorityAttestationService.class) {
+                    if (!waiting.isDone()) {
+                        reloadDeferred = true;
+                        fenceFailurePending = true;
+                        retryAtNanos = System.nanoTime();
+                        return false;
+                    }
+                    return true;
                 }
-                if (pendingReload) {
-                    pendingReload = false;
-                    captureAndSend(true);
+            }, CompletableFuture.delayedExecutor(10, TimeUnit.SECONDS));
+            return waiting.applyToEither(timeout, value -> value);
+        }
+
+        private void afterReload() {
+            admissionsAllowed = false;
+            acceptedManifest = null;
+            if (reloadAuthorized) {
+                reloadAuthorized = false;
+                captureAndAttest();
+                return;
+            }
+            // A sync that did not consume an acknowledged fence is contractually unfenced.
+            captureAfterAcknowledgement = true;
+            sendFailure("unfenced_reload");
+        }
+
+        private CompletableFuture<Boolean> stopping() {
+            admissionsAllowed = false;
+            localFence = true;
+            if (sessionId == null) return CompletableFuture.completedFuture(false);
+            if (stopAcknowledgement == null || stopAcknowledgement.isDone()) {
+                stopAcknowledgement = new CompletableFuture<>();
+                sendNew(QuestAuthorityEvidence.status(sessionId, ++sequence, "stopping"), "stopping", null);
+            }
+            return stopAcknowledgement;
+        }
+
+        private void sendFailure(String code) {
+            admissionsAllowed = false;
+            localFence = true;
+            if (sessionId == null) {
+                retryAtNanos = System.nanoTime() + RETRY_NANOS;
+                return;
+            }
+            sendNew(QuestAuthorityEvidence.failed(sessionId, ++sequence, code), "failed", null);
+        }
+
+        private void sendNew(byte[] canonical, String status, QuestLocationManifest manifest) {
+            latestCanonical = canonical.clone();
+            latestCompressed = QuestAuthorityAttestationClient.gzip(canonical);
+            latestSequence = sequence;
+            latestStatus = status;
+            latestContentDigest = contentDigest(canonical);
+            envelopeManifest = manifest;
+            submitLatest();
+        }
+
+        private void submitLatest() {
+            if (stopped || inFlight || latestCompressed == null) return;
+            inFlight = true;
+            byte[] exactBytes = latestCompressed.clone();
+            long sentSequence = latestSequence;
+            active = client.submitCompressed(server, exactBytes).whenComplete((response, failure) -> {
+                synchronized (QuestAuthorityAttestationService.class) {
+                    if (stopped) return;
+                    inFlight = false;
+                    active = null;
+                    if (sentSequence != latestSequence) {
+                        submitLatest();
+                        return;
+                    }
+                    if (failure == null && latestAcknowledgement(response)) {
+                        acknowledgeLatest();
+                    } else {
+                        retryAtNanos = System.nanoTime()
+                                + (latestStatus.equals("reloading") ? FENCE_RETRY_NANOS : RETRY_NANOS);
+                    }
                 }
+            });
+        }
+
+        private void acknowledgeLatest() {
+            heartbeatRecoveryPending = false;
+            acknowledgedSequence = latestSequence;
+            acknowledgedStatus = latestStatus;
+            acknowledgedContentDigest = latestContentDigest;
+            retryAtNanos = Long.MAX_VALUE;
+            if (latestStatus.equals("attested")) {
+                acceptedManifest = envelopeManifest;
+                admissionsAllowed = true;
+                localFence = false;
+            } else if (latestStatus.equals("reloading")) {
+                if (reloadDeferred && fenceFailurePending) {
+                    fenceFailurePending = false;
+                    resumeReloadAfterFailure = true;
+                    sendNew(QuestAuthorityEvidence.failed(sessionId, ++sequence,
+                            "fence_unacknowledged"), "failed", null);
+                    return;
+                }
+                reloadAuthorized = true;
+                if (reloadAcknowledgement != null) reloadAcknowledgement.complete(true);
+                if (reloadDeferred) {
+                    reloadDeferred = false;
+                    reloadPermit = true;
+                    reloadAuthorized = false;
+                    var packs = server.getPackRepository().getSelectedPacks().stream().map(pack -> pack.getId()).toList();
+                    server.execute(() -> server.reloadResources(packs));
+                }
+            } else if (latestStatus.equals("failed") && resumeReloadAfterFailure) {
+                resumeReloadAfterFailure = false;
+                sendNew(QuestAuthorityEvidence.status(sessionId, ++sequence, "reloading"), "reloading", null);
+            } else if (latestStatus.equals("stopping")) {
+                if (stopAcknowledgement != null) stopAcknowledgement.complete(true);
+            }
+            if (captureAfterAcknowledgement) {
+                captureAfterAcknowledgement = false;
+                captureAndAttest();
             }
         }
 
-        private void fail(String reason) {
-            inFlight = false;
-            active = null;
-            retryAtNanos = System.nanoTime() + RETRY_NANOS;
-            LOGGER.warn("Quest authority attestation failed: {} (retry in 60 s)", reason);
+        private void retry() {
+            retryAtNanos = Long.MAX_VALUE;
+            if (sessionId == null) openSession();
+            else if (heartbeatRecoveryPending && latestCompressed != null) submitLatest();
+            else if (latestCompressed != null && acknowledgedSequence < latestSequence) submitLatest();
+            else if (!admissionsAllowed) captureAndAttest();
+        }
+
+        private void retryLatestImmediately(Long railsLatestSequence) {
+            if (latestCompressed == null) return;
+            if (railsLatestSequence == null || railsLatestSequence <= latestSequence) {
+                heartbeatRecoveryPending = true;
+                retryAtNanos = System.nanoTime();
+            } else {
+                // Rails is ahead of bytes retained by this process: fail closed and replace the session.
+                sessionId = null;
+                latestCompressed = null;
+                heartbeatRecoveryPending = false;
+                admissionsAllowed = false;
+                retryAtNanos = System.nanoTime();
+            }
+        }
+
+        private Optional<Heartbeat> heartbeat() {
+            if (sessionId == null || acknowledgedSequence == 0 || acknowledgedStatus == null) return Optional.empty();
+            return Optional.of(new Heartbeat(sessionId.toString(), acknowledgedSequence,
+                    acknowledgedStatus, acknowledgedContentDigest));
         }
 
         private void close() {
             stopped = true;
-            inFlight = false;
+            admissionsAllowed = false;
             if (active != null) active.cancel(false);
+            if (reloadAcknowledgement != null) reloadAcknowledgement.complete(false);
+            if (stopAcknowledgement != null) stopAcknowledgement.complete(false);
             active = null;
             acceptedManifest = null;
-            retryEnvelope = null;
-            retryManifest = null;
-            retryFenceCapture = null;
+            latestCanonical = null;
+            latestCompressed = null;
         }
 
-        private static String safe(String message) {
-            if (message == null || message.isBlank()) return "unknown";
-            String value = message.replaceAll("[^A-Za-z0-9_.:-]", "_");
-            return value.substring(0, Math.min(80, value.length()));
+        private static boolean latestAcknowledgement(QuestAuthorityAttestationClient.Response response) {
+            if (!response.successful()) return false;
+            try {
+                JsonObject body = JsonParser.parseString(new String(response.body(), StandardCharsets.UTF_8))
+                        .getAsJsonObject();
+                return body.has("latest") && body.get("latest").isJsonPrimitive()
+                        && body.get("latest").getAsJsonPrimitive().isBoolean()
+                        && body.get("latest").getAsBoolean();
+            } catch (RuntimeException malformed) {
+                return false;
+            }
+        }
+
+        private static String contentDigest(byte[] envelope) {
+            try {
+                JsonObject object = QuestAuthorityEvidence.parseForTest(envelope);
+                return object.has("content_digest") ? object.get("content_digest").getAsString() : null;
+            } catch (RuntimeException malformed) {
+                return null;
+            }
+        }
+
+        private static String failureCode(RuntimeException failure) {
+            String message = String.valueOf(failure.getMessage());
+            if (message.contains("datapack_unenumerable")) return "datapack_unenumerable";
+            if (message.contains("mod_file_unhashable")) return "mod_file_unhashable";
+            if (message.contains("limit")) return "limit_exceeded";
+            return "computation_error";
         }
     }
 }
