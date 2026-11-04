@@ -1,5 +1,7 @@
 # Patch 19 version policy
 
+Current flame presentation follow-up: [separate fireplace/oven profiles, native comparisons and qualification](fireplace-oven/flame-readability/QUALIFICATION.md). Version remains **0.1.9**. Final integrated identity is sealed by the existing gates and target `build/reports/flame-readability-delivery.json`; older hashes below remain historical.
+
 Current appliance follow-up: [three corrections, native recovery evidence and qualification](fireplace-oven/native-three-fixes/QUALIFICATION.md). Its final integrated provenance is emitted by the existing artifact identity gates; historical package records below keep their original hashes.
 
 The grain mill, malting and baking project retains0.1.9. Its current qualification and final local delivery record are described in [the grain/baking handoff](grain-mill-baking/FINAL_HANDOFF.md). Prior package identities below remain historical evidence.

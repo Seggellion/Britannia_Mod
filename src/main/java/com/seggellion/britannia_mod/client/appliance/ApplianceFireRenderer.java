@@ -39,6 +39,7 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
     private static final int LOG_SIDES = 6;
     private static final int COALS = 12;
     private final Map<ApplianceBlockEntity, ApplianceFireVisualState> visuals = new WeakHashMap<>();
+    private final double[] flamePoints = new double[ApplianceFireShape.RINGS * ApplianceFireShape.SIDES * 3];
 
     public ApplianceFireRenderer(BlockEntityRendererProvider.Context context) {}
 
@@ -60,7 +61,7 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
 
         ApplianceKind kind = part.variant.kind();
         Envelope envelope = ApplianceFireShape.envelope(kind, entity.geometryVersion);
-        Volume maximum = ApplianceFireShape.volume(kind, entity.geometryVersion, 10);
+        Volume maximum = ApplianceFireShape.woodVolume(kind, entity.geometryVersion);
         var atlas = Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS);
         TextureAtlasSprite bark = atlas.apply(BARK), end = atlas.apply(END), coal = atlas.apply(COAL);
         TextureAtlasSprite hotCoal = atlas.apply(HOT_COAL);
@@ -242,31 +243,44 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
         return 0xffff0000 | ((int) (100 + 68 * pulse) << 8) | (int) (14 + 26 * pulse);
     }
 
-    private static void flames(PoseStack.Pose pose, VertexConsumer vertices, TextureAtlasSprite fire,
+    private void flames(PoseStack.Pose pose, VertexConsumer vertices, TextureAtlasSprite fire,
             TextureAtlasSprite depth, Volume volume, double time, double seed) {
-        // Preserve the old level5 benchmark. Higher levels progressively remove transparent
-        // atlas headroom, filling the unchanged tapered envelope without crossing the lintel.
-        double fill = ApplianceFireShape.smooth((volume.intensity() - 5) / 5);
-        double topV = .25 * fill, bottomV = 1 - .02 * fill;
-        for (int tongue = 0; tongue < ApplianceFireShape.TONGUES; tongue++) {
-            if(ApplianceFireShape.tonguePresence(volume.intensity(),tongue,time,seed)<.003)continue;
-            TextureAtlasSprite sprite = tongue % 2 == 0 ? fire : depth;
-            for (int ring = 0; ring < ApplianceFireShape.RINGS - 1; ring++) {
-                double lower = ring / (double) (ApplianceFireShape.RINGS - 1);
-                double upper = (ring + 1) / (double) (ApplianceFireShape.RINGS - 1);
-                for (int side = 0; side < ApplianceFireShape.SIDES; side++) {
-                    int next = (side + 1) % ApplianceFireShape.SIDES;
-                    Point a = ApplianceFireShape.tonguePoint(volume, tongue, ring, side, time, seed);
-                    Point b = ApplianceFireShape.tonguePoint(volume, tongue, ring, next, time, seed);
-                    Point c = ApplianceFireShape.tonguePoint(volume, tongue, ring + 1, next, time, seed);
-                    Point d = ApplianceFireShape.tonguePoint(volume, tongue, ring + 1, side, time, seed);
-                    quad(pose, vertices, sprite, a, b, c, d,
-                            side / (double) ApplianceFireShape.SIDES, bottomV - (bottomV - topV) * lower,
-                            (side + 1) / (double) ApplianceFireShape.SIDES, bottomV - (bottomV - topV) * upper,
-                            0xffffffff, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+        double strength=ApplianceFireShape.smooth((volume.intensity()-1)/9);
+        double topV=volume.kind()==ApplianceKind.OVEN?.16+.14*strength:.10+.12*strength;
+        double bottomV=.98;
+        for(int tongue=0;tongue<ApplianceFireShape.TONGUES;tongue++){
+            if(ApplianceFireShape.tonguePresence(volume,tongue,time,seed)<.003)continue;
+            TextureAtlasSprite sprite=tongue%2==0?fire:depth;
+            for(int ring=0;ring<ApplianceFireShape.RINGS;ring++)for(int side=0;side<ApplianceFireShape.SIDES;side++)
+                ApplianceFireShape.writeTonguePoint(volume,tongue,ring,side,time,seed,flamePoints,(ring*ApplianceFireShape.SIDES+side)*3);
+            for(int ring=0;ring<ApplianceFireShape.RINGS-1;ring++){
+                double lower=ring/(double)(ApplianceFireShape.RINGS-1),upper=(ring+1)/(double)(ApplianceFireShape.RINGS-1);
+                for(int side=0;side<ApplianceFireShape.SIDES;side++){
+                    int next=(side+1)%ApplianceFireShape.SIDES;
+                    flameQuad(pose,vertices,sprite,(ring*ApplianceFireShape.SIDES+side)*3,(ring*ApplianceFireShape.SIDES+next)*3,
+                            ((ring+1)*ApplianceFireShape.SIDES+next)*3,((ring+1)*ApplianceFireShape.SIDES+side)*3,
+                            side/(double)ApplianceFireShape.SIDES,bottomV-(bottomV-topV)*lower,
+                            (side+1)/(double)ApplianceFireShape.SIDES,bottomV-(bottomV-topV)*upper);
                 }
             }
         }
+    }
+    private void flameQuad(PoseStack.Pose pose,VertexConsumer vertices,TextureAtlasSprite sprite,
+            int a,int b,int c,int d,double u0,double v0,double u1,double v1){
+        double abX=flamePoints[b]-flamePoints[a],abY=flamePoints[b+1]-flamePoints[a+1],abZ=flamePoints[b+2]-flamePoints[a+2];
+        double acX=flamePoints[c]-flamePoints[a],acY=flamePoints[c+1]-flamePoints[a+1],acZ=flamePoints[c+2]-flamePoints[a+2];
+        double nx=abY*acZ-abZ*acY,ny=abZ*acX-abX*acZ,nz=abX*acY-abY*acX;
+        double length=Math.sqrt(nx*nx+ny*ny+nz*nz);if(length<1e-10){nx=0;ny=1;nz=0;length=1;}
+        nx/=length;ny/=length;nz/=length;
+        flameVertex(pose,vertices,sprite,a,u0,v0,nx,ny,nz);flameVertex(pose,vertices,sprite,b,u1,v0,nx,ny,nz);
+        flameVertex(pose,vertices,sprite,c,u1,v1,nx,ny,nz);flameVertex(pose,vertices,sprite,d,u0,v1,nx,ny,nz);
+    }
+    private void flameVertex(PoseStack.Pose pose,VertexConsumer vertices,TextureAtlasSprite sprite,int p,double u,double v,double nx,double ny,double nz){
+        float atlasU=(float)(sprite.getU0()+u*(sprite.getU1()-sprite.getU0()));
+        float atlasV=(float)(sprite.getV0()+v*(sprite.getV1()-sprite.getV0()));
+        vertices.addVertex(pose,(float)flamePoints[p],(float)flamePoints[p+1],(float)flamePoints[p+2])
+                .setColor(0xffffffff).setUv(atlasU,atlasV).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT)
+                .setNormal(pose,(float)nx,(float)ny,(float)nz);
     }
 
     private static void triangle(PoseStack.Pose pose, VertexConsumer vertices, TextureAtlasSprite sprite,
