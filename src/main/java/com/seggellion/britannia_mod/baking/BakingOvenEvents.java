@@ -19,22 +19,16 @@ public final class BakingOvenEvents {
     private BakingOvenEvents() {}
     @SubscribeEvent(priority=EventPriority.HIGH)
     public static void interact(PlayerInteractEvent.RightClickBlock event) {
-        var level=event.getLevel();var player=event.getEntity();var pos=event.getPos();
-        boolean content=level.getBlockState(pos).is(BakingRegistry.CONTENT.get());
-        boolean ingredient=player.getMainHandItem().getItem() instanceof BakingPortionIdentity;
-        if(!content && !ingredient) return;
-        if(!content) {
-            if(!(level instanceof ServerLevel server)) return; // Client predicts only actual content; paid insertion stays server-owned.
-            if(ApplianceStructures.get(server).ovenAtCavity(pos.relative(event.getFace()))==null) return;
-        }
+        var level=event.getLevel();var player=event.getEntity();var hit=event.getHitVec();
+        if(!BakingOvenTarget.handles(level,player,hit))return;
         event.setCanceled(true);
         if(event.getHand()!=InteractionHand.MAIN_HAND || level.isClientSide) {event.setCancellationResult(InteractionResult.SUCCESS);return;}
         if(!(level instanceof ServerLevel server) || !(player instanceof ServerPlayer actor)) {event.setCancellationResult(InteractionResult.FAIL);return;}
-        var hit=new BlockHitResult(event.getHitVec().getLocation(),event.getFace(),pos,event.getHitVec().isInside());
-        boolean done=content && level.getBlockEntity(pos) instanceof BakingContentBlockEntity food
-                ?BakingOvenService.extract(actor,food,hit):BakingOvenService.insert(actor,pos.relative(event.getFace()),hit);
+        var e=BakingOvenTarget.resolve(server,hit);
+        boolean done=e!=null && BakingOvenService.use(actor,e,hit);
         event.setCancellationResult(done?InteractionResult.CONSUME:InteractionResult.FAIL);
     }
+
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void breaking(BlockEvent.BreakEvent event) {
         if(!(event.getLevel() instanceof ServerLevel level) || !event.getState().is(BakingRegistry.CONTENT.get())) return;

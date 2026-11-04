@@ -51,6 +51,7 @@ public final class ApplianceStructures extends SavedData {
     private final Map<UUID,Installation> installations = new LinkedHashMap<>();
     private final Map<BlockPos,UUID> membership = new HashMap<>();
     private final Map<BlockPos,UUID> ovenCavities = new HashMap<>();
+    private final Map<BlockPos,UUID> ovenAccess = new HashMap<>();
     private final Map<Long,Set<UUID>> skyColumns = new HashMap<>();
     private final Map<BlockPos,Set<UUID>> watched = new HashMap<>();
     private final ListTag rejected = new ListTag();
@@ -71,10 +72,11 @@ public final class ApplianceStructures extends SavedData {
     }
     /** Content remains ordinary space, separately indexed without hidden multiblock membership. */
     public Installation ovenAtCavity(BlockPos pos) {return installations.get(ovenCavities.get(pos));}
+    public Installation ovenAtAccess(BlockPos pos) {return installations.get(ovenAccess.get(pos));}
     public boolean add(Installation entry) {
         if (installations.containsKey(entry.id) || allPositions(entry).stream().anyMatch(p->installations.values().stream().anyMatch(e->allPositions(e).contains(p)))) return false;
         installations.put(entry.id,entry);entry.cells.keySet().forEach(p->membership.put(p,entry.id));
-        if(entry.variant.kind()==ApplianceKind.OVEN) ovenCavities.put(ApplianceCorrectedGeometry.cavity(entry.root,entry.facing,entry.geometryVersion),entry.id);
+        if(entry.variant.kind()==ApplianceKind.OVEN) {ovenCavities.put(ApplianceCorrectedGeometry.cavity(entry.root,entry.facing,entry.geometryVersion),entry.id);ovenAccess.put(ApplianceCorrectedGeometry.access(entry.root,entry.facing,entry.geometryVersion),entry.id);}
         skyPositions(entry).forEach(p->skyColumns.computeIfAbsent(column(p),k->new HashSet<>()).add(entry.id));
         ApplianceService.envelope(entry).forEach(p->watched.computeIfAbsent(p,k->new HashSet<>()).add(entry.id));
         setDirty();return true;
@@ -82,7 +84,7 @@ public final class ApplianceStructures extends SavedData {
     public void remove(Installation entry) {
         if (installations.remove(entry.id,entry)) {
             entry.cells.keySet().forEach(p->membership.remove(p,entry.id));
-            if(entry.variant.kind()==ApplianceKind.OVEN) ovenCavities.remove(ApplianceCorrectedGeometry.cavity(entry.root,entry.facing,entry.geometryVersion),entry.id);
+            if(entry.variant.kind()==ApplianceKind.OVEN) {ovenCavities.remove(ApplianceCorrectedGeometry.cavity(entry.root,entry.facing,entry.geometryVersion),entry.id);ovenAccess.remove(ApplianceCorrectedGeometry.access(entry.root,entry.facing,entry.geometryVersion),entry.id);}
             skyPositions(entry).forEach(p->{long key=column(p);Set<UUID> ids=skyColumns.get(key);if(ids!=null){ids.remove(entry.id);if(ids.isEmpty())skyColumns.remove(key);}});
             ApplianceService.envelope(entry).forEach(p->{Set<UUID> watchedIds=watched.get(p);if(watchedIds!=null){watchedIds.remove(entry.id);if(watchedIds.isEmpty())watched.remove(p);}});
             setDirty();

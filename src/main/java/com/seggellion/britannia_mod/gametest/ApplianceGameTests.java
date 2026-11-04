@@ -441,7 +441,7 @@ public final class ApplianceGameTests {
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true, batch="appliance-journal")
-    public static void journalAndFuelRoundtripPreserveDataAndLaterEditPreventsAnyRefund(GameTestHelper helper) {
+    public static void journalAndFuelRoundtripPreserveDataAndLaterEditReconcilesWithoutOverwriting(GameTestHelper helper) {
         try (Fixture f = new Fixture(helper)) {
             BlockPos roof = f.shaft(Direction.NORTH).above(2);
             f.level.setBlock(roof, BlockRegistry.SLATE_ROOF_FLAT.get().defaultBlockState()
@@ -479,13 +479,13 @@ public final class ApplianceGameTests {
                     "serialization test replaced live state with a detached test copy");
 
             f.level.setBlock(roof, Blocks.BLUE_WOOL.defaultBlockState(), Block.UPDATE_ALL);
-            check(e.status == ApplianceStructures.Status.DAMAGED && !root.fuel.ignited(),
+            check(e.dirty && !root.fuel.ignited() && !ApplianceService.validateWithBudget(f.level,e),
                     "later unrelated edit was not recorded as damage and extinguished");
             check(root.fuel.currentFuelTicks() == fuel.currentFuelTicks()
                             && root.fuel.queuedTinder() == fuel.queuedTinder(),
                     "damage consumed/replenished fuel or silently refunded its queue");
             f.click(f.owner, e.root, new ItemStack(Items.IRON_AXE));
-            check(f.data().byId(e.id) == e && e.status == ApplianceStructures.Status.DAMAGED
+            check(f.data().byId(e.id) == e
                             && f.level.getBlockState(roof).is(Blocks.BLUE_WOOL),
                     "unreconciled axe teardown overwrote later edit or declared clean success");
             check(count(f.owner, ApplianceRegistry.DEEDS.get(e.variant).get()) == 0
@@ -493,10 +493,27 @@ public final class ApplianceGameTests {
                     "damage/recovery case awarded a speculative deed or fuel refund");
             var damagedCopy = ApplianceStructures.load(f.data().save(new CompoundTag(), registries), registries);
             check(damagedCopy.byId(e.id) != null
-                            && damagedCopy.byId(e.id).status == ApplianceStructures.Status.DAMAGED
                             && damagedCopy.byId(e.id).cells.get(roof).roofData()
                                     .equals(e.cells.get(roof).roofData()),
                     "recovery journal lost status or displaced original roof payload");
+            var recovery=com.seggellion.britannia_mod.appliance.ApplianceRecovery.get(f.level);
+            recovery.tick(f.level);
+            check(f.data().byId(e.id)==null && f.level.getBlockState(roof).is(Blocks.BLUE_WOOL),
+                    "confirmed recovery left remnants or overwrote the foreign roof replacement");
+            check(count(f.owner,ApplianceRegistry.DEEDS.get(e.variant).get())==1
+                            && count(f.owner,ApplianceRegistry.TINDER.get())==1,
+                    "explicit paid receipts did not return exactly one deed and the one queued unit");
+            CompoundTag archived=null;
+            for(var raw:recovery.save(new CompoundTag(),registries).getList("Archive",net.minecraft.nbt.Tag.TAG_COMPOUND)){
+                var row=(CompoundTag)raw;if(row.getUUID("Id").equals(e.id))archived=row.getCompound("Original");
+            }
+            check(archived!=null && archived.getCompound("Installation").getList("Cells",net.minecraft.nbt.Tag.TAG_COMPOUND)
+                            .equals(savedJournal.getList("Installations",net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0).getList("Cells",net.minecraft.nbt.Tag.TAG_COMPOUND))
+                            && archived.getCompound("Controller").getInt("CurrentTicks")==fuel.currentFuelTicks(),
+                    "recovery archive lost displaced roof metadata or spent partial fuel state");
+            recovery.tick(f.level);
+            check(count(f.owner,ApplianceRegistry.DEEDS.get(e.variant).get())==1
+                            && count(f.owner,ApplianceRegistry.TINDER.get())==1,"repeated reconciliation duplicated refunds");
         }
         helper.succeed();
     }
@@ -543,7 +560,7 @@ public final class ApplianceGameTests {
             else if(fault==2)raw.putString("Installation","malformed identity retained");
             else raw.putString("FuelRecovery","malformed older recovery retained");
             root.loadWithComponents(raw,f.level.registryAccess());root.serverTick();
-            check(!root.fuel.ignited()&&e.status==ApplianceStructures.Status.DAMAGED,"Corrupt root stayed operable/lit");
+            check(!root.fuel.ignited()&&!ApplianceService.validateWithBudget(f.level,e),"Corrupt root stayed operable/lit");
             for(var row:e.cells.entrySet()){
                 var state=f.level.getBlockState(row.getKey());
                 if(state.hasProperty(AppliancePartBlock.VISUAL))check(state.getValue(AppliancePartBlock.VISUAL)!=ApplianceVisual.LIT,"Corrupt root left lit body part");

@@ -52,8 +52,8 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
         boolean burning = entity.effectsBurning() && Double.isFinite(units) && units > 0;
         long tick = entity.getLevel().getGameTime();
         ApplianceFireVisualState visual = visuals.computeIfAbsent(entity,
-                ignored -> new ApplianceFireVisualState(tick, units, burning));
-        visual.update(tick, units, burning);
+                ignored -> new ApplianceFireVisualState(tick, units, burning,entity.woodUnits()));
+        visual.update(tick, units, burning,entity.woodUnits());
         double wood = visual.woodUnits(partialTick);
         double intensity = visual.intensity(partialTick);
         if (wood <= 0 && intensity <= 0) return;
@@ -116,7 +116,7 @@ public final class ApplianceFireRenderer implements BlockEntityRenderer<Applianc
                     length * (log == 1 ? .95 : 1), baseRadius, (log - 1) * .075,
                     time, seed + log * 2.7);
         }
-        // Extra splits grow continuously rather than switching on whole logs at item thresholds.
+        // Extra splits use the authoritative discrete wood count; only flames interpolate.
         double second = ApplianceFireShape.smooth((units - 1) / 3);
         double secondRadius = (.045 + .050 * strength) * second;
         if (secondRadius > .00001) for (int log = 0; log < 2; log++) {

@@ -24,9 +24,33 @@ public final class BakingOvenService {
             && player.pick(player.blockInteractionRange(),1,false) instanceof BlockHitResult actual
             && actual.getBlockPos().equals(hit.getBlockPos()) && actual.getLocation().distanceToSqr(hit.getLocation())<.25;
     }
+    public static boolean use(ServerPlayer player,ApplianceStructures.Installation e,BlockHitResult hit) {
+        var level=player.serverLevel();
+        var cavity=ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion);
+        var access=ApplianceCorrectedGeometry.access(e.root,e.facing,e.geometryVersion);
+        if(!player.getMainHandItem().isEmpty()) {
+            for(var pos:List.of(cavity,access))if(!ApplianceService.available(level,pos) || !level.getBlockState(pos).isAir() || level.getBlockEntity(pos)!=null) {tell(player,"occupied");return false;}
+            return insert(player,cavity,hit);
+        }
+        if(ApplianceService.available(level,cavity) && level.getBlockEntity(cavity) instanceof BakingContentBlockEntity food)return extract(player,food,hit);
+        for(var pos:List.of(cavity,access))if(ApplianceService.available(level,pos)
+                && level.getBlockEntity(pos) instanceof com.seggellion.britannia_mod.grabbyhands.blockentity.GrabbyPlacedItemBlockEntity host
+                && host.grabbyState().grabbyManaged() && !host.grabbyPayload().isEmpty()) {
+            if(!physical(player,hit) || BakingOvenTarget.resolve(level,hit)!=e || !ApplianceService.canOperate(level,player,e)
+                    || !ApplianceService.authorizedEnvelope(level,player,e)) {tell(player,"unavailable");return false;}
+            var paid=host.grabbyPayload().copy();
+            var plan=BakingInventoryPlan.plan(BakingInventoryPlan.snapshot(player),player.getInventory().selected,player.getMainHandItem(),player.getOffhandItem(),List.of(paid));
+            if(plan.isEmpty() || !plan.get().apply(player,()->{
+                if(level.getBlockEntity(pos)!=host || !host.grabbyState().grabbyManaged() || !ItemStack.matches(host.grabbyPayload(),paid))return false;
+                host.detachGrabbyPayload();return true;
+            })) {tell(player,"inventory");return false;}
+            level.setBlock(pos,Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);tell(player,"extracted");return true;
+        }
+        tell(player,"unavailable");return false;
+    }
     public static boolean insert(ServerPlayer player,BlockPos cavity,BlockHitResult hit) {
         var level=player.serverLevel();var e=ApplianceStructures.get(level).ovenAtCavity(cavity);
-        if(e==null || !physical(player,hit) || !cavity.equals(hit.getBlockPos().relative(hit.getDirection()))
+        if(e==null || !physical(player,hit) || BakingOvenTarget.resolve(level,hit)!=e
                 || !player.canInteractWithBlock(cavity,0) || !ApplianceService.canOperate(level,player,e)
                 || !ApplianceService.authorizedEnvelope(level,player,e) || !ApplianceService.matchesAll(level,e)) {tell(player,"unavailable");return false;}
         if(!ApplianceService.available(level,cavity) || !level.getBlockState(cavity).isAir() || level.getBlockEntity(cavity)!=null) {tell(player,"occupied");return false;}
@@ -39,7 +63,7 @@ public final class BakingOvenService {
         var plan=BakingInventoryPlan.plan(BakingInventoryPlan.snapshot(player),player.getInventory().selected,main,player.getOffhandItem(),List.of());
         if(plan.isEmpty()) return false;
         var old=level.getBlockState(cavity);var snapshot=BlockSnapshot.create(level.dimension(),level,cavity);
-        if(!level.setBlock(cavity,BakingRegistry.CONTENT.get().defaultBlockState(),Block.UPDATE_ALL)
+        if(!level.setBlock(cavity,BakingRegistry.CONTENT.get().defaultBlockState().setValue(BakingContentBlock.FACING,e.facing),Block.UPDATE_ALL)
                 || !(level.getBlockEntity(cavity) instanceof BakingContentBlockEntity food)) return false;
         var veto=new BlockEvent.EntityPlaceEvent(snapshot,level.getBlockState(hit.getBlockPos()),player);NeoForge.EVENT_BUS.post(veto);
         boolean committed=!veto.isCanceled() && level.getBlockEntity(cavity)==food && ApplianceService.canOperate(level,player,e)
@@ -53,7 +77,7 @@ public final class BakingOvenService {
     }
     public static boolean extract(ServerPlayer player,BakingContentBlockEntity food,BlockHitResult hit) {
         var level=player.serverLevel();var e=ApplianceStructures.get(level).ovenAtCavity(food.getBlockPos());
-        if(!player.getMainHandItem().isEmpty() || !physical(player,hit) || !hit.getBlockPos().equals(food.getBlockPos())
+        if(!player.getMainHandItem().isEmpty() || !physical(player,hit) || BakingOvenTarget.resolve(level,hit)!=e
                 || !food.hasPaidPayload() || e==null || !e.id.equals(food.oven) || !ApplianceService.canOperate(level,player,e)
                 || !ApplianceService.authorizedEnvelope(level,player,e)) {tell(player,"unavailable");return false;}
         settle(food);var paid=food.payload();var outputs=outputs(paid);
@@ -92,6 +116,13 @@ public final class BakingOvenService {
     public static void wake(ServerLevel level,ApplianceStructures.Installation e) {
         if(e.variant.kind()!=ApplianceKind.OVEN) return;var pos=ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion);
         if(ApplianceService.available(level,pos) && level.getBlockEntity(pos) instanceof BakingContentBlockEntity) level.scheduleTick(pos,BakingRegistry.CONTENT.get(),1);
+    }
+    public static boolean recoverInstallation(BakingContentBlockEntity food,java.util.UUID oven) {
+        if(!oven.equals(food.oven) || !food.hasPaidPayload())return false;
+        refund(food);
+        if(food.hasPaidPayload())return false;
+        if(food.getLevel() instanceof ServerLevel level && level.getBlockEntity(food.getBlockPos())==food)level.setBlock(food.getBlockPos(),Blocks.AIR.defaultBlockState(),Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE|Block.UPDATE_SUPPRESS_DROPS);
+        return true;
     }
     public static void refund(BakingContentBlockEntity food) {
         if(!(food.getLevel() instanceof ServerLevel level) || !food.hasPaidPayload()) return;

@@ -78,10 +78,10 @@ class ApplianceFireVisualTest {
         active.update(90, 2.3, true);
         assertEquals(2.3, active.intensity(0), EPSILON);
         assertEquals(2.3, active.intensity(1), EPSILON);
-        assertEquals(2.3, active.woodUnits(.5f), EPSILON);
+        assertEquals(3, active.woodUnits(.5f), EPSILON);
         var cold = new ApplianceFireVisualState(90, 2.3, false);
         assertEquals(0, cold.intensity(1));
-        assertEquals(2.3, cold.woodUnits(1), EPSILON);
+        assertEquals(3, cold.woodUnits(1), EPSILON);
     }
 
     @Test
@@ -123,16 +123,22 @@ class ApplianceFireVisualTest {
     }
 
     @Test
-    void coldStokingGrowsThePileGraduallyWithoutCreatingFireOrReserveLevelsAboveTen() {
-        var visual = new ApplianceFireVisualState(10, .4, false);
-        visual.update(11, .8, false);
-        assertEquals(.44, visual.woodUnits(1), EPSILON);
-        assertEquals(0, visual.intensity(1));
-        var reserve = new ApplianceFireVisualState(10, 64, true);
-        assertEquals(10, reserve.intensity(1));
-        assertEquals(10, reserve.woodUnits(1));
-        reserve.update(11, 63.9, true);
-        assertEquals(10, reserve.intensity(1));
+    void acceptedStokingSnapsEvenWithinTheSameTickWhileFlamesRemainContinuous() {
+        var visual = new ApplianceFireVisualState(10, 2.4, true, 3);
+        visual.update(10, 3.4, true, 4);
+        for(float partial:new float[]{0,.1f,.5f,1}) assertEquals(4,visual.woodUnits(partial));
+        assertEquals(2.4,visual.intensity(1),EPSILON);
+        visual.update(10, 4.4, true, 5);
+        assertEquals(5,visual.woodUnits(0));
+        visual.update(11, 4.4, true, 5);
+        assertEquals(2.44,visual.intensity(1),EPSILON);
+        visual.update(11, 4.3, true, 5); // no accepted addition and no false growth
+        assertEquals(5,visual.woodUnits(.5f));
+        visual.update(1, 1.1, false, 2); // reload/time discontinuity
+        assertEquals(2,visual.woodUnits(0));assertEquals(0,visual.intensity(1));
+        var late=new ApplianceFireVisualState(900,9.1,true,10);
+        assertEquals(10,late.woodUnits(0));assertEquals(9.1,late.intensity(0));
+        late.update(901,9.1,true,10);assertEquals(10,late.woodUnits(1));
     }
 
     @Test

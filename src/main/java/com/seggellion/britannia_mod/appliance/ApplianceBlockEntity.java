@@ -54,6 +54,7 @@ public final class ApplianceBlockEntity extends BlockEntity {
             if(!ApplianceService.validateWithBudget(server,e))fuel.extinguish();
             ApplianceService.refresh(server,e,fuel.ignited());
         }
+        if(Math.floorMod(server.getGameTime()+installationId.hashCode(),100)==0)ApplianceRecovery.schedule(server,e.id);
         boolean burning=fuel.ignited();boolean wood=fuel.hasWood();
         boolean valid=e.status==ApplianceStructures.Status.COMMITTED&&!e.dirty;
         if(burning && (e.dirty||server.getGameTime()-e.lastValidation>=100)) {
@@ -61,9 +62,11 @@ public final class ApplianceBlockEntity extends BlockEntity {
             if(!valid)fuel.extinguish();
         }
         if(fuel.tick(valid))setChanged();
+        ApplianceRecovery.get(server).capture(server,e);
         int fire=ApplianceHeat.fireLevel(fuel);
         if(burning!=fuel.ignited()||wood!=fuel.hasWood()||lastFireLevel!=fire) {lastFireLevel=fire;setChanged();ApplianceService.refresh(server,e,fuel.ignited());synchronize();}
     }
+    public int woodUnits(){return invalidFuel?0:Math.min(10,fuel.queuedTinder()+(fuel.currentFuelTicks()>0?1:0));}
     public int fireLevel(){return ApplianceHeat.fireLevel(fuel);}
     public double heatOutput01(){return ApplianceHeat.heatOutput01(fuel);}
     public long remainingActiveTicks(){return fuel.remainingActiveTicks();}
@@ -78,7 +81,10 @@ public final class ApplianceBlockEntity extends BlockEntity {
         return net.neoforged.neoforge.client.model.data.ModelData.builder().with(ApplianceRenderData.PROPERTY,new ApplianceRenderData(java.util.List.of(geometryPiece==null?ApplianceCorrectedGeometry.rootPiece(r.variant.kind(),geometryVersion):geometryPiece),getBlockState().getValue(AppliancePartBlock.FACING),net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),new CompoundTag())).build();
     }
     public void synchronize() {
-        setChanged();if(level!=null)level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),Block.UPDATE_CLIENTS);
+        setChanged();if(level instanceof ServerLevel server && installationId!=null) {
+            var e=ApplianceStructures.get(server).byId(installationId);if(e!=null)ApplianceRecovery.get(server).capture(server,e);
+        }
+        if(level!=null)level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),Block.UPDATE_CLIENTS);
     }
     @Override protected void saveAdditional(CompoundTag t,HolderLookup.Provider p) {
         super.saveAdditional(t,p);if(installationId!=null)t.putUUID("Installation",installationId);

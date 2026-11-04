@@ -101,9 +101,27 @@ public final class ApplianceEvents {
     public void neighbor(BlockEvent.NeighborNotifyEvent event){if(event.getLevel() instanceof ServerLevel l)ApplianceService.dirtyNear(l,event.getPos());}
     @SubscribeEvent
     public void unloaded(ChunkEvent.Unload event){
-        if(event.getLevel() instanceof ServerLevel l)for(var e:ApplianceStructures.get(l).all())
+        if(event.getLevel() instanceof ServerLevel level)for(var e:ApplianceStructures.get(level).all())
             if(ApplianceStructures.allPositions(e).stream().anyMatch(p->(p.getX()>>4)==event.getChunk().getPos().x&&(p.getZ()>>4)==event.getChunk().getPos().z)){
-                e.dirty=true;ApplianceBlockEntity root=ApplianceService.controller(l,e);if(root!=null){root.fuel.extinguish();root.synchronize();}ApplianceService.refresh(l,e,false);
+                e.dirty=true;
+                // Never call Level.getBlockState/getBlockEntity or publish block updates here:
+                // during unload those APIs can re-ticket the draining chunk indefinitely.
+                var rootChunk=event.getChunk().getPos().equals(new net.minecraft.world.level.ChunkPos(e.root))
+                        ?event.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk?chunk:null
+                        :level.getChunkSource().getChunkNow(e.root.getX()>>4,e.root.getZ()>>4);
+                if(rootChunk!=null && rootChunk.getBlockEntities().get(e.root) instanceof ApplianceBlockEntity root && e.id.equals(root.installationId)) {
+                    root.fuel.extinguish();rootChunk.setUnsaved(true);
+                }
+                ApplianceRecovery.deferExtinguish(level,e.id);
             }
     }
+
+    @SubscribeEvent public void loaded(ChunkEvent.Load event) {
+        if(event.getLevel() instanceof ServerLevel level)for(var e:ApplianceStructures.get(level).all())
+            if(e.cells.keySet().stream().anyMatch(p->(p.getX()>>4)==event.getChunk().getPos().x&&(p.getZ()>>4)==event.getChunk().getPos().z))ApplianceRecovery.schedule(level,e.id);
+    }
+    @SubscribeEvent public void reconcile(net.neoforged.neoforge.event.tick.LevelTickEvent.Post event) {
+        if(event.getLevel() instanceof ServerLevel level)ApplianceRecovery.get(level).tick(level);
+    }
+
 }

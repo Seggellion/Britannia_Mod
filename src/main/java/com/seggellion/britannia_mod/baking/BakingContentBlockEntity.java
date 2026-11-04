@@ -42,7 +42,9 @@ public final class BakingContentBlockEntity extends BlockEntity {
         if(level instanceof ServerLevel server) {var chunk=server.getChunkSource().getChunkNow(worldPosition.getX()>>4,worldPosition.getZ()>>4);if(chunk!=null) chunk.setUnsaved(true);}
     }
     void synchronize() {setChanged();if(level!=null) level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),Block.UPDATE_CLIENTS);}
-    @Override public void onLoad() {super.onLoad();if(level instanceof ServerLevel server) {lastHeatTick=level.getGameTime();server.scheduleTick(worldPosition,getBlockState().getBlock(),1);}}
+    @Override public void onLoad() {super.onLoad();if(level instanceof ServerLevel server) {lastHeatTick=level.getGameTime();var e=com.seggellion.britannia_mod.appliance.ApplianceStructures.get(server).ovenAtCavity(worldPosition);
+        if(e!=null && e.id.equals(oven) && getBlockState().getValue(BakingContentBlock.FACING)!=e.facing)server.setBlock(worldPosition,getBlockState().setValue(BakingContentBlock.FACING,e.facing),Block.UPDATE_CLIENTS);
+        server.scheduleTick(worldPosition,getBlockState().getBlock(),1);}}
     @Override protected void saveAdditional(CompoundTag tag,HolderLookup.Provider registries) {
         super.saveAdditional(tag,registries);
         if(recovery!=null) {tag.put("Recovery",recovery.copy());return;}
