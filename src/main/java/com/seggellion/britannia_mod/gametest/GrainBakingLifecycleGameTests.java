@@ -78,20 +78,18 @@ public final class GrainBakingLifecycleGameTests {
                     check(row.getLong("Root")==pos.asLong() && row.getUUID("Id").equals(entry.id)
                             && row.getUUID("Creator").equals(entry.creator) && row.getUUID("House").equals(entry.house)
                             && row.getLong("Epoch")==entry.epoch,"Restart replaced installation/creator/house/epoch identity");
-                    check(row.getCompound("Contents").equals(entry.contents.save(level.registryAccess())),"Restart changed exact stacks, elapsed work or captured result");
+                    var expectedContents=MillContents.load(row.getCompound("Contents"),level.registryAccess());expectedContents.cancelAttempt();
+                    check(expectedContents.save(level.registryAccess()).equals(entry.contents.save(level.registryAccess())),"Restart failed exact cancellation or pending-output preservation");
                     check(MillService.matchesAll(level,entry) && entry.id.equals(((MillBlockEntity)level.getBlockEntity(pos)).installationId),"Restart lost member/root UUIDs");
-                    if(slot==0) {
-                        var captured=entry.contents.job().orElseThrow().result();MillService.scheduledTick(level,pos);
-                        check(!entry.contents.busy() && ItemStack.matches(captured,entry.contents.output()),"Restarted tick99 did not settle once at100");
-                    } else if(slot==1) {
+                    if(slot<2) {
                         MillService.scheduledTick(level,pos);MillService.scheduledTick(level,pos);
-                        check(entry.contents.job().orElseThrow().elapsed()==43 && entry.contents.output().isEmpty(),"Restarted malt/grist resumed more than once");
-                    }
-                    if(slot!=1) {
-                        var product=entry.contents.output();owner.setShiftKeyDown(true);MillService.interact(owner,pos,Vec3.atCenterOf(pos));
-                        MillService.interact(owner,pos,Vec3.atCenterOf(pos));
-                        check(BakingInventoryPlan.snapshot(owner).stream().filter(s->s.is(product.getItem())).mapToInt(ItemStack::getCount).sum()==1
-                                && entry.contents.output().isEmpty(),"Restart extraction duplicated/lost a completed bag");
+                        check(!entry.contents.busy() && entry.contents.storedCount()==11 && entry.contents.output().isEmpty(),"Restart resumed stale player work or lost original eleven inputs");
+                    } else {
+                        var product=entry.contents.output();check(!product.isEmpty(),"Earned pending output missing");
+                        check(MillService.dispense(level,entry),"Restart did not automatically deliver earned output");
+                        for(int i=0;i<10;i++)MillService.scheduledTick(level,pos);
+                        var drops=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(pos).inflate(4));
+                        check(drops.size()==1 && ItemStack.matches(product,drops.getFirst().getItem()) && entry.contents.empty(),"Restart output duplicated/lost");
                     }
                     data.setDirty();
                 }
@@ -99,7 +97,7 @@ public final class GrainBakingLifecycleGameTests {
         }
         // Disconnect before a player-watch tick can add simulation tickets to the remote fixtures.
         level.getServer().saveEverything(false,true,true);
-        System.out.println("GRAIN_BAKING_REAL_JVM_LIFECYCLE phase="+phase+" installations=3 elapsed=99/42/completed schema=1");
+        System.out.println("GRAIN_BAKING_REAL_JVM_LIFECYCLE phase="+phase+" installations=3 legacy_attempts=99/42_cancelled completed_output=once schema=1");
         h.succeed();
     }
     private static final class Expected extends SavedData {

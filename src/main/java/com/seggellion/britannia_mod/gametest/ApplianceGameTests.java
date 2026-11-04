@@ -205,7 +205,7 @@ public final class ApplianceGameTests {
             ItemStack tinder = new ItemStack(ApplianceRegistry.TINDER.get(), 3);
             f.click(f.owner, f.root, tinder);
             check(tinder.getCount() == 2 && root.fuel.queuedTinder() == 1,
-                    "native loading did not consume precisely one tinder");
+                    "native loading did not consume precisely one kindling");
             check(f.level.getBlockState(f.root).getValue(AppliancePartBlock.VISUAL) == ApplianceVisual.LOADED,
                     "loaded wood state did not synchronize before ignition");
             ItemStack offhandTinder = new ItemStack(ApplianceRegistry.TINDER.get(), 2);
@@ -413,13 +413,13 @@ public final class ApplianceGameTests {
             check(f.owner.getOffhandItem().getCount() == 2
                             && count(f.owner, ApplianceRegistry.TINDER.get()) == 1
                             && axe.getDamageValue() == 1,
-                    "wood+axe main/offhand sequence did not create exactly one tinder/durability use"
+                    "wood+axe main/offhand sequence did not create exactly one kindling/durability use"
                             + "; eligibleBefore=" + eligibleBefore
                             + "; tag=" + f.owner.getOffhandItem().is(com.seggellion.britannia_mod.appliance.ApplianceEvents.TINDER_WOOD)
                             + "; wood=" + f.owner.getOffhandItem().getCount()
                             + "; axeDamage=" + axe.getDamageValue()
                             + "; currentAxeDamage=" + f.owner.getMainHandItem().getDamageValue()
-                            + "; tinder=" + count(f.owner, ApplianceRegistry.TINDER.get())
+                            + "; kindling=" + count(f.owner, ApplianceRegistry.TINDER.get())
                             + "; beforeRay=" + beforeRay + "; currentRay=" + rayDescription(f.owner)
                             + "; mode=" + f.owner.gameMode.getGameModeForPlayer()
                             + "; creative=" + f.owner.isCreative()
@@ -432,10 +432,10 @@ public final class ApplianceGameTests {
             f.owner.setOldPosAndRot();
             clickFace(f, f.owner, log, Direction.NORTH, axe);
             check(f.level.getBlockState(log).is(Blocks.STRIPPED_OAK_LOG),
-                    "tinder input handler intercepted ordinary native axe stripping");
+                    "kindling input handler intercepted ordinary native axe stripping");
             check(f.owner.getOffhandItem().getCount() == 2
                             && count(f.owner, ApplianceRegistry.TINDER.get()) == 1,
-                    "block stripping also consumed wood or created tinder");
+                    "block stripping also consumed wood or created kindling");
         }
         helper.succeed();
     }
@@ -581,7 +581,7 @@ public final class ApplianceGameTests {
                 if(drop.getItem().is(ApplianceRegistry.DEEDS.get(e.variant).get()))deeds+=drop.getItem().getCount();
                 if(drop.getItem().is(ApplianceRegistry.TINDER.get()))tinder+=drop.getItem().getCount();
             }
-            check(deeds==1&&tinder==62,"Full inventory did not receive exactly one deed and queued plus migrated pending tinder as controlled drops");
+            check(deeds==1&&tinder==62,"Full inventory did not receive exactly one deed and queued plus migrated pending kindling as controlled drops");
             f.click(f.owner,f.root,new ItemStack(Items.IRON_AXE));
             check(payoutDrops(f).size()==2,"Repeated full-inventory teardown duplicated drops");
             payoutDrops(f).forEach(net.minecraft.world.entity.item.ItemEntity::discard);
@@ -689,13 +689,13 @@ public final class ApplianceGameTests {
     public static void realStokingAndExactExhaustionDriveAuthoritativeLevelAndHeat(GameTestHelper helper){
         try(Fixture f=new Fixture(helper)){
             var e=f.install(ApplianceVariant.SANDSTONE_OVEN,Direction.NORTH);var root=controller(f,e);
-            f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));check(root.fireLevel()==0&&root.fuel.hasWood()&&!ApplianceService.smoking(f.level.getBlockState(e.terminal)),"Cold tinder produced heat/smoke");
+            f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));check(root.fireLevel()==0&&root.fuel.hasWood()&&!ApplianceService.smoking(f.level.getBlockState(e.terminal)),"Cold kindling produced heat/smoke");
             f.click(f.owner,e.root,new ItemStack(Items.FLINT_AND_STEEL));check(root.fireLevel()==1&&root.fuel.currentFuelTicks()==2400,"First unit lost its exact initial duration");
             for(int i=0;i<4;i++)f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));
             check(root.fireLevel()==5&&Math.abs(root.heatOutput01()-.5)<1e-9,"Stoking did not reach fuel-derived5");
             for(int i=0;i<5;i++)f.click(f.owner,e.root,new ItemStack(ApplianceRegistry.TINDER.get()));
             check(root.fuel.queuedTinder()==9&&root.fireLevel()==10&&root.heatOutput01()==1,"Reserve lost fuel or exceeded safe10");
-            ItemStack excess=new ItemStack(ApplianceRegistry.TINDER.get());f.click(f.owner,e.root,excess);check(excess.getCount()==1&&root.fuel.queuedTinder()==9,"Capacity refusal consumed tinder");
+            ItemStack excess=new ItemStack(ApplianceRegistry.TINDER.get());f.click(f.owner,e.root,excess);check(excess.getCount()==1&&root.fuel.queuedTinder()==9,"Capacity refusal consumed kindling");
             root.fuel=ApplianceFuel.restore(0,1,true);root.synchronize();ApplianceService.refresh(f.level,e,true);
             check(root.fireLevel()==1&&ApplianceService.smoking(f.level.getBlockState(e.terminal)),"Last live tick extinguished early");
             root.serverTick();check(root.fireLevel()==0&&root.heatOutput01()==0&&!root.fuel.hasWood()&&!ApplianceService.smoking(f.level.getBlockState(e.terminal))&&f.level.getBlockState(e.root).getValue(com.seggellion.britannia_mod.appliance.ApplianceRootBlock.FIRE_LEVEL)==0,"Exact exhaustion left effects or spent wood");
@@ -829,7 +829,7 @@ public final class ApplianceGameTests {
             check(saved.getInt("FuelSchema")==ApplianceFuel.SCHEMA&&saved.getInt("PendingTinder")==54,"Migration claim did not persist");
             root.loadWithComponents(saved,f.level.registryAccess());root.serverTick();
             var stranger=f.stranger();stranger.setShiftKeyDown(true);f.click(stranger,f.root,ItemStack.EMPTY);
-            check(root.fuel.pendingTinder()==54&&count(stranger,ApplianceRegistry.TINDER.get())==0,"Foreign owner claimed pending tinder");
+            check(root.fuel.pendingTinder()==54&&count(stranger,ApplianceRegistry.TINDER.get())==0,"Foreign owner claimed pending kindling");
             f.owner.setShiftKeyDown(true);f.click(f.owner,f.root,ItemStack.EMPTY);f.owner.setShiftKeyDown(false);
             check(root.fuel.pendingTinder()==0&&count(f.owner,ApplianceRegistry.TINDER.get())==54&&root.fuel.currentFuelTicks()==1729,"Owner claim changed active fuel or paid wrong amount");
             f.owner.getInventory().setItem(1,f.owner.getMainHandItem().copy());f.owner.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
@@ -880,12 +880,12 @@ public final class ApplianceGameTests {
             check(held.getCount()==2&&root.fuel.remainingActiveTicks()==24000&&root.fireLevel()==0
                     &&!ApplianceService.smoking(f.level.getBlockState(e.terminal)),"Ten cold units did not fit exactly");
             f.click(f.owner,e.root,held);f.click(f.owner,e.root,held);
-            check(held.getCount()==2&&root.fuel.queuedTinder()==10,"Repeated excess main-hand action consumed tinder");
+            check(held.getCount()==2&&root.fuel.queuedTinder()==10,"Repeated excess main-hand action consumed kindling");
             f.owner.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
             ItemStack off=new ItemStack(ApplianceRegistry.TINDER.get(),2);f.owner.setItemInHand(InteractionHand.OFF_HAND,off);
             f.owner.gameMode.useItemOn(f.owner,f.level,off,InteractionHand.OFF_HAND,
                     new BlockHitResult(Vec3.atLowerCornerOf(e.root).add(.5,.125,0),Direction.NORTH,e.root,false));
-            check(off.getCount()==2&&root.fuel.remainingActiveTicks()==24000,"Off-hand excess consumed tinder");
+            check(off.getCount()==2&&root.fuel.remainingActiveTicks()==24000,"Off-hand excess consumed kindling");
             var saved=root.saveWithoutMetadata(f.level.registryAccess());
             saved.putInt("FuelSchema",2);saved.putInt("Queued",3);saved.putInt("CurrentTicks",3000);
             saved.putInt("PendingTinder",60);saved.putBoolean("Ignited",false);
@@ -1156,6 +1156,9 @@ public final class ApplianceGameTests {
             var e=f.data().at(f.root);check(e.geometryVersion==2,"Legacy fixture did not use actual geometry2 members");
             ItemStack axe=new ItemStack(Items.IRON_AXE);
             for(BlockPos member:e.cells.keySet()) {
+                f.owner.setGameMode(GameType.CREATIVE);
+                check(!f.owner.gameMode.destroyBlock(member)&&ApplianceService.matchesAll(f.level,e),"Legacy structural member allowed Creative destruction");
+                f.owner.setGameMode(GameType.ADVENTURE);
                 f.owner.setPos(member.getX()+.5,member.getY(),member.getZ()-2);
                 clickFace(f,f.owner,member,Direction.NORTH,axe);
                 var session=GrabbyDestructionSessions.pending(f.owner.getUUID()).orElseThrow();

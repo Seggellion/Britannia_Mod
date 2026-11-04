@@ -31,7 +31,7 @@ public final class ApplianceFuel {
         }
         public Snapshot {
             validate(queuedTinder, currentFuelTicks, ignited);
-            if (pendingTinder < 0 || pendingTinder > MAX_PENDING_TINDER) throw new IllegalArgumentException("Invalid pending tinder claim");
+            if (pendingTinder < 0 || pendingTinder > MAX_PENDING_TINDER) throw new IllegalArgumentException("Invalid pending kindling claim");
         }
         public long remainingActiveTicks() { return remainingTicks(queuedTinder, currentFuelTicks); }
     }
@@ -191,7 +191,7 @@ public final class ApplianceFuel {
                 || current < 0 || current > TICKS_PER_TINDER
                 || remainingTicks(queued, current) > MAX_ACTIVE_TICKS
                 || ignited && current == 0) {
-            throw new IllegalArgumentException("Invalid appliance tinder state");
+            throw new IllegalArgumentException("Invalid appliance kindling state");
         }
     }
 }

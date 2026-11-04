@@ -40,6 +40,6 @@ public final class MillEvents {
         if(event.getLevel() instanceof ServerLevel level) MillService.chunkUnloaded(level,event.getChunk().getPos());
     }
     @SubscribeEvent public void tick(LevelTickEvent.Post event) {
-        if(event.getLevel() instanceof ServerLevel level) MillService.recoverTick(level);
+        if(event.getLevel() instanceof ServerLevel level) {MillHoldSessions.tick(level);MillService.recoverTick(level);}
     }
 }

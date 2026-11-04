@@ -1,5 +1,7 @@
 # Grain mill, malting and baking delivery
 
+This records the original delivery at `bd6ec4ac`. Its click-start, manual-output and paused-job observations are historical. The owner's subsequent seven corrections and current qualification/integration status are recorded in [NATIVE_FIXES_STATUS.md](NATIVE_FIXES_STATUS.md).
+
 All M0-M8 feature gates pass on NeoForge1.21.1/21.1.72, retaining version0.1.9, local Patch19 ancestry and saved identities. The custom-soil wheat marker identifies Britannia Wheat without replacing the vanilla item. Ten sheaves produce one20-portion flour bag and twenty successful loaves. Pitcher water is two bowl equivalents with retained2->1->0 contents. Malting uses the paid original water bowl,6000 rest ticks and1200 heated ticks; the shared one-item oven preserves exact exposure.
 
 | Milestone | Result |
@@ -17,3 +19,10 @@ Validation:4665 unit tests in579 suites,zero failures/errors,23 skips in the cle
 Clean feature package identity is retained in [its audit](evidence/m8-clean-feature-package.json). Every one of2963 production class hashes and69 visual-resource hashes matches the qualified native runtime. Seven English action bars were shortened after small-window review; geometry/gameplay/help remained unchanged. Development fixtures are excluded from the deployable jar.
 
 The final integration target is local `patch-19`. Its HEAD-bound `build/libs/britannia_mod-0.1.9-all.jar`, SHA256, clean embedded provenance, unit aggregate, native binding and feature inclusion are recorded in that worktree's generated `build/reports/grain-baking-delivery.json`. The preceding feature artifact is historical; the final delivery uses this new patch19 build. No remote push, publishing or deployment is part of this delivery. Patch18 remains untouched.
+
+
+## Native-test correction handoff
+
+The current owner controls and seven corrections are recorded in [NATIVE_FIXES_STATUS.md](NATIVE_FIXES_STATUS.md): protected structures, accurate ignition diagnostics, Kindling wording, tap-to-open oak view, six-tick recognition plus100 active milling ticks, exact incomplete refunds and automatic paid bag delivery. Original recipes, twenty-portion flour, two-portion pitchers, identities, model and0.1.9 remain unchanged. Current native evidence is under `evidence/native-fixes`; the earlier delivery above is historical.
+
+The clean feature artifact at `af571ceed28392110f4d6e96382fdf8c48ed0c96` passes normal `clean build verifyDeployableJar artifactIdentity`. It matches all2979 native-qualified production classes and70 checked resources, bundles both runtime dependencies, excludes development fixtures and carries `git.dirty=false`. Its package evidence is in `evidence/native-fixes/feature-package`. Final integrated Patch19 HEAD, merge/ancestry checks, actual final JAR path/SHA256 and provenance are emitted in the verified Patch19 checkout's `build/reports/native-fixes-delivery.json`; this final-HEAD identity is generated outside tracked source to avoid changing the source HEAD by recording its own artifact hash. No remote push or deployment is part of the delivery.

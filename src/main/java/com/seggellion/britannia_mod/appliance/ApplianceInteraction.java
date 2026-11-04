@@ -25,19 +25,25 @@ public final class ApplianceInteraction {
         if(level.isClientSide)return ItemInteractionResult.SUCCESS;
         if(!(actor instanceof ServerPlayer player)||!(level instanceof ServerLevel server)||!player.canInteractWithBlock(pos,0))return ItemInteractionResult.FAIL;
         ApplianceStructures.Installation e=ApplianceStructures.get(server).at(pos);
-        if(e==null||!ApplianceService.canOperate(server,player,e)){ApplianceService.tell(player,"Only the house owner or current admin creator may use this.");return ItemInteractionResult.FAIL;}
+        if(e==null){ApplianceService.tell(player,"This member has no usable installation journal. Preserve the world and ask an administrator to inspect its original saved data.");return ItemInteractionResult.FAIL;}
+        if(e!=null&&e.status==ApplianceStructures.Status.DAMAGED){ApplianceService.tell(player,"This installation is damaged. Preserve its saved journal and ask an administrator to inspect the missing or changed members before removal; adding fuel cannot repair it.");return ItemInteractionResult.FAIL;}
+        if(e.status!=ApplianceStructures.Status.COMMITTED){ApplianceService.tell(player,"This saved installation is awaiting placement or removal reconciliation; its contents are preserved.");return ItemInteractionResult.FAIL;}
+        if(!ApplianceService.available(server,e.root)){ApplianceService.tell(player,"The controller chunk is unloaded. Retry when the whole installation is loaded; fuel is preserved.");return ItemInteractionResult.FAIL;}
+        if(!(server.getBlockEntity(e.root) instanceof ApplianceBlockEntity root)||!e.id.equals(root.installationId)){ApplianceService.tell(player,"The saved controller identity differs or is missing. Preserve the journal and ask an administrator to inspect it.");return ItemInteractionResult.FAIL;}
+        if(root.invalidFuel){ApplianceService.tell(player,"The saved fuel data requires inspection; its recovery data is preserved.");return ItemInteractionResult.FAIL;}
+        if(!ApplianceService.canOperate(server,player,e)){ApplianceService.tell(player,"Only the current house owner or current admin creator may use this. If house records are still loading, retry shortly.");return ItemInteractionResult.FAIL;}
         if(axe)return ApplianceConfirmation.request(server,player,pos)?ItemInteractionResult.SUCCESS:ItemInteractionResult.FAIL;
-        if(!(server.getBlockEntity(e.root) instanceof ApplianceBlockEntity root)||root.invalidFuel)return ItemInteractionResult.FAIL;
-        if(root.fuel.pendingTinder()>0)ApplianceService.tell(player,root.fuel.pendingTinder()+" excess legacy tinder are saved. Shift-use empty-handed to extinguish and claim them, or reclaim them on removal.");
+        if(root.fuel.pendingTinder()>0)ApplianceService.tell(player,root.fuel.pendingTinder()+" excess legacy kindling are saved. Shift-use empty-handed to extinguish and claim them, or reclaim them on removal.");
         if(tinder){
-            if(!root.fuel.addTinder()){ApplianceService.tell(player,"Not enough room for a whole two-minute tinder ("+ApplianceFuel.TICKS_PER_TINDER+" ticks): "+root.fuel.remainingActiveTicks()+" of "+ApplianceFuel.MAX_ACTIVE_TICKS+" active ticks remain. Held tinder preserved.");return ItemInteractionResult.FAIL;}
+            if(!root.fuel.addTinder()){ApplianceService.tell(player,"Not enough room for a whole two-minute kindling ("+ApplianceFuel.TICKS_PER_TINDER+" ticks): "+root.fuel.remainingActiveTicks()+" of "+ApplianceFuel.MAX_ACTIVE_TICKS+" active ticks remain. Held kindling preserved.");return ItemInteractionResult.FAIL;}
             if(!player.hasInfiniteMaterials())held.shrink(1);
         }else{
-            if(!ApplianceService.validateWithBudget(server,e)){
+            var validation=ApplianceService.validateDetailed(server,e);
+            if(!validation.valid()){
                 root.fuel.extinguish();root.synchronize();ApplianceService.refresh(server,e,false);
-                ApplianceService.tell(player,"The flue is obstructed, unloaded or awaiting validation; fuel is preserved.");return ItemInteractionResult.FAIL;
+                ApplianceService.tell(player,validation.feedback());return ItemInteractionResult.FAIL;
             }
-            if(!root.fuel.ignite()){ApplianceService.tell(player,root.fuel.hasWood()?"The fire is already lit.":"Add tinder before lighting the fire.");return ItemInteractionResult.FAIL;}
+            if(!root.fuel.ignite()){ApplianceService.tell(player,root.fuel.hasWood()?"The fire is already lit.":"Add kindling before lighting the fire.");return ItemInteractionResult.FAIL;}
             held.hurtAndBreak(1,player,Player.getSlotForHand(hand));
             server.playSound(null,pos,SoundEvents.FLINTANDSTEEL_USE,SoundSource.BLOCKS,1,1);
         }

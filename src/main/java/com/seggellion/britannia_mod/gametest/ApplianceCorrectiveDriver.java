@@ -58,7 +58,7 @@ public final class ApplianceCorrectiveDriver {
     private static final int SETTLE_TICKS = 35;
     private static final int TIMEOUT_TICKS = 1200;
     private static final long TIMEOUT_NANOS = 60_000_000_000L;
-    private static final List<String> GESTURES = List.of("deed","tinder","flint","tinder","tinder","tinder","tinder","tinder","tinder","tinder","tinder","tinder","refuse","empty","flint","axe");
+    private static final List<String> GESTURES = List.of("deed","kindling","flint","kindling","kindling","kindling","kindling","kindling","kindling","kindling","kindling","kindling","refuse","empty","flint","axe");
     private static Run active;
     private static boolean started;
     private static int readyTicks;
@@ -385,7 +385,7 @@ public final class ApplianceCorrectiveDriver {
         }
 
         void advanceGesture()throws Exception{
-            if(++gestureIndex==GESTURES.size()){finish(true,"Sixteen actual client uses: one/five/ten tinder stages, eleventh refusal, extinguish/relight and exact construction restoration; compact native frames/smoke");return;}
+            if(++gestureIndex==GESTURES.size()){finish(true,"Sixteen actual client uses: one/five/ten kindling stages, eleventh refusal, extinguish/relight and exact construction restoration; compact native frames/smoke");return;}
             arm();
         }
         void startShots(String label)throws Exception{
@@ -397,13 +397,13 @@ public final class ApplianceCorrectiveDriver {
         }
 
         String gesture() { return GESTURES.get(gestureIndex); }
-        String armedGesture() { return gesture().equals("refuse") ? "tinder" : gesture(); }
+        String armedGesture() { return gesture().equals("refuse") ? "kindling" : gesture(); }
 
         void verifyHand() {
             ItemStack held = mc.player.getMainHandItem();
             boolean matches = switch (gesture()) {
                 case "deed" -> held.getItem() instanceof ApplianceDeedItem;
-                case "tinder", "refuse" -> held.is(ApplianceRegistry.TINDER.get());
+                case "kindling", "refuse" -> held.is(ApplianceRegistry.TINDER.get());
                 case "flint" -> held.is(Items.FLINT_AND_STEEL);
                 case "axe" -> held.getItem() instanceof AxeItem;
                 default -> held.isEmpty();
@@ -436,12 +436,12 @@ public final class ApplianceCorrectiveDriver {
                     && mc.player.getMainHandItem().isEmpty(), "Native deed did not create an empty appliance and consume its item");
             else if (gesture().equals("refuse")) {
                 require(burning && level==10 && queued==9 && mc.player.getMainHandItem().is(ApplianceRegistry.TINDER.get())
-                        &&mc.player.getMainHandItem().getCount()==1,"Eleventh native tinder was consumed or changed queue");
+                        &&mc.player.getMainHandItem().getCount()==1,"Eleventh native kindling was consumed or changed queue");
             }
-            else if (gesture().equals("tinder")) {
+            else if (gesture().equals("kindling")) {
                 tinderAdded++;
                 require(burning==expectedBurning&&queued==tinderAdded-(ticks>0?1:0)&&level==(expectedBurning?(int)Math.ceil(ApplianceHeat.intensityForUnits(queued+ticks/(double)ApplianceFuel.TICKS_PER_TINDER)):0)
-                    &&mc.player.getMainHandItem().isEmpty(),"Native stoke did not consume one tinder and raise the actual fuel-derived level");
+                    &&mc.player.getMainHandItem().isEmpty(),"Native stoke did not consume one kindling and raise the actual fuel-derived level");
             }
             else {
                 double units = queued+ticks/(double)ApplianceFuel.TICKS_PER_TINDER;

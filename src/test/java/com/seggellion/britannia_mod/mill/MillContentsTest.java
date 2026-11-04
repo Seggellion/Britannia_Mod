@@ -76,4 +76,21 @@ class MillContentsTest {
         assertEquals(40,mill.storedCount());assertEquals(original,mill.save(registries()));
         assertThrows(IllegalArgumentException.class,()->new MillContents.Job(ResourceLocation.parse("britannia_mod:invalid"),MillMode.FINE,List.of(new ItemStack(Items.WHEAT,9)),new ItemStack(Items.PAPER),100,0,1));
     }
+    @Test void cancellationRestoresExactOrderedComponentsAtEveryIncompleteBoundary() {
+        for(int elapsed:new int[]{0,1,37,99}) {
+            var mill=new MillContents();var first=new ItemStack(Items.WHEAT,7);var proof=new CompoundTag();proof.putInt("QualityScore",87);first.set(DataComponents.CUSTOM_DATA,CustomData.of(proof));
+            var second=new ItemStack(Items.WHEAT,19);mill.insert(first);mill.insert(second);var original=mill.save(registries());
+            assertTrue(mill.begin(ResourceLocation.parse("britannia_mod:test"),MillMode.FINE,mill.previewBatch(),new ItemStack(Items.PAPER),1));
+            for(int i=0;i<elapsed;i++)mill.advanceEligibleTick();assertTrue(mill.cancelAttempt());assertFalse(mill.cancelAttempt());
+            assertEquals(original,mill.save(registries()));assertTrue(mill.output().isEmpty());
+        }
+    }
+    @Test void earnedOutputCannotAlsoRefundItsIngredientsOrBeRestoredTwice() {
+        var mill=new MillContents();mill.insert(new ItemStack(Items.WHEAT,10));
+        assertTrue(mill.begin(ResourceLocation.parse("britannia_mod:test"),MillMode.FINE,mill.previewBatch(),new ItemStack(Items.PAPER),1));
+        for(int i=0;i<100;i++)mill.advanceEligibleTick();var earned=mill.output();assertFalse(mill.cancelAttempt());assertEquals(0,mill.storedCount());
+        assertTrue(mill.claimOutput(earned));assertFalse(mill.claimOutput(earned));assertTrue(mill.restoreOutput(earned));assertFalse(mill.restoreOutput(earned));
+        var loaded=MillContents.load(mill.save(registries()),registries());assertTrue(ItemStack.matches(earned,loaded.output()));assertEquals(0,loaded.storedCount());
+    }
+
 }

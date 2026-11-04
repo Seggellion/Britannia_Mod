@@ -59,7 +59,7 @@ public final class ApplianceEvents {
         event.setCanceled(true);event.setCancellationResult(InteractionResult.SUCCESS);
         if(event.getHand()!=InteractionHand.MAIN_HAND||!(p instanceof ServerPlayer server))return;
         if(!ApplianceService.give(server,new ItemStack(ApplianceRegistry.TINDER.get()))){
-            ApplianceService.tell(server,"Tinder delivery is blocked; wood and axe were preserved.");return;
+            ApplianceService.tell(server,"Kindling delivery is blocked; wood and axe were preserved.");return;
         }
         // Native RightClickItem is air-use; the ray guard also protects falling-through block use.
         if(!p.hasInfiniteMaterials())p.getOffhandItem().shrink(1);

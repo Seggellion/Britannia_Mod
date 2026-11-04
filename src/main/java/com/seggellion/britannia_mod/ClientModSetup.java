@@ -126,6 +126,7 @@ public class ClientModSetup {
 
     @SubscribeEvent
     public static void registerMenuScreens(RegisterMenuScreensEvent event) {
+        event.register(com.seggellion.britannia_mod.registry.MenuRegistry.GRAIN_MILL.get(),com.seggellion.britannia_mod.mill.MillScreen::new);
         event.register(
                 com.seggellion.britannia_mod.registry.MenuRegistry.SERVICE_NPC_SPAWN_MENU.get(),
                 com.seggellion.britannia_mod.client.screen.ServiceNpcSpawnScreen::new

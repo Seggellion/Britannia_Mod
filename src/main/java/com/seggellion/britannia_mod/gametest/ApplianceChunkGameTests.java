@@ -262,7 +262,7 @@ public final class ApplianceChunkGameTests {
                             && level.getBlockState(first).equals(loadedState),
                     "partial-load refusal changed a loaded member, journal identity or committed status");
             check(countDeeds() == 0 && owner.getInventory().countItem(ApplianceRegistry.TINDER.get()) == 0,
-                    "partial-load refusal paid a speculative deed or tinder refund");
+                    "partial-load refusal paid a speculative deed or kindling refund");
             if (!wingFirst) assertFuel(controller(), frozen, "root-only axe refusal");
             level.getChunk(wingFirst ? root : wing); // Explicit final fixture reload.
             check(!absent(rootChunk) && !absent(wingChunk), "explicit second reload did not load both sides");

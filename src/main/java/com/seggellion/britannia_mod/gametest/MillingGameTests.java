@@ -83,52 +83,29 @@ public final class MillingGameTests {
     }
 
     @GameTest(template=TEMPLATE,batch="grain-milling-live",timeoutTicks=180)
-    public static void liveTicksNinetyNineAndOneHundredSurviveRecipeRemovalAndTwoAuthorizedCollectors(GameTestHelper h) {
+    public static void heldNinetyNineAndOneHundredKeepCapturedRecipeAndOneWorldBag(GameTestHelper h) {
         var f=new MillPlacementGameTests.Fixture(h);var e=f.install(Direction.NORTH);
-        var guest=ManagedResourceTestPlayers.survival(f.level,"MillingOwnerB");guest.setPos(f.owner.getX(),f.owner.getY(),f.owner.getZ());
-        var ops=f.level.getServer().getPlayerList().getOps();var previous=ops.get(f.owner.getGameProfile());
-        var manager=f.level.getRecipeManager();var originalRecipes=List.copyOf(manager.getRecipes());
-        Runnable cleanup=()->{
-            manager.replaceRecipes(originalRecipes);
-            if(previous==null) ops.remove(f.owner.getGameProfile());else ops.add(previous);
-            f.level.getServer().getPlayerList().remove(guest);f.close();
-        };
-        try {
-            f.owner.setItemInHand(InteractionHand.MAIN_HAND,sheaf(Grain.WHEAT,10));
-            MillService.interact(f.owner,f.root,Vec3.atCenterOf(f.root));
-            h.assertTrue(MillService.activate(f.owner,e,f.root),"native service activation refused");
-            var captured=e.contents.job().orElseThrow().result();
-            h.assertTrue(e.contents.job().orElseThrow().elapsed()==0 && e.contents.output().isEmpty(),"tick-zero output");
-            h.assertTrue(!MillService.activate(f.owner,e,f.root),"repeated activation");
-            f.owner.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.WHEAT));MillService.interact(f.owner,f.root,Vec3.atCenterOf(f.root));
-            h.assertTrue(f.owner.getMainHandItem().getCount()==1 && !e.contents.toggle() && e.contents.firstInput().isEmpty(),"busy mutation/payment");
-            f.owner.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
-            h.assertTrue(MillService.redeedRefusal(f.level,f.owner,e,f.root).isPresent(),"busy redeed");
-            // Existing authority permits the admin creator and the current house owner independently.
-            ops.add(new net.minecraft.server.players.ServerOpListEntry(f.owner.getGameProfile(),2,false));
-            StructureRegionManager.registerStructure(new StructureRecord(guest.getUUID(),f.house.getStructureBox(),f.house.getFullBox(),
-                    f.house.getHouseUuid(),"small","MILL_TEST",null,0,f.level.dimension()));
-            h.runAfterDelay(99,()->{
-                try {
-                    h.assertTrue(e.contents.job().orElseThrow().elapsed()==99 && e.contents.output().isEmpty(),"real tick99 boundary");
-                    var restored=MillContents.load(e.contents.save(f.level.registryAccess()),f.level.registryAccess());
-                    h.assertTrue(restored.job().orElseThrow().elapsed()==99 && ItemStack.matches(captured,restored.job().orElseThrow().result()),"saved tick99 snapshot");
-                    manager.replaceRecipes(List.of()); // The in-flight job must not consult the new recipe set.
-                    h.runAfterDelay(1,()->{
-                        try {
-                            h.assertTrue(!e.contents.busy() && ItemStack.matches(captured,e.contents.output()),"real tick100 snapshot payout");
-                            h.assertTrue(!MillService.activate(f.owner,e,f.root),"occupied output accepted start");
-                            guest.setShiftKeyDown(true);MillService.interact(guest,f.root,Vec3.atCenterOf(f.root));
-                            f.owner.setShiftKeyDown(true);MillService.interact(f.owner,f.root,Vec3.atCenterOf(f.root));
-                            int bags=BakingInventoryPlan.snapshot(guest).stream().filter(s->s.is(ItemRegistry.FLOUR.get())).mapToInt(ItemStack::getCount).sum()+f.count(ItemRegistry.FLOUR.get());
-                            h.assertTrue(bags==1 && e.contents.empty(),"two collectors duplicated or lost the one result");
-                            h.assertTrue(BakingState.read(guest.getMainHandItem()).orElseThrow().portions()==20,"delivered bag portions");
-                            h.succeed();
-                        } finally {cleanup.run();}
-                    });
-                } catch(Throwable failure) {cleanup.run();throw failure;}
-            });
-        } catch(Throwable failure) {cleanup.run();throw failure;}
+        var manager=f.level.getRecipeManager();var original=List.copyOf(manager.getRecipes());
+        f.owner.setItemInHand(InteractionHand.MAIN_HAND,sheaf(Grain.WHEAT,10));MillService.interact(f.owner,f.root,Vec3.atCenterOf(f.root));
+        var driver=new HeldMillTestDriver(h,f.owner,e);boolean[] captured={false},saw99={false};ItemStack[] result={ItemStack.EMPTY};
+        h.onEachTick(()->{if(driver.closed)return;try {
+            if(e.contents.busy()&&!captured[0]) {
+                captured[0]=true;result[0]=e.contents.job().orElseThrow().result();
+                h.assertTrue(!MillService.selectMode(f.owner,e,MillMode.COARSE),"busy mode substitution");
+                manager.replaceRecipes(List.of());
+            }
+            if(e.contents.job().map(MillContents.Job::elapsed).orElse(-1)==99) {
+                saw99[0]=true;h.assertTrue(f.drops().isEmpty()&&e.contents.output().isEmpty(),"early bag");
+                var saved=MillContents.load(e.contents.save(f.level.registryAccess()),f.level.registryAccess());
+                h.assertTrue(ItemStack.matches(result[0],saved.job().orElseThrow().result()),"captured recipe save");
+            }
+            if(!f.drops().isEmpty()) {
+                h.assertTrue(saw99[0]&&f.drops().size()==1&&ItemStack.matches(result[0],f.drops().getFirst()),"one captured result at100");
+                driver.close();for(int i=0;i<10;i++)MillService.dispense(f.level,e);
+                h.assertTrue(f.drops().size()==1&&e.contents.empty(),"completion replay");
+                manager.replaceRecipes(original);f.close();h.succeed();
+            }
+        }catch(Throwable failure){driver.close();manager.replaceRecipes(original);f.close();throw failure;}});
     }
 
     @GameTest(template=TEMPLATE,batch="grain-milling-damage",timeoutTicks=150)
@@ -160,23 +137,16 @@ public final class MillingGameTests {
     }
 
     @GameTest(template=TEMPLATE,batch="grain-milling-unload",timeoutTicks=150)
-    public static void unloadNotificationsPauseUntilLoadAndRepeatedWakeupsCannotAdvanceOneTickTwice(GameTestHelper h) {
-        var f=new MillPlacementGameTests.Fixture(h);var e=f.install(Direction.NORTH);
-        f.owner.setItemInHand(InteractionHand.MAIN_HAND,sheaf(Grain.WHEAT,10));MillService.interact(f.owner,f.root,Vec3.atCenterOf(f.root));
-        h.assertTrue(MillService.activate(f.owner,e,f.root),"activation before unload notification");
-        var chunk=new ChunkPos(MillGeometry.cell(f.root,e.facing,17));MillService.chunkUnloaded(f.level,chunk);
-        h.runAfterDelay(5,()->{
-            try {
-                h.assertTrue(e.contents.job().orElseThrow().elapsed()==0 && e.contents.output().isEmpty(),"unloading chunk still advanced");
-                h.assertTrue(((MillBlockEntity)f.level.getBlockEntity(f.root)).getUpdateTag(f.level.registryAccess()).getBoolean("Paused"),"paused tracking state");
-                MillService.chunkLoaded(f.level,chunk);
-                for(int i=0;i<20;i++) for(var member:MillGeometry.cells(f.root,e.facing)) MillService.scheduledTick(f.level,member);
-                h.assertTrue(e.contents.job().orElseThrow().elapsed()==1,"duplicate same-tick wakeup advanced work");
-                h.runAfterDelay(1,()->{
-                    try {h.assertTrue(e.contents.job().orElseThrow().elapsed()==2,"normal loaded tick did not resume");h.succeed();}
-                    finally {f.close();}
-                });
-            } catch(Throwable failure) {f.close();throw failure;}
-        });
+    public static void unloadCancelsExactEscrowAndRepeatedWakeupsCannotResume(GameTestHelper h) {
+        try(var f=new MillPlacementGameTests.Fixture(h)) {
+            var e=f.install(Direction.NORTH);var paid=sheaf(Grain.WHEAT,10);
+            f.owner.setItemInHand(InteractionHand.MAIN_HAND,paid.copy());MillService.interact(f.owner,f.root,Vec3.atCenterOf(f.root));
+            h.assertTrue(MillService.activate(f.owner,e,f.root),"payment setup");for(int i=0;i<37;i++)e.contents.advanceEligibleTick();
+            var chunk=new ChunkPos(MillGeometry.cell(f.root,e.facing,17));MillService.chunkUnloaded(f.level,chunk);
+            h.assertTrue(!e.contents.busy()&&ItemStack.matches(paid,e.contents.firstInput())&&e.contents.output().isEmpty(),"unload failed exact refund");
+            MillService.chunkLoaded(f.level,chunk);
+            for(int i=0;i<20;i++)for(var member:MillGeometry.cells(f.root,e.facing))MillService.scheduledTick(f.level,member);
+            h.assertTrue(!e.contents.busy()&&ItemStack.matches(paid,e.contents.firstInput())&&f.drops().isEmpty(),"load resumed stale hold");
+        }h.succeed();
     }
 }
