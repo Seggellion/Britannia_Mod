@@ -4,14 +4,19 @@ import com.seggellion.britannia_mod.appliance.ApplianceKind;
 import org.junit.jupiter.api.Test;
 
 class AppliancePolishBehaviorTest {
-    @Test void behaviorHasDifferentIgnitionLocationsPausesAndNormalizedMotionNotOnlyScale(){
-        double[] means=new double[5];int[] stages={1,3,5,8,10};
-        for(int band=0;band<stages.length;band++)for(int t=0;t<128;t++)for(int tongue=0;tongue<7;tongue++)
-            means[band]+=ApplianceFireShape.tonguePresence(stages[band],tongue,t,.71)/128;
-        assertTrue(means[0]<.2);assertTrue(means[1]<1.5);assertTrue(means[2]>means[1]+1);
-        assertTrue(means[3]>means[2]+1);assertTrue(means[4]>means[3]);
-        for(int t=0;t<128;t++)for(int tongue:new int[]{1,2,4,5})assertEquals(0,ApplianceFireShape.tonguePresence(3,tongue,t,.71));
-        for(int t=0;t<128;t++)for(int tongue=0;tongue<7;tongue++)assertTrue(ApplianceFireShape.tonguePresence(10,tongue,t,.71)>=.84);
+    @Test void lowTonguesStayPresentAndAllBandsGainDistinctCoverage(){
+        for(var kind:ApplianceKind.values()){
+            double previous=0;
+            for(int stage:new int[]{1,3,5,8,10}){
+                var v=ApplianceFireShape.volume(kind,7,stage);double mean=0;
+                for(int t=0;t<128;t++)for(int tongue=0;tongue<ApplianceFireShape.TONGUES;tongue++){
+                    double presence=ApplianceFireShape.tonguePresence(v,tongue,t,.71);
+                    if(tongue<3)assertTrue(presence>=.82,"Low fire disappeared into an ember pause");
+                    mean+=presence/128;
+                }
+                assertTrue(mean>previous+.5,"A band failed to gain coverage");previous=mean;
+            }
+        }
     }
     @Test void allBandsLoopAt128TicksAndMorphContinuouslyAcrossTheirBoundaries(){
         for(double level:new double[]{1,3,4,5,7,8,9,10})for(int tongue=0;tongue<7;tongue++){
@@ -26,7 +31,7 @@ class AppliancePolishBehaviorTest {
     }
     @Test void newOvenHighFireRemainsSmallerAndBelowTheThickenedFloor(){
         var oven=ApplianceFireShape.volume(ApplianceKind.OVEN,4,10);
-        assertEquals(1.0,oven.height());assertTrue(oven.baseY()+oven.height()<1.5);
+        assertEquals(.90,oven.height());assertTrue(oven.baseY()+oven.height()<1.5);
         assertTrue(oven.height()<ApplianceFireShape.volume(ApplianceKind.FIREPLACE,4,10).height());
     }
 }

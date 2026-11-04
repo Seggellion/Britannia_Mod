@@ -1,5 +1,7 @@
 # Patch 19 acceptance matrix
 
+Current flame readability: [qualification and native comparisons](flame-readability/QUALIFICATION.md), [executed and pending gates](flame-readability/STATUS.md). Immediate discrete wood remains preserved; separate fireplace/oven profiles are qualified across ten levels. Historical acceptance entries below retain their original scope.
+
 Current follow-up: [appliance mouth/content recovery, universal actual-admin recovery, linked teardown and discrete wood](native-three-fixes/RECOVERY.md). Its [status](native-three-fixes/STATUS.md) separates executed gates from pending work; historical results below retain their original scope.
 
 ## Confirmation and permissions correction — 2026-10-27

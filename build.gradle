@@ -68,6 +68,10 @@ runs {
         }
         systemProperty "neoforge.enabledGameTestNamespaces", providers.gradleProperty('gameTestNamespaces').getOrElse(mod_id)
         arguments "--username", providers.gradleProperty('applianceClientUsername').getOrElse("Dev")
+        def applianceFlamePhase = providers.gradleProperty('applianceFlamePhase').getOrElse('')
+        if (!(applianceFlamePhase in ['', 'baseline', 'baselineclose', 'preview', 'review', 'reload', 'relight'])) throw new GradleException('Unknown native flame review phase')
+        systemProperty 'britannia.applianceFlamePhase', applianceFlamePhase
+        if (!applianceFlamePhase.isEmpty()) arguments '--width', '1280', '--height', '800'
         def applianceRecoveryPhase = providers.gradleProperty('applianceRecoveryPhase').getOrElse('')
         if (!(applianceRecoveryPhase in ['', 'review', 'reload'])) throw new GradleException('Unknown appliance recovery review phase')
         systemProperty 'britannia.applianceRecoveryPhase', applianceRecoveryPhase

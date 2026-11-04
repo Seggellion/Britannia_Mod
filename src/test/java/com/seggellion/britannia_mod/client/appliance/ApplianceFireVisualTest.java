@@ -12,15 +12,15 @@ class ApplianceFireVisualTest {
     private static final double EPSILON = 1e-10;
 
     @Test
-    void fireplaceFiveRetainsBenchmarkWhileTenExpandsWithinItsLintel() {
+    void fireplaceMediumAndHighProfilesRemainInsideTheirLintel() {
         var five = ApplianceFireShape.volume(ApplianceKind.FIREPLACE, 3, 5);
         var ten = ApplianceFireShape.volume(ApplianceKind.FIREPLACE, 3, 10);
-        assertEquals(.75, five.width());
-        assertEquals(.65, five.depth());
-        assertEquals(1.1, five.height());
-        assertEquals(1.8, ten.width());
-        assertEquals(1.3, ten.depth());
-        assertEquals(1.25, ten.height());
+        assertEquals(1.10, five.width());
+        assertEquals(.85, five.depth());
+        assertEquals(.85, five.height());
+        assertEquals(1.85, ten.width());
+        assertEquals(1.25, ten.depth());
+        assertEquals(1.18, ten.height());
         assertTrue(ten.baseY() + ten.height() < 1.625);
         assertEquals(five, ApplianceFireShape.volume(ApplianceKind.FIREPLACE, 2, 5));
     }
@@ -59,9 +59,9 @@ class ApplianceFireVisualTest {
     }
 
     @Test
-    void emberBandIsRestrainedAndCurvedTonguesVarySmoothlyWithoutTierPops() {
+    void smallFlamesRemainReadableAndCurvedTonguesVaryContinuously() {
         var ember = ApplianceFireShape.volume(ApplianceKind.FIREPLACE, 3, 1);
-        assertTrue(ember.height() <= .12);
+        assertTrue(ember.height() >= .30);
         var five = ApplianceFireShape.volume(ApplianceKind.FIREPLACE, 3, 5);
         var after = ApplianceFireShape.volume(ApplianceKind.FIREPLACE, 3, 5.00001);
         assertTrue(Math.abs(after.width() - five.width()) < .0001);
