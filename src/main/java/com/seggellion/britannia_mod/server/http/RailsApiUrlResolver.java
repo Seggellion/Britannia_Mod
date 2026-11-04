@@ -302,6 +302,10 @@ public final class RailsApiUrlResolver {
         QUEST_V2_HANDIN_RECONCILE("v2/quests/handins/reconcile"),
         QUEST_V2_JOURNAL("v2/quests/journal", "contract_version", "player_uuid", "limit", "cursor"),
         QUEST_V2_REQUIREMENTS("v2/quests/requirements", "contract_version", "player_uuid", "run_public_id"),
+        /** D-0130 / attestation contract v1: Rails-owned location manifest, signed server GET. */
+        QUEST_AUTHORITY_LOCATION_MANIFEST("v2/quest_authority/location_manifest"),
+        /** D-0130 / attestation contract v1: signed loader-server evidence envelopes. */
+        QUEST_AUTHORITY_ATTESTATIONS("v2/quest_authority/attestations"),
         BANKING_OPEN("banking/open"),
         BANKING_DEPOSIT_PREPARE("banking/deposit/prepare"),
         BANKING_WITHDRAWAL_PREPARE("banking/withdrawal/prepare"),
