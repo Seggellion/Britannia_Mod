@@ -28,7 +28,8 @@ public class FilledPreparationBowlItem extends Item {
         EMPTY,
         DIRT,
         FERTILE_DIRT,
-        WATER
+        WATER,
+        FLOUR
     }
 
     public static final int EMPTYING_TICKS = 60;

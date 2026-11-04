@@ -116,6 +116,10 @@ public class JuicePressBlock extends HorizontalDirectionalBlock implements Entit
 
         // 3. Extract Juice
         if (stack.getItem() == ItemRegistry.PITCHER_EMPTY.get()) {
+            if (!ItemRegistry.PITCHER_EMPTY.get().isEmptyPitcher(stack)) {
+                player.displayClientMessage(Component.translatable("message.britannia_mod.pitcher_juice_needs_empty"), true);
+                return ItemInteractionResult.SUCCESS;
+            }
             if (press.isFull()) {
                 JuicePressBlockEntity.JuiceData data = press.extractJuice();
                 stack.shrink(1);
