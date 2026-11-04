@@ -78,7 +78,7 @@ public final class BakingPerformanceGameTests {
             } else if(phase.equals("active")&&ticks==300) {
                 for(var driver:held)driver.close();for(var e:mills)check(!e.contents.busy()&&e.contents.empty()&&level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(e.root).inflate(4)).stream().filter(d->d.getItem().is(ItemRegistry.FLOUR.get())).mapToInt(d->d.getItem().getCount()).sum()==1,"performance held job did not dispense once");
                 for(var p:foodPositions)check(BakingState.read(((BakingContentBlockEntity)level.getBlockEntity(p)).payload()).orElseThrow().heatedTicks()==300,"oven active clock differs");
-                var active=counts.getOrDefault("active",new int[2]);check(active[0]>0&&active[0]<=400&&active[1]>0&&active[1]<=180,"unbounded or unobserved active packets "+Arrays.toString(active));check(level.getForcedChunks().size()==forced,"production changed forced chunks");check(idleNs.size()>=99&&activeNs.size()>=299,"missing whole-level timing windows");emit("PASS","");close();h.succeed();
+                var active=counts.getOrDefault("active",new int[2]);check(active[0]>0&&active[0]<=250&&active[1]>0&&active[1]<=180,"unbounded or unobserved active packets "+Arrays.toString(active));check(level.getForcedChunks().size()==forced,"production changed forced chunks");check(idleNs.size()>=99&&activeNs.size()>=299,"missing whole-level timing windows");emit("PASS","");close();h.succeed();
             }
         }
         void tracked(ChunkPos c){check(observer.getChunkTrackingView().contains(c)&&!observer.connection.chunkSender.isPending(c.toLong())&&level.getChunkSource().chunkMap.getPlayers(c,false).contains(observer),"observer not actually tracking "+c);}
