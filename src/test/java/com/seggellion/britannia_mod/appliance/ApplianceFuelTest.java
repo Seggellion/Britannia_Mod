@@ -155,7 +155,7 @@ class ApplianceFuelTest {
         fuel.extinguish();
         assertEquals(3, fuel.queuedTinder());
         assertEquals(4, fuel.units());
-        assertEquals(2_400, fuel.currentFuelTicks(), "ignited current cannot turn into refundable new tinder");
+        assertEquals(2_400, fuel.currentFuelTicks(), "ignited current cannot turn into refundable new kindling");
     }
 
     @Test

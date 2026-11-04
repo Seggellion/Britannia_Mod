@@ -1,6 +1,6 @@
 # UltimaCraft — Patch 19 grain mill, malting, and baking project playbook
 
-Date: 2026-11-03, America/Vancouver. Status: **requirements established; implementation not started**.
+Original plan: 2026-11-03, America/Vancouver. The original project was integrated at `bd6ec4ac`. This maintained copy includes the owner's 2026-11-04 native-test corrections; correction verification is recorded separately in `NATIVE_FIXES_STATUS.md`.
 
 This is the implementation plan assembled from the supplied discovery report and the owner's subsequent answers. It is not evidence that the feature exists or that any implementation check has passed. The discovery describes a Windows repository unavailable to the author of this playbook; the executing Codex session must revalidate source identities in M0.
 
@@ -50,8 +50,8 @@ Britannia Wheat is a genuine evidence gap: discovery found a custom-soil wheat d
 | Size | **2 wide × 3 deep × 3 high**, preserving supplied-model proportions |
 | Facing | Four horizontal facings, with identical transforms for parts, hits, collision, lever, fill, and animation |
 | Placement/recovery | **Deed**, player placement in an owned house, **axe re-deeding like ovens**; retain current admin exceptions through existing authorization |
-| Processing | Explicit activation, **5 seconds / 100 eligible server ticks** per complete ten-item batch |
-| Mode | Visible medieval oak-looking lever toggles **FINE / COARSE**, separate from activation |
+| Processing | Hold empty-hand Use on the body: six-tick recognition, then **100 eligible server ticks** per ten-item batch. Release cancels and refunds exact incomplete escrow. |
+| Mode | Preserve the physical oak lever. A short empty-hand body tap opens an oak view screen; both controls select the same server-side **FINE / COARSE** mode. Neither starts work. |
 | Fill | Empty, quarter, half, three-quarter, full, based on stored unprocessed input |
 | Assets | Adapt the supplied source model and four fill planes; use its mechanical animation as the starting point |
 
@@ -124,7 +124,7 @@ These resolve routine choices for execution. They are explicitly distinguished f
 |---|---|
 | Mill input | Capacity **40 units**, one grain species or malt type at a time; preserve individual stack components internally |
 | Fill | `0` if empty; otherwise `ceil(4 × count / 40)`: 1–10 quarter, 11–20 half, 21–30 three-quarter, 31–40 full; include reserved batch until completion |
-| Activation | One batch per crank/use activation; no automatic repeat or held-button requirement |
+| Activation | Six eligible ticks distinguish a short tap from a hold. Work then requires 100 active server ticks; continued holding may repeat only after another complete 100 ticks. No unattended progress or stale session resume. |
 | Busy state | Lock mode, input, and output mutations until job finishes; require an empty output destination before starting |
 | Packaging | Bags supplied with milling output; no sack ingredient. A final flour scoop consumes the bag; no new empty-sack item |
 | Cracked/grist bags | Whole bag units for future consumers; do not assume 20 bread portions or author brewing recipes for them |
@@ -238,7 +238,7 @@ Introduce the six-grain identity map, versioned portion/time/exposure validators
 
 Likely touchpoints: new mill block/member/controller classes, deed item and acquisition seam, existing appliance/decorative placement and confirmation adapters, client setup, GeckoLib model/renderer/controller, authored source copies, geometry/animation/PNG exports, blockstates, item visuals and translations.
 
-Adapt the supplied model as section 4.2 requires. Show five fill states against stored input; keep their count independent of animation phase. Make insertion, inspection, lever and crank reachable at normal player height. Re-deeding with a job or contents refuses with useful feedback; empty authorized axe confirmation recovers exactly one deed.
+Adapt the supplied model as section 4.2 requires. Show five fill states against stored input; keep their count independent of animation phase. Make insertion, tap inspection, physical lever and held body controls reachable at normal player height. Completed flour/cracked/grist bags dispense automatically at an oriented, clear front outlet; canceled or blocked delivery retains one paid pending bag for retry. Return unused input through the view screen; there is no manual output extraction. Ordinary attacks produce no structural damage, particles, cracks or swings in any game mode, including controllers and installed legacy chimneys. Re-deeding with a job or contents refuses with useful feedback; empty authorized axe confirmation recovers exactly one deed.
 
 **Gate:** 18-cell transactional placement, all facings, obstructions/support/rights, canceled placement, teardown/reload, collision and swept bounds, native lever/fill/light/culling review, late tracking. This milestone does not certify recipe payouts.
 
@@ -349,7 +349,7 @@ Every row is initially **NOT RUN**. Attach actual test/evidence references and c
 | A03 | 18-cell deed placement and authorized axe confirmation in four facings; failed placement/re-deed leaves world/items intact |
 | A04 | Supplied model adapted, all five fills and oak lever states align with reachable hits/collision; active-only five-second motion and late join correct |
 | A05 | Six fine ten-sheaf flour recipes; six coarse ten-sheaf cracked bags; ten-malt coarse grist bag; wrong mode/mixed/short batches refuse |
-| A06 | Mill 99/100-tick boundaries, recipe reload, busy locking, capacity, escrow break/refund, unload/restart and simultaneous users conserve exact items |
+| A06 | Held mill 99/100-tick boundaries, tap/menu/lever synchronization, session loss, busy locking, exact cancellation refunds, nonresuming unload/restart, simultaneous operators and once-only automatic/pending delivery conserve exact items |
 | A07 | Full bag supplies 20 bowls/dough/loaves, no 21st portion; full-stack and partial-stack accounting survives transfer/placed-item/reload |
 | A08 | Pitcher 2→1→0, both dough water sources, exact bowl returns, legacy boolean migration and all refill paths; no partial-water loss through juice/placement |
 | A09 | Shared hand dispatcher and 60-tick emptying guards still handle old recipes; no duplicated use or same-press loss of a new bowl |

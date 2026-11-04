@@ -84,7 +84,7 @@ public final class ApplianceLifecycleGameTests {
                     controller.loadWithComponents(legacy,level.registryAccess());controller.serverTick();
                     check(!controller.invalidFuel&&controller.fuel.queuedTinder()==expectedQueue
                             &&controller.fuel.currentFuelTicks()==expectedTicks&&controller.fuel.pendingTinder()==expectedPending,
-                            "Write phase did not migrate the legacy partial and persist excess whole tinder");
+                            "Write phase did not migrate the legacy partial and persist excess whole kindling");
                     controller.synchronize();
                     ApplianceService.refresh(level,entry,false);
                     check(entry.cells.keySet().stream().anyMatch(p->(p.getX()>>4)!=(root.getX()>>4)),"Fixture does not cross a horizontal chunk boundary");
@@ -124,7 +124,7 @@ public final class ApplianceLifecycleGameTests {
                             &&data.at(row.getKey())==null,"Restart teardown changed original state/BottomTexture or retained membership");
                     use(owner,root,new ItemStack(Items.IRON_AXE));
                     check(owner.getInventory().countItem(ApplianceRegistry.DEEDS.get(entry.variant).get())==1
-                            &&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==expectedQueue+expectedPending,"Repeated restarted teardown duplicated deed or tinder");
+                            &&owner.getInventory().countItem(ApplianceRegistry.TINDER.get())==expectedQueue+expectedPending,"Repeated restarted teardown duplicated deed or kindling");
                 }
             } finally {
                 StructureRegionManager.unregisterStructure(house);

@@ -591,7 +591,7 @@ public final class ApplianceVisualFixture {
     }
     /** Test setup only: equip/aim. The client driver must perform the native use and packets. */
     private static void arm(ServerPlayer player,FixtureData data,int slot,String gesture){
-        require(List.of("deed","tinder","flint","axe","empty").contains(gesture),"Unknown native wire gesture");
+        require(List.of("deed","kindling","flint","axe","empty").contains(gesture),"Unknown native wire gesture");
         BlockPos root=root(data,slot);var e=entry(player,data,slot);Direction facing=e==null?data.facing(slot):e.facing;
         require((e==null)==gesture.equals("deed"),"Deed needs an empty slot; controls need an existing installation");
         standForUse(player,root,facing,0);BlockPos target;Direction face;Vec3 hit;
@@ -603,7 +603,7 @@ public final class ApplianceVisualFixture {
         }
         // Real players lose iron axes to RestrictedEquipmentControl on the next tick.
         // Use the normal project axe so the wire test exercises a supported inventory.
-        ItemStack held=switch(gesture){case "deed"->new ItemStack(ApplianceRegistry.DEEDS.get(ApplianceVariant.values()[slot]).get());case "tinder"->new ItemStack(ApplianceRegistry.TINDER.get());case "flint"->new ItemStack(Items.FLINT_AND_STEEL);case "axe"->new ItemStack(ItemRegistry.TWO_HANDED_AXE.get());default->ItemStack.EMPTY;};
+        ItemStack held=switch(gesture){case "deed"->new ItemStack(ApplianceRegistry.DEEDS.get(ApplianceVariant.values()[slot]).get());case "kindling"->new ItemStack(ApplianceRegistry.TINDER.get());case "flint"->new ItemStack(Items.FLINT_AND_STEEL);case "axe"->new ItemStack(ItemRegistry.TWO_HANDED_AXE.get());default->ItemStack.EMPTY;};
         player.setItemInHand(InteractionHand.MAIN_HAND,held);player.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
         player.lookAt(EntityAnchorArgument.Anchor.EYES,hit);player.setOldPosAndRot();player.containerMenu.broadcastChanges();
         data.armedPos=target;data.armedFace=face;data.armedHit=hit;data.armedGesture=gesture;

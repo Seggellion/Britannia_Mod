@@ -30,14 +30,14 @@ Current **geometry contract v2** retains the oven's 3×3×4 envelope, root, shel
 `/appliancefixture state <slot> empty|loaded|lit|extinguished|exhausted`
 
 - `empty` safely re-deeds the installation via native owner axe, verifies exact originals/BottomTexture, then installs again. It refuses occupied or damaged installations rather than hiding recovery problems.
-- `loaded` uses one real tinder interaction if needed and extinguishes an existing fire through native sneak/empty-hand use.
-- `lit` adds tinder if empty, then uses real flint-and-steel ignition.
+- `loaded` uses one real kindling interaction if needed and extinguishes an existing fire through native sneak/empty-hand use.
+- `lit` adds kindling if empty, then uses real flint-and-steel ignition.
 - `extinguished` uses native sneak/empty-hand control and preserves fuel.
 - `exhausted` ignites through the real control, then deliberately accelerates the pure active fuel model to zero and synchronizes the final state. This is **state setup**, not proof that five wall-clock minutes elapsed. Exact timer boundaries belong to unit/GameTests; a real-time recording can supplement them.
 
-Commands perform interactions in Adventure mode inside the registered owner fixture, then return to Creative flying camera mode to prevent falling while capturing. They clear held stacks for uncluttered pictures. Ordinary manual axes, tinder and flint-and-steel remain available through the creative inventory/give commands for actual player demonstrations.
+Commands perform interactions in Adventure mode inside the registered owner fixture, then return to Creative flying camera mode to prevent falling while capturing. They clear held stacks for uncluttered pictures. Ordinary manual axes, kindling and flint-and-steel remain available through the creative inventory/give commands for actual player demonstrations.
 
-`/appliancefixture redeed <slot>` uses native owner axe on an owned structural part. It requires successful removal from membership and verifies every original block state plus captured recognized roof data. World metadata records the last successful slot/restored cell count. This is an actual owner-house fixture; matching-deed/refundable-tinder inventory evidence should additionally retain the interaction/inventory test output or UI views.
+`/appliancefixture redeed <slot>` uses native owner axe on an owned structural part. It requires successful removal from membership and verifies every original block state plus captured recognized roof data. World metadata records the last successful slot/restored cell count. This is an actual owner-house fixture; matching-deed/refundable-kindling inventory evidence should additionally retain the interaction/inventory test output or UI views.
 
 ## Real oven content
 

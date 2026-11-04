@@ -36,6 +36,7 @@ public final class MillStructures extends SavedData {
         public long epoch;
         long lastWorkTick=Long.MIN_VALUE;
         boolean invalidJob;
+        boolean delivering;
         final Set<Long> unloadingChunks=new HashSet<>();
         final Set<BlockPos> cleanup=new LinkedHashSet<>();
         final List<ItemStack> owed=new ArrayList<>();
@@ -74,18 +75,24 @@ public final class MillStructures extends SavedData {
         entries.put(entry.id,entry);
         for(var cell:cells) {
             membership.put(cell,entry.id);
-            chunks.computeIfAbsent(ChunkPos.asLong(cell.getX()>>4,cell.getZ()>>4),key->new HashSet<>()).add(entry.id);
         }
+        for(long chunk:watchedChunks(entry)) chunks.computeIfAbsent(chunk,key->new HashSet<>()).add(entry.id);
         setDirty();return true;
     }
     public void remove(Installation entry) {
         if(!entries.remove(entry.id,entry)) return;
         for(var cell:MillGeometry.cells(entry.root,entry.facing)) {
             membership.remove(cell,entry.id);
-            long key=ChunkPos.asLong(cell.getX()>>4,cell.getZ()>>4);
+        }
+        for(long key:watchedChunks(entry)) {
             var ids=chunks.get(key);if(ids!=null) {ids.remove(entry.id);if(ids.isEmpty()) chunks.remove(key);}
         }
         setDirty();
+    }
+    /** Outlet chunks wake pending delivery without reserving or protecting an ordinary outlet block. */
+    private static Set<Long> watchedChunks(Installation e) {
+        var watched=new HashSet<Long>();for(var p:MillGeometry.cells(e.root,e.facing))watched.add(ChunkPos.asLong(p));
+        watched.add(ChunkPos.asLong(BlockPos.containing(MillGeometry.world(e.root,e.facing,new net.minecraft.world.phys.Vec3(1,.35,-.6)))));return watched;
     }
 
     @Override public CompoundTag save(CompoundTag tag,HolderLookup.Provider registries) {
@@ -127,6 +134,11 @@ public final class MillStructures extends SavedData {
                 if(entry.epoch<0 || (entry.status==Status.COMMITTED)!=entry.paid) throw new IllegalArgumentException("Installation payment/epoch");
                 entry.contents=MillContents.load(row.getCompound("Contents"),registries);
                 if(entry.contents.job().isPresent() && entry.contents.job().get().epoch()!=entry.epoch) throw new IllegalArgumentException("Job/installation epoch mismatch");
+                // A saved job cannot prove a living, actively holding operator. Return its exact payment.
+                if(entry.contents.job().isPresent()) {
+                    if(!MillingRecipe.validSnapshot(entry.contents.job().orElseThrow())) throw new IllegalArgumentException("Invalid legacy work snapshot");
+                    entry.contents.cancelAttempt();
+                }
                 if(entry.status!=Status.COMMITTED && !entry.contents.empty()) throw new IllegalArgumentException("Contents outside committed installation");
                 var cells=MillGeometry.cells(entry.root,entry.facing);
                 long[] cleanup=row.getLongArray("Cleanup");if(cleanup.length>18) throw new IllegalArgumentException("Cleanup size");

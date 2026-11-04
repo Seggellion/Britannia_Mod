@@ -281,30 +281,40 @@ public final class ApplianceService {
         return available(level,e.root)&&level.getBlockEntity(e.root) instanceof ApplianceBlockEntity a?a:null;
     }
     public static boolean smoking(BlockState s){return s.hasProperty(ApplianceFragmentBlock.TERMINAL)?s.getValue(ApplianceFragmentBlock.TERMINAL)&&s.getValue(ApplianceFragmentBlock.LEVEL)>0:s.hasProperty(ApplianceChimneyBlock.SMOKING)&&s.getValue(ApplianceChimneyBlock.SMOKING)&&s.getValue(ApplianceChimneyBlock.LEVEL)>0;}
-    public static boolean validateWithBudget(ServerLevel level,Installation e){
+    public record Validation(boolean valid,String reason,BlockPos position) {
+        public String feedback() { return reason+(position==null?"":" at "+position.toShortString())+"; fuel is preserved."; }
+    }
+    public static boolean validateWithBudget(ServerLevel level,Installation e){return validateDetailed(level,e).valid();}
+    /** Physical safety is independent of the transient house cache. Each control checks current authority separately. */
+    public static Validation validateDetailed(ServerLevel level,Installation e){
         long[] budget=BUDGETS.computeIfAbsent(level,l->new long[]{-1,0});long now=level.getGameTime();
         if(budget[0]!=now){budget[0]=now;budget[1]=0;}
         int cost=e.cells.size()+(level.getMaxBuildHeight()-e.terminal.getY())*(e.geometryVersion>=3?9:1)+envelope(e).size();
-        if(cost>(e.geometryVersion>=3?8192:1024)||budget[1]+cost>65536){e.dirty=true;e.lastValidationReads=0;return false;}
+        if(cost>(e.geometryVersion>=3?8192:1024)||budget[1]+cost>65536){e.dirty=true;e.lastValidationReads=0;return new Validation(false,"Validation budget is pending; try again shortly",null);}
         budget[1]+=cost;
         int reads=0;
+        String reason="The installation journal requires administrator inspection";BlockPos failure=e.root;
         boolean valid=!ApplianceStructures.get(level).quarantined()&&e.status==Status.COMMITTED&&e.terminal.getY()+10<level.getMaxBuildHeight();
         if(valid)for(var row:e.cells.entrySet()){
-            if(!available(level,row.getKey())){valid=false;break;}
-            reads++;if(!matchesState(level,row.getKey(),row.getValue(),e,level.getBlockState(row.getKey()))){valid=false;break;}
+            failure=row.getKey();
+            if(!available(level,row.getKey())){reason="A structural chunk is unloaded; return when the whole installation is loaded";valid=false;break;}
+            reads++;if(!matchesState(level,row.getKey(),row.getValue(),e,level.getBlockState(row.getKey()))){reason="A structural member or saved identity differs; preserve the world and ask an administrator to inspect it";valid=false;break;}
         }
-        if(valid&&e.house!=null){StructureRecord house=HouseUtil.enclosingStructure(level,e.root);valid=house!=null&&e.house.equals(house.getHouseUuid());}
         if(valid)sky:for(BlockPos column:ApplianceStructures.skyPositions(e))for(int y=e.terminal.getY()+1;y<level.getMaxBuildHeight();y++){
-            BlockPos p=new BlockPos(column.getX(),y,column.getZ());if(!available(level,p)){valid=false;break sky;}
-            reads++;BlockState state=level.getBlockState(p);if(!state.isAir()||!state.getFluidState().isEmpty()){valid=false;break sky;}
+            BlockPos p=new BlockPos(column.getX(),y,column.getZ());failure=p;if(!available(level,p)){reason="A flue chunk is unloaded; retry when nearby chunks are loaded";valid=false;break sky;}
+            reads++;BlockState state=level.getBlockState(p);if(!state.isAir()||!state.getFluidState().isEmpty()){reason="The flue is obstructed; clear the chimney's sky column";valid=false;break sky;}
         }
-        if(valid&&e.geometryVersion>=3){reads+=e.retained.size();valid=contactsMatch(level,e);}
+        if(valid&&e.geometryVersion>=3)for(var row:e.retained.entrySet()){
+            failure=row.getKey();reads++;
+            if(!available(level,failure)){reason="A retained construction chunk is unloaded; retry when loaded";valid=false;break;}
+            if(!level.getBlockState(failure).equals(row.getValue().original())||!ApplianceRoofAdapter.capture(level.getBlockEntity(failure)).equals(row.getValue().roofData())){reason="Retained construction changed; ask an administrator to inspect it";valid=false;break;}
+        }
         if(valid&&e.geometryVersion==2)for(BlockPos p:envelope(e))if(!e.cells.containsKey(p)){
-            if(!available(level,p)){valid=false;break;}
-            reads++;BlockState state=level.getBlockState(p);if(!state.isAir()&&!ApplianceRoofAdapter.supports(state,level.getBlockEntity(p))){valid=false;break;}
+            failure=p;if(!available(level,p)){reason="A chimney envelope chunk is unloaded; retry when loaded";valid=false;break;}
+            reads++;BlockState state=level.getBlockState(p);if(!state.isAir()&&!ApplianceRoofAdapter.supports(state,level.getBlockEntity(p))){reason="The legacy chimney envelope is obstructed";valid=false;break;}
         }
         e.dirty=!valid;e.lastValidation=now;e.lastValidationReads=reads;
-        return valid;
+        return new Validation(valid,valid?"Ready":reason,valid?null:failure);
     }
     public static void refresh(ServerLevel level,Installation e,boolean burning){
         mutation(()->{ApplianceBlockEntity root=controller(level,e);
@@ -371,7 +381,7 @@ public final class ApplianceService {
                     List<ItemStack> payout=new ArrayList<>();payout.add(new ItemStack(ApplianceRegistry.DEEDS.get(e.variant).get()));
                     int whole=fuel.queuedTinder()+fuel.pendingTinder();
                     if(whole>0)payout.add(new ItemStack(ApplianceRegistry.TINDER.get(),whole));
-                    if(!giveBatch(player,payout))throw new IllegalStateException("deed/tinder delivery refused");
+                    if(!giveBatch(player,payout))throw new IllegalStateException("deed/kindling delivery refused");
                 }else if(fuel.pendingTinder()>0&&!giveBatch(player,List.of(new ItemStack(ApplianceRegistry.TINDER.get(),fuel.pendingTinder())))){
                     throw new IllegalStateException("persisted migration claim delivery refused");
                 }
@@ -405,7 +415,7 @@ public final class ApplianceService {
         if(count==0)return false;
         boolean paid=mutation(()->root.fuel.claimPending(n->giveBatch(player,List.of(new ItemStack(ApplianceRegistry.TINDER.get(),n)))));
         root.setChanged();root.synchronize();
-        tell(player,paid?"Claimed "+count+" excess legacy tinder; active fuel unchanged.":"Tinder claim delivery blocked; the pending claim is preserved.");
+        tell(player,paid?"Claimed "+count+" excess legacy kindling; active fuel unchanged.":"Kindling claim delivery blocked; the pending claim is preserved.");
         return paid;
     }
     /** Deliver the whole payout, or none. A denied item-entity spawn cannot lose a deed/queue. */

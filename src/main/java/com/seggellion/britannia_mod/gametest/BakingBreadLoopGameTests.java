@@ -39,9 +39,9 @@ public final class BakingBreadLoopGameTests {
         // Remote fixture tickets must reach block-ticking status before counting eligible work.
         h.runAfterDelay(5,()->f.guard(()->{
         f.activate();
-        h.runAfterDelay(99,()->f.guard(()->check(f.now()==f.millStarted+99 && f.mill.contents.output().isEmpty() && f.mill.contents.job().map(j->j.elapsed()).orElse(-1)==99,
+        h.runAfterDelay(105,()->f.guard(()->check(f.now()==f.millStarted+99 && f.mill.contents.output().isEmpty() && f.mill.contents.job().map(j->j.elapsed()).orElse(-1)==99,
                 "bread mill timing: clock="+(f.now()-f.millStarted)+" elapsed="+f.mill.contents.job().map(j->j.elapsed()).orElse(-1)+" output="+f.mill.contents.output()+" forced="+f.level.getForcedChunks().size())));
-        h.runAfterDelay(100,()->f.guard(()->{
+        h.runAfterDelay(106,()->f.guard(()->{
             f.mix();
             h.runAfterDelay(400,()->f.guard(()->check(f.unloaded && f.oldChest.isRemoved() && f.absent(),"bread storage did not physically unload")));
             h.runAfterDelay(5999,()->f.guard(()->check(f.now()==f.restStarted+5999 && !BakingState.read(f.sample).orElseThrow().ready(f.now()),"bread rest early")));
@@ -58,7 +58,7 @@ public final class BakingBreadLoopGameTests {
         final GameTestHelper h;final ServerLevel level;final BlockPos base=new BlockPos(640008,90,640008),storage=new BlockPos(740008,90,740008);
         final List<ApplianceStructures.Installation> ovens=new ArrayList<>();final List<ChunkPos> tickets=new ArrayList<>();
         final List<BakingContentBlockEntity> foods=new ArrayList<>();final UUID owner=UUID.randomUUID();
-        StructureRecord house;ServerPlayer player;MillStructures.Installation mill;ChestBlockEntity oldChest;ItemStack sample;long millStarted,restStarted,heatStarted;boolean unloaded,closed;
+        HeldMillTestDriver held;StructureRecord house;ServerPlayer player;MillStructures.Installation mill;ChestBlockEntity oldChest;ItemStack sample;long millStarted,restStarted,heatStarted;boolean unloaded,closed;
         Loop(GameTestHelper h) {this.h=h;level=h.getLevel();NeoForge.EVENT_BUS.register(this);}
         long now() {return level.getServer().overworld().getGameTime();}
         void guard(Runnable r) {try {r.run();} catch(RuntimeException e) {close();throw e;}}
@@ -85,7 +85,7 @@ public final class BakingBreadLoopGameTests {
             for(int i=0;i<10;i++) {var water=new ItemStack(ItemRegistry.PITCHER_EMPTY.get());WaterPortions.write(water,2);chest(2).setItem(i,water);}chest(0).setChanged();chest(2).setChanged();
         }
         ChestBlockEntity chest(int dx) {return (ChestBlockEntity)level.getBlockEntity(storage.offset(dx,0,0));}
-        void activate() {check(MillService.activate(player,mill,mill.root),"bread mill activation");millStarted=now();}
+        void activate() {held=new HeldMillTestDriver(h,player,mill);millStarted=now()+6;}
         void support(BlockPos root) {player.setPos(root.getX()+.5,root.getY(),root.getZ()-2);player.lookAt(EntityAnchorArgument.Anchor.EYES,Vec3.atCenterOf(root.below()).relative(Direction.UP,.5));player.setOldPosAndRot();}
         BlockPos cavity(ApplianceStructures.Installation e) {return ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion);}
         BlockHitResult aim(ApplianceStructures.Installation e,boolean food) {support(e.root);var c=cavity(e);player.lookAt(EntityAnchorArgument.Anchor.EYES,new Vec3(c.getX()+.5,c.getY()+(food?.12:.001),c.getZ()+.5));player.setOldPosAndRot();var ray=player.pick(player.blockInteractionRange(),1,false);check(ray instanceof BlockHitResult,"food ray");return (BlockHitResult)ray;}
@@ -97,7 +97,7 @@ public final class BakingBreadLoopGameTests {
         }
         void use() {BowlEmptyingPressState.release(player);player.gameMode.useItem(player,level,player.getMainHandItem(),InteractionHand.MAIN_HAND);BowlEmptyingPressState.release(player);}
         void mix() {
-            check(mill.contents.output().is(ItemRegistry.FLOUR.get()),"one flour bag missing");support(mill.root);player.setShiftKeyDown(true);MillService.interact(player,mill.root,Vec3.atCenterOf(mill.root));player.setShiftKeyDown(false);
+            held.close();var drops=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(mill.root).inflate(4),d->d.getItem().is(ItemRegistry.FLOUR.get()));check(drops.size()==1,"one automatically dispensed flour bag missing");var delivered=drops.getFirst();delivered.setPickUpDelay(0);delivered.playerTouch(player);check(delivered.isRemoved(),"delivered bag pickup");
             var bag=take(ItemRegistry.FLOUR.get());check(bag.getCount()==1 && BakingState.read(bag).orElseThrow().portions()==20 && mill.contents.empty(),"full paid bag accounting");chest(0).setItem(20,bag);
             for(int i=0;i<20;i++) {
                 player.setItemInHand(InteractionHand.MAIN_HAND,chest(0).removeItemNoUpdate(20));player.setItemInHand(InteractionHand.OFF_HAND,chest(0).removeItem(21,1));use();
@@ -120,7 +120,7 @@ public final class BakingBreadLoopGameTests {
             for(int i=0;i<20;i++) {
                 var dough=chest(0).removeItemNoUpdate(i);check(BakingState.read(dough).orElseThrow().ready(now()),"dough unready6000");player.setItemInHand(InteractionHand.MAIN_HAND,dough);var e=ovens.get(i);
                 player.gameMode.useItemOn(player,level,player.getMainHandItem(),InteractionHand.MAIN_HAND,aim(e,false));check(player.getMainHandItem().isEmpty() && level.getBlockEntity(cavity(e)) instanceof BakingContentBlockEntity,"paid native dough insertion "+i);foods.add((BakingContentBlockEntity)level.getBlockEntity(cavity(e)));
-                var root=ApplianceService.controller(level,e);root.fuel.addTinder();check(root.fuel.ignite() && ApplianceService.validateWithBudget(level,e),"heat setup");ApplianceService.refresh(level,e,true);
+                var root=ApplianceService.controller(level,e);root.fuel.addTinder();player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.FLINT_AND_STEEL));player.gameMode.useItemOn(player,level,player.getMainHandItem(),InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(e.root),e.facing,e.root,false));check(root.fuel.ignited(),"flint ignition with actual paid cooking content");player.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
             }
             chest(0).setChanged();heatStarted=now();System.out.println("BAKING_BREAD_LOOP heat_started="+heatStarted+" paid_loaves=20 actual_rest_ticks=6000");
         }
@@ -132,7 +132,7 @@ public final class BakingBreadLoopGameTests {
             System.out.println("BAKING_BREAD_LOOP PASS paid_sheaves=10 bags=1 flour=20 dough=20 golden_loaves=20 returned_bowls=20 retained_empty_pitchers=10 mill_ticks=100 rest_ticks=6000 heat_ticks=2400");
         }
         @Override public void close() {
-            if(closed) return;closed=true;NeoForge.EVENT_BUS.unregister(this);if(player!=null) {BowlEmptyingPressState.release(player);level.getServer().getPlayerList().remove(player);player=null;}
+            if(closed) return;closed=true;if(held!=null)held.close();NeoForge.EVENT_BUS.unregister(this);if(player!=null) {BowlEmptyingPressState.release(player);level.getServer().getPlayerList().remove(player);player=null;}
             for(var e:ovens) {ApplianceStructures.get(level).remove(e);for(var row:e.cells.entrySet()) ApplianceRoofAdapter.restore(level,row.getKey(),row.getValue().original(),row.getValue().roofData());}
             if(mill!=null) {MillStructures.get(level).remove(mill);for(var p:MillGeometry.cells(mill.root,mill.facing)) level.setBlock(p,Blocks.AIR.defaultBlockState(),Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE|Block.UPDATE_SUPPRESS_DROPS);}
             if(house!=null) StructureRegionManager.unregisterStructure(house);for(var c:tickets) level.setChunkForced(c.x,c.z,false);

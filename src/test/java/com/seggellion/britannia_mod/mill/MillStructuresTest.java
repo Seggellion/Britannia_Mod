@@ -88,7 +88,7 @@ class MillStructuresTest {
         assertTrue(e.contents.begin(net.minecraft.resources.ResourceLocation.parse("britannia_mod:codec_fixture"),MillMode.FINE,
                 e.contents.previewBatch(),new ItemStack(Items.PAPER),3));
         e.epoch=3;assertTrue(data.add(e));
-        assertFalse(MillStructures.load(data.save(new CompoundTag(),registries()),registries()).quarantined());
+        assertTrue(MillStructures.load(data.save(new CompoundTag(),registries()),registries()).quarantined(),"unapproved legacy paper result must retain its raw evidence");
         e.epoch=2;var raw=data.save(new CompoundTag(),registries());var restored=MillStructures.load(raw,registries());
         assertTrue(restored.quarantined());assertTrue(restored.all().isEmpty());
         assertEquals(raw.getList("Installations",10).getCompound(0),restored.save(new CompoundTag(),registries()).getList("Rejected",10).getCompound(0));

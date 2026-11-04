@@ -53,8 +53,8 @@ public final class BakingLongLoopGameTests {
             h.runAfterDelay(1199,()->f.guarded(f::partial));
             h.runAfterDelay(1200,()->f.guarded(()->{
                 f.extractAndMill();
-                h.runAfterDelay(99,()->f.guarded(()->check(f.mill.contents.output().isEmpty() && f.mill.contents.job().orElseThrow().elapsed()==99,"grist early at99")));
-                h.runAfterDelay(100,()->f.guarded(()->{f.finish();f.close();h.succeed();}));
+                h.runAfterDelay(105,()->f.guarded(()->check(f.mill.contents.output().isEmpty() && f.mill.contents.job().orElseThrow().elapsed()==99,"grist early at99")));
+                h.runAfterDelay(106,()->f.guarded(()->{f.finish();f.close();h.succeed();}));
             }));
         }));
     }
@@ -63,7 +63,7 @@ public final class BakingLongLoopGameTests {
         final GameTestHelper h;final ServerLevel level;final BlockPos base=new BlockPos(430008,90,430008),storage=new BlockPos(530008,90,530008);
         final List<ApplianceStructures.Installation> ovens=new ArrayList<>();final List<ChunkPos> tickets=new ArrayList<>();
         final UUID ownerId=UUID.randomUUID();final List<BakingContentBlockEntity> foods=new ArrayList<>();
-        ServerPlayer player;StructureRecord house;ChestBlockEntity oldChest;ItemStack savedDough,savedBarley;long restStarted,heatStarted;
+        HeldMillTestDriver held;ServerPlayer player;StructureRecord house;ChestBlockEntity oldChest;ItemStack savedDough,savedBarley;long restStarted,heatStarted;
         boolean unloaded,closed;MillStructures.Installation mill;
         Loop(GameTestHelper h) {this.h=h;level=h.getLevel();NeoForge.EVENT_BUS.register(this);}
         long now() {return level.getServer().overworld().getGameTime();}
@@ -133,7 +133,7 @@ public final class BakingLongLoopGameTests {
                 player.setItemInHand(InteractionHand.MAIN_HAND,bowl);var e=ovens.get(slot);
                 check(BakingOvenService.insert(player,cavity(e),aim(e,false)),"ready barley insertion "+slot);
                 foods.add((BakingContentBlockEntity)level.getBlockEntity(cavity(e)));
-                var root=ApplianceService.controller(level,e);root.fuel.addTinder();check(root.fuel.ignite() && ApplianceService.validateWithBudget(level,e),"oven heat setup");ApplianceService.refresh(level,e,true);
+                var root=ApplianceService.controller(level,e);root.fuel.addTinder();player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.FLINT_AND_STEEL));player.gameMode.useItemOn(player,level,player.getMainHandItem(),InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(e.root),e.facing,e.root,false));check(root.fuel.ignited(),"flint ignition with actual paid cooking content");player.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
             }
             heatStarted=now();chest.setChanged();System.out.println("BAKING_LONG_LOOP heat_started="+heatStarted+" ready_bowls=10 actual_unloaded_storage=true");
         }
@@ -161,7 +161,7 @@ public final class BakingLongLoopGameTests {
             check(MillService.requestPlacement(player,root.below()),"grist mill deed placement");mill=MillStructures.get(level).at(root);mill.contents.toggle();
             int index=-1;for(int i=0;i<36;i++) if(player.getInventory().getItem(i).is(ItemRegistry.MALTED_BARLEY.get())) {index=i;break;}
             check(index>=0,"no paid malt stack");player.setItemInHand(InteractionHand.MAIN_HAND,player.getInventory().removeItemNoUpdate(index));
-            MillService.interact(player,root,Vec3.atCenterOf(root));check(player.getMainHandItem().isEmpty() && MillService.activate(player,mill,root),"paid grist activation");
+            MillService.interact(player,root,Vec3.atCenterOf(root));check(player.getMainHandItem().isEmpty(),"paid grist insertion");held=new HeldMillTestDriver(h,player,mill);
             System.out.println("BAKING_LONG_LOOP malt_extracted=10 original_bowls=10 grist_started="+now());
         }
         void storeMain() {
@@ -172,14 +172,13 @@ public final class BakingLongLoopGameTests {
             if(destination.isEmpty()) player.getInventory().setItem(target,paid);else destination.grow(paid.getCount());player.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
         }
         void finish() {
-            check(mill.contents.output().is(ItemRegistry.GRIST_BAG.get()) && mill.contents.output().getCount()==1,"not one grist bag");
-            stand(mill.root);player.setShiftKeyDown(true);MillService.interact(player,mill.root,Vec3.atCenterOf(mill.root));player.setShiftKeyDown(false);
+            held.close();var drops=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(mill.root).inflate(4),d->d.getItem().is(ItemRegistry.GRIST_BAG.get()));check(drops.size()==1,"not one automatically dispensed grist bag");var delivered=drops.getFirst();delivered.setPickUpDelay(0);delivered.playerTouch(player);check(delivered.isRemoved(),"grist pickup");
             check(player.getInventory().countItem(ItemRegistry.GRIST_BAG.get())==1 && player.getInventory().countItem(ItemRegistry.MALTED_BARLEY.get())==0
                     && player.getInventory().countItem(ItemRegistry.EMPTY_BOWL.get())==10 && mill.contents.empty(),"complete grist loop duplicated/lost payment");
             System.out.println("BAKING_LONG_LOOP PASS rest_ticks=6000 heat_ticks=1200 mill_ticks=100 paid_barley=10 paid_water_bowls=10 grist=1 returned_bowls=10");
         }
         @Override public void close() {
-            if(closed) return;closed=true;NeoForge.EVENT_BUS.unregister(this);
+            if(closed) return;closed=true;if(held!=null)held.close();NeoForge.EVENT_BUS.unregister(this);
             if(player!=null) {BowlEmptyingPressState.release(player);level.getServer().getPlayerList().remove(player);player=null;}
             for(var e:ovens) {ApplianceStructures.get(level).remove(e);for(var row:e.cells.entrySet()) ApplianceRoofAdapter.restore(level,row.getKey(),row.getValue().original(),row.getValue().roofData());}
             if(mill!=null) {MillStructures.get(level).remove(mill);for(var p:MillGeometry.cells(mill.root,mill.facing)) level.setBlock(p,Blocks.AIR.defaultBlockState(),Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE|Block.UPDATE_SUPPRESS_DROPS);}

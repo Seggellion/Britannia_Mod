@@ -30,6 +30,7 @@ public final class MillBlockEntity extends MillMemberBlockEntity implements GeoB
     public MillMode visibleMode() { return viewMode; }
     public int visibleFill() { return viewCount==0?0:(viewCount+9)/10; }
     public boolean visibleBusy() { return viewBusy; }
+    public UUID visibleInstallation() { return viewInstallation; }
     public boolean workPaused() { return workPaused; }
     public void setWorkPaused(boolean paused) {workPaused=paused;}
 

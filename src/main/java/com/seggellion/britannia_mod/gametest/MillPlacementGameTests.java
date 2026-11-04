@@ -179,8 +179,10 @@ public final class MillPlacementGameTests {
             level=h.getLevel();root=h.absolutePos(new BlockPos(3,2,3));
             owner=ManagedResourceTestPlayers.survival(level,"MillOwner");owner.setGameMode(GameType.ADVENTURE);
             var channel=MillPromptPayload.TYPE_ID;
+            var open=net.neoforged.neoforge.network.payload.AdvancedOpenScreenPayload.TYPE.id();
+            var data=net.neoforged.neoforge.network.payload.AdvancedContainerSetDataPayload.TYPE.id();
             ChannelAttributes.setPayloadSetup(owner.connection.getConnection(),new NetworkPayloadSetup(
-                    Map.of(ConnectionProtocol.PLAY,Map.of(channel,new NetworkChannel(channel,"1")))));
+                    Map.of(ConnectionProtocol.PLAY,Map.of(channel,new NetworkChannel(channel,"1"),open,new NetworkChannel(open,"1"),data,new NetworkChannel(data,"1")))));
             owner.setPos(root.getX()+.5,root.getY(),root.getZ()-2.5);
             var box=new AABB(root).inflate(4);house=new StructureRecord(owner.getUUID(),box,box,UUID.randomUUID(),"small","MILL_TEST",null,0,level.dimension());
             StructureRegionManager.registerStructure(house);

@@ -1,5 +1,7 @@
 # Patch 19 grain mill and baking acceptance
 
+This records the original delivery at `bd6ec4ac`. Its click-start, manual-output and paused-job observations are historical. The owner's subsequent seven corrections and current qualification/integration status are recorded in [NATIVE_FIXES_STATUS.md](NATIVE_FIXES_STATUS.md).
+
 M0-M8 feature gates are complete, including clean0.1.9 packaging. The authorized local integration into `patch-19` and its final-HEAD artifact are the delivery steps that follow this checkpoint. No remote push or deployment is requested. Owner quantities and decisions in `PROJECT_PLAYBOOK.md` control; chronological commands, failures and corrections remain in `IMPLEMENTATION_STATUS.md`.
 
 | Check | Actual evidence | Status |

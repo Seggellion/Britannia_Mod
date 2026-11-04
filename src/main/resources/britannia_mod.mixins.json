@@ -16,7 +16,8 @@
     "FishingRodCastSoundMixin",
     "CommonHooksBowlEmptyingMixin",
     "ServerPlayerGameModeBowlEmptyingMixin",
-    "ServerGamePacketListenerAccessorMixin"
+    "ServerGamePacketListenerAccessorMixin",
+    "ServerStructuralMiningMixin"
   ],
   "client": [
     "LoadingScreenPanoramaMixin",
@@ -24,7 +25,10 @@
     "client.CreativeModeInventoryScreenAccessor",
     "client.ItemStackFarmingPresentationMixin",
     "client.ClientAdventureBreakGateMixin",
-    "client.MultiPlayerGameModeBowlEmptyingMixin"
+    "client.MultiPlayerGameModeBowlEmptyingMixin",
+    "client.ClientStructuralMiningMixin",
+    "client.StructuralParticleMixin",
+    "client.MillWindowFocusMixin"
   ],
   "injectors": {
     "defaultRequire": 1

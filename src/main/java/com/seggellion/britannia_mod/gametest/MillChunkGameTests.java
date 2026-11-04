@@ -86,9 +86,9 @@ public final class MillChunkGameTests {
             oldRoot=(MillBlockEntity)level.getBlockEntity(root);
         }
         void reload(boolean wingFirst) {
-            check(entry.status==MillStructures.Status.COMMITTED && entry.contents.busy(),"unload lost or prematurely paid the job");
-            var frozen=entry.contents.save(level.registryAccess());int elapsed=entry.contents.job().orElseThrow().elapsed();
-            check(elapsed>=37 && elapsed<100 && entry.contents.output().isEmpty(),"unload reset or completed partial work");
+            check(entry.status==MillStructures.Status.COMMITTED && !entry.contents.busy(),"unload retained a stale held job");
+            var frozen=entry.contents.save(level.registryAccess());
+            check(entry.contents.storedCount()==10 && entry.contents.firstInput().getCount()==10 && entry.contents.output().isEmpty(),"unload lost exact input or minted a bag");
             UUID identity=entry.id,creator=entry.creator;
             var first=wingFirst?wing:root;var second=wingFirst?root:wing;var missing=wingFirst?rootChunk:wingChunk;
             level.getChunk(first);check(absent(missing),"first fixture load implicitly loaded the other side");connect(first);
@@ -101,9 +101,9 @@ public final class MillChunkGameTests {
                     && houseId.equals(entry.house),"root/creator/house identity changed on reload");
             check(frozen.equals(entry.contents.save(level.registryAccess())),"full load reset elapsed work or escrow");
             MillService.scheduledTick(level,root);MillService.scheduledTick(level,root);
-            check(entry.contents.job().orElseThrow().elapsed()==elapsed+1 && entry.contents.storedCount()==10 && entry.contents.output().isEmpty(),"loaded work failed to resume exactly once");
+            check(!entry.contents.busy() && entry.contents.storedCount()==10 && entry.contents.output().isEmpty(),"load resumed stale held work");
             var restored=MillStructures.load(MillStructures.get(level).save(new CompoundTag(),level.registryAccess()),level.registryAccess());
-            check(!restored.quarantined() && restored.byId(identity).contents.job().orElseThrow().elapsed()==elapsed+1,"resumed saved journal");
+            check(!restored.quarantined() && !restored.byId(identity).contents.busy() && frozen.equals(restored.byId(identity).contents.save(level.registryAccess())),"cancelled journal persistence");
         }
         void disconnect() {
             if(owner!=null) {level.getServer().getPlayerList().remove(owner);owner=null;}

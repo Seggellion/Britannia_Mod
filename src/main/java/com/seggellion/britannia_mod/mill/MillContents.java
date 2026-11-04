@@ -48,6 +48,28 @@ public final class MillContents {
         if(busy()) return false;
         mode=mode.toggle(); return true;
     }
+    public boolean selectMode(MillMode selected) {
+        if(busy() || selected==null) return false;
+        mode=selected;return true;
+    }
+
+    /** Prepend exact paid components and restore the original order; partial work earns nothing. */
+    public boolean cancelAttempt() {
+        if(job==null) return false;
+        var restored=new ArrayList<ItemStack>(job.escrow());restored.addAll(input());
+        input.clear();job=null;
+        for(var stack:restored) {
+            if(!input.isEmpty() && ItemStack.isSameItemSameComponents(input.getLast(),stack)
+                    && input.getLast().getCount()+stack.getCount()<=stack.getMaxStackSize()) input.getLast().grow(stack.getCount());
+            else input.add(stack.copy());
+        }
+        return true;
+    }
+    /** A failed spawn returns ownership only after the service has claimed the one completed output. */
+    boolean restoreOutput(ItemStack stack) {
+        if(busy() || !output.isEmpty() || stack.isEmpty() || stack.getCount()!=1) return false;
+        output=stack.copy();return true;
+    }
 
     /** Does not mutate the payment stack. The server service owns its live revalidation/payment. */
     public int insert(ItemStack held) {
