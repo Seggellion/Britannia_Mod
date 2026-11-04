@@ -86,6 +86,7 @@ public final class QuestAuthoritySnapshot {
                 .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
         entries.sort(Comparator.comparing(entry -> entry.get("id").getAsString()));
         if (entries.size() > MAX_RECIPE_ENTRIES) throw new IllegalStateException("recipe snapshot exceeds limit");
+        entries.forEach(QuestAuthoritySnapshot::requireRecipeEntryWithinLimit);
         for (int index = 1; index < entries.size(); index++) {
             if (entries.get(index - 1).get("id").equals(entries.get(index).get("id"))) {
                 throw new IllegalStateException("duplicate recipe id in RecipeManager");
@@ -104,7 +105,7 @@ public final class QuestAuthoritySnapshot {
         Recipe<?> recipe = holder.value();
         var serializerKey = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
         if (serializerKey == null) throw new IllegalStateException("unregistered recipe serializer");
-        String serializer = serializerKey.toString();
+        String serializer = requireNamespacedId(serializerKey.toString(), "recipe serializer");
         JsonObject entry = new JsonObject();
         entry.addProperty("id", id);
         entry.addProperty("serializer", serializer);
@@ -130,11 +131,16 @@ public final class QuestAuthoritySnapshot {
             case "minecraft:crafting_shaped" -> {
                 if (!(recipe instanceof ShapedRecipe shaped)) throw new UnsupportedRecipe("unknown_serializer");
                 JsonObject shape = new JsonObject();
-                shape.addProperty("width", shaped.getWidth());
-                shape.addProperty("height", shaped.getHeight());
+                int width = shaped.getWidth();
+                int height = shaped.getHeight();
+                if (width < 1 || width > 3 || height < 1 || height > 3 || width * height > 9) {
+                    throw new IllegalStateException("shaped recipe dimensions exceed limit");
+                }
+                shape.addProperty("width", width);
+                shape.addProperty("height", height);
                 JsonArray slots = new JsonArray();
                 List<Ingredient> ingredients = shaped.getIngredients();
-                if (ingredients.size() != shaped.getWidth() * shaped.getHeight()) {
+                if (ingredients.size() != width * height) {
                     throw new UnsupportedRecipe("custom_ingredient");
                 }
                 for (Ingredient ingredient : ingredients) {
@@ -226,7 +232,7 @@ public final class QuestAuthoritySnapshot {
                 throw new UnsupportedRecipe("custom_ingredient");
             }
             JsonObject alternative = new JsonObject();
-            alternative.addProperty("resolver", resolver);
+            alternative.addProperty("resolver", requireNamespacedId(resolver, "ingredient resolver"));
             alternative.addProperty("resolver_version", 1);
             JsonArray inputs = new JsonArray();
             children.forEach(child -> inputs.add(ingredient(child, resolverDepth + 1)));
@@ -243,7 +249,8 @@ public final class QuestAuthoritySnapshot {
                     alternative.addProperty("item", item);
                     allMembers.add(item);
                 } else if (value instanceof Ingredient.TagValue tagValue) {
-                    alternative.addProperty("tag", tagValue.tag().location().toString());
+                    alternative.addProperty("tag", requireNamespacedId(tagValue.tag().location().toString(),
+                            "ingredient tag"));
                     alternative.add("members", memberArray(value.getItems(), allMembers));
                 } else {
                     throw new UnsupportedRecipe("custom_ingredient");
@@ -252,6 +259,9 @@ public final class QuestAuthoritySnapshot {
             }
         }
         if (alternatives.isEmpty() || allMembers.isEmpty()) throw new UnsupportedRecipe("empty_ingredient");
+        if (alternatives.size() > QuestAuthorityLimits.MAX_ALTERNATIVES) {
+            throw new IllegalStateException("ingredient alternatives limit exceeded");
+        }
         JsonArray values = new JsonArray();
         alternatives.values().forEach(values::add);
         JsonObject result = new JsonObject();
@@ -266,6 +276,9 @@ public final class QuestAuthoritySnapshot {
     private static JsonArray memberArray(ItemStack[] stacks, Set<String> aggregate) {
         TreeSet<String> members = new TreeSet<>();
         for (ItemStack stack : stacks) members.add(itemId(stack));
+        if (members.size() > QuestAuthorityLimits.MAX_MEMBERS) {
+            throw new IllegalStateException("ingredient members limit exceeded");
+        }
         aggregate.addAll(members);
         JsonArray result = new JsonArray();
         members.forEach(result::add);
@@ -275,7 +288,7 @@ public final class QuestAuthoritySnapshot {
     private static String itemId(ItemStack stack) {
         var key = BuiltInRegistries.ITEM.getKey(stack.getItem());
         if (key == null) throw new UnsupportedRecipe("custom_ingredient");
-        return key.toString();
+        return requireNamespacedId(key.toString(), "item");
     }
 
     private static Document freeze(JsonObject document, String domain) {
@@ -287,7 +300,42 @@ public final class QuestAuthoritySnapshot {
         if (value == null || !value.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
             throw new IllegalArgumentException("invalid " + kind + " namespaced id: " + value);
         }
-        return value;
+        return QuestAuthorityLimits.requireString(value, QuestAuthorityLimits.MAX_STRING_BYTES, kind);
+    }
+
+    private static void requireRecipeEntryWithinLimit(JsonObject entry) {
+        if (QuestAuthorityJson.canonicalBytes(entry).length > QuestAuthorityLimits.MAX_RECIPE_ENTRY_BYTES) {
+            throw new IllegalStateException("recipe entry limit exceeded");
+        }
+        requireRecipeCardinality(entry);
+    }
+
+    private static void requireRecipeCardinality(JsonElement value) {
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+            QuestAuthorityLimits.requireString(value.getAsString(), QuestAuthorityLimits.MAX_STRING_BYTES,
+                    "recipe string");
+        } else if (value.isJsonArray()) {
+            value.getAsJsonArray().forEach(QuestAuthoritySnapshot::requireRecipeCardinality);
+        } else if (value.isJsonObject()) {
+            JsonObject object = value.getAsJsonObject();
+            if (object.has("alternatives") && object.getAsJsonArray("alternatives").size()
+                    > QuestAuthorityLimits.MAX_ALTERNATIVES) {
+                throw new IllegalStateException("ingredient alternatives limit exceeded");
+            }
+            if (object.has("members") && object.getAsJsonArray("members").size()
+                    > QuestAuthorityLimits.MAX_MEMBERS) {
+                throw new IllegalStateException("ingredient members limit exceeded");
+            }
+            if (object.has("width") || object.has("height") || object.has("slots")) {
+                int width = object.get("width").getAsInt();
+                int height = object.get("height").getAsInt();
+                int slots = object.getAsJsonArray("slots").size();
+                if (width < 1 || width > 3 || height < 1 || height > 3 || slots != width * height || slots > 9) {
+                    throw new IllegalStateException("shaped recipe dimensions exceed limit");
+                }
+            }
+            object.entrySet().forEach(entry -> requireRecipeCardinality(entry.getValue()));
+        }
     }
 
     private static void requireUniqueAndBounded(List<String> ids, int maximum, String kind) {

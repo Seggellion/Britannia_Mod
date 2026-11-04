@@ -24,6 +24,7 @@ public final class QuestAuthorityAttestationService {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long RETRY_NANOS = TimeUnit.SECONDS.toNanos(60);
     private static final long FENCE_RETRY_NANOS = TimeUnit.SECONDS.toNanos(1);
+    static final long RELOAD_FENCE_TIMEOUT_SECONDS = 10L;
     private static final String BOOT_ID = UUID.randomUUID().toString().replace("-", "");
     private static final Map<MinecraftServer, State> STATES = new HashMap<>();
 
@@ -37,7 +38,8 @@ public final class QuestAuthorityAttestationService {
             LOGGER.info("Quest authority attestation is inert: credentials unavailable");
             return;
         }
-        State state = new State(server, new QuestAuthorityAttestationClient());
+        State state = new State(server, new QuestAuthorityAttestationClient(),
+                TimeUnit.SECONDS.toMillis(RELOAD_FENCE_TIMEOUT_SECONDS));
         STATES.put(server, state);
         state.openSession();
     }
@@ -46,7 +48,7 @@ public final class QuestAuthorityAttestationService {
     public static synchronized void startForGameTesting(MinecraftServer server,
                                                         QuestAuthorityAttestationClient client) {
         stop(server);
-        State state = new State(server, Objects.requireNonNull(client));
+        State state = new State(server, Objects.requireNonNull(client), 100L);
         STATES.put(server, state);
         state.openSession();
     }
@@ -125,9 +127,14 @@ public final class QuestAuthorityAttestationService {
         return state != null && state.inFlight;
     }
 
+    public static synchronized boolean statePresentForTest(MinecraftServer server) {
+        return STATES.containsKey(server);
+    }
+
     private static final class State {
         private final MinecraftServer server;
         private final QuestAuthorityAttestationClient client;
+        private final long reloadFenceTimeoutMillis;
         private UUID sessionId;
         private long sequence;
         private long retryAtNanos = Long.MAX_VALUE;
@@ -156,9 +163,11 @@ public final class QuestAuthorityAttestationService {
         private boolean captureAfterAcknowledgement;
         private boolean heartbeatRecoveryPending;
 
-        private State(MinecraftServer server, QuestAuthorityAttestationClient client) {
+        private State(MinecraftServer server, QuestAuthorityAttestationClient client,
+                      long reloadFenceTimeoutMillis) {
             this.server = server;
             this.client = client;
+            this.reloadFenceTimeoutMillis = reloadFenceTimeoutMillis;
         }
 
         private boolean retryDue() {
@@ -225,8 +234,12 @@ public final class QuestAuthorityAttestationService {
                         sendFailure("manifest_unverified");
                         return;
                     }
-                    byte[] envelope = QuestAuthorityEvidence.attested(sessionId, ++sequence, capture, manifest);
-                    sendNew(envelope, "attested", manifest);
+                    try {
+                        byte[] envelope = QuestAuthorityEvidence.attested(sessionId, ++sequence, capture, manifest);
+                        sendNew(envelope, "attested", manifest);
+                    } catch (RuntimeException invalid) {
+                        sendFailure(failureCode(invalid));
+                    }
                 }
             });
         }
@@ -256,7 +269,7 @@ public final class QuestAuthorityAttestationService {
                     }
                     return true;
                 }
-            }, CompletableFuture.delayedExecutor(10, TimeUnit.SECONDS));
+            }, CompletableFuture.delayedExecutor(reloadFenceTimeoutMillis, TimeUnit.MILLISECONDS));
             return waiting.applyToEither(timeout, value -> value);
         }
 
@@ -295,8 +308,16 @@ public final class QuestAuthorityAttestationService {
         }
 
         private void sendNew(byte[] canonical, String status, QuestLocationManifest manifest) {
+            byte[] compressed = QuestAuthorityAttestationClient.gzip(canonical);
+            try {
+                QuestAuthorityLimits.requireEnvelopeSize(canonical, compressed);
+            } catch (IllegalStateException oversized) {
+                if (status.equals("failed")) throw oversized;
+                sendFailure("limit_exceeded");
+                return;
+            }
             latestCanonical = canonical.clone();
-            latestCompressed = QuestAuthorityAttestationClient.gzip(canonical);
+            latestCompressed = compressed;
             latestSequence = sequence;
             latestStatus = status;
             latestContentDigest = contentDigest(canonical);
@@ -318,7 +339,9 @@ public final class QuestAuthorityAttestationService {
                         submitLatest();
                         return;
                     }
-                    if (failure == null && latestAcknowledgement(response)) {
+                    if (failure == null && sessionSuperseded(response)) {
+                        recoverSupersededSession();
+                    } else if (failure == null && latestAcknowledgement(response)) {
                         acknowledgeLatest();
                     } else {
                         retryAtNanos = System.nanoTime()
@@ -326,6 +349,30 @@ public final class QuestAuthorityAttestationService {
                     }
                 }
             });
+        }
+
+        private void recoverSupersededSession() {
+            admissionsAllowed = false;
+            localFence = true;
+            acceptedManifest = null;
+            envelopeManifest = null;
+            sessionId = null;
+            sequence = 0L;
+            latestCanonical = null;
+            latestCompressed = null;
+            latestSequence = 0L;
+            latestStatus = null;
+            latestContentDigest = null;
+            acknowledgedSequence = 0L;
+            acknowledgedStatus = null;
+            acknowledgedContentDigest = null;
+            heartbeatRecoveryPending = false;
+            retryAtNanos = Long.MAX_VALUE;
+            if (reloadAcknowledgement != null) reloadAcknowledgement.complete(false);
+            if (stopAcknowledgement != null) stopAcknowledgement.complete(false);
+            reloadAcknowledgement = null;
+            stopAcknowledgement = null;
+            openSession();
         }
 
         private void acknowledgeLatest() {
@@ -419,6 +466,21 @@ public final class QuestAuthorityAttestationService {
             } catch (RuntimeException malformed) {
                 return false;
             }
+        }
+
+        private static boolean sessionSuperseded(QuestAuthorityAttestationClient.Response response) {
+            if (response == null || response.status() != 409) return false;
+            try {
+                JsonObject body = JsonParser.parseString(new String(response.body(), StandardCharsets.UTF_8))
+                        .getAsJsonObject();
+                for (String field : java.util.List.of("error", "code")) {
+                    if (body.has(field) && body.get(field).isJsonPrimitive()
+                            && "session_superseded".equals(body.get(field).getAsString())) return true;
+                }
+            } catch (RuntimeException ignored) {
+                // A different 409 is a normal retryable refusal, not proof that this epoch is dead.
+            }
+            return false;
         }
 
         private static String contentDigest(byte[] envelope) {

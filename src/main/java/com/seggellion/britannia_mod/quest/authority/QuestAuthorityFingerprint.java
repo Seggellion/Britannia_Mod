@@ -48,22 +48,26 @@ public record QuestAuthorityFingerprint(JsonObject document, String digest) {
         Objects.requireNonNull(server, "server");
         String build = ServerBuildIdentity.fromClasspath()
                 .orElseThrow(() -> new IllegalStateException("build_identity_unavailable"));
+        QuestAuthorityLimits.requireString(build, QuestAuthorityLimits.MAX_STRING_BYTES, "build");
 
         JsonObject root = new JsonObject();
         root.addProperty("schema", DOMAIN);
         JsonObject loader = new JsonObject();
-        loader.addProperty("family", LOADER_FAMILY);
-        loader.addProperty("version", FMLLoader.versionInfo().neoForgeVersion());
+        loader.addProperty("family", bounded(LOADER_FAMILY, "loader family"));
+        loader.addProperty("version", bounded(FMLLoader.versionInfo().neoForgeVersion(), "loader version"));
         root.add("loader", loader);
-        root.addProperty("minecraft_version", FMLLoader.versionInfo().mcVersion());
+        root.addProperty("minecraft_version", bounded(FMLLoader.versionInfo().mcVersion(), "minecraft version"));
 
         var modInfos = ModList.get().getMods().stream()
                 .sorted(Comparator.comparing(info -> info.getModId())).toList();
+        if (modInfos.size() > QuestAuthorityLimits.MAX_MODS) {
+            throw new IllegalStateException("mod count limit exceeded");
+        }
         var ucInfo = modInfos.stream().filter(info -> info.getModId().equals(BritanniaMod.MODID)).findFirst()
                 .orElseThrow(() -> new IllegalStateException("uc_mod_unavailable"));
         JsonObject ucMod = new JsonObject();
-        ucMod.addProperty("mod_id", BritanniaMod.MODID);
-        ucMod.addProperty("version", ucInfo.getVersion().toString());
+        ucMod.addProperty("mod_id", bounded(BritanniaMod.MODID, "uc mod id"));
+        ucMod.addProperty("version", bounded(ucInfo.getVersion().toString(), "uc mod version"));
         ucMod.addProperty("build", build);
         ucMod.addProperty("file_sha256", hashModPath(ucInfo.getOwningFile().getFile().getFilePath()));
         root.add("uc_mod", ucMod);
@@ -71,8 +75,8 @@ public record QuestAuthorityFingerprint(JsonObject document, String digest) {
         JsonArray mods = new JsonArray();
         modInfos.forEach(info -> {
             JsonObject mod = new JsonObject();
-            mod.addProperty("mod_id", info.getModId());
-            mod.addProperty("version", info.getVersion().toString());
+            mod.addProperty("mod_id", bounded(info.getModId(), "mod id"));
+            mod.addProperty("version", bounded(info.getVersion().toString(), "mod version"));
             if (info.getModId().equals("minecraft") || info.getModId().equals("neoforge")) {
                 mod.add("file_sha256", JsonNull.INSTANCE);
             } else {
@@ -83,7 +87,11 @@ public record QuestAuthorityFingerprint(JsonObject document, String digest) {
         root.add("mods", mods);
 
         JsonArray datapacks = new JsonArray();
-        for (Pack selectedPack : List.copyOf(server.getPackRepository().getSelectedPacks())) {
+        List<Pack> selectedPacks = List.copyOf(server.getPackRepository().getSelectedPacks());
+        if (selectedPacks.size() > QuestAuthorityLimits.MAX_SELECTED_PACKS) {
+            throw new IllegalStateException("selected pack count limit exceeded");
+        }
+        for (Pack selectedPack : selectedPacks) {
             datapacks.add(hashPack(selectedPack));
         }
         root.add("datapacks", datapacks);
@@ -91,10 +99,14 @@ public record QuestAuthorityFingerprint(JsonObject document, String digest) {
     }
 
     static JsonObject datapackFilesDocument(Map<String, String> fileDigests) {
+        if (fileDigests.size() > QuestAuthorityLimits.MAX_FILES_PER_PACK) {
+            throw new IllegalStateException("datapack file count limit exceeded");
+        }
         JsonArray files = new JsonArray();
         fileDigests.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
             JsonArray row = new JsonArray();
-            row.add(entry.getKey());
+            row.add(QuestAuthorityLimits.requireString(entry.getKey(), QuestAuthorityLimits.MAX_DATA_PATH_BYTES,
+                    "datapack path"));
             row.add(entry.getValue());
             files.add(row);
         });
@@ -112,7 +124,7 @@ public record QuestAuthorityFingerprint(JsonObject document, String digest) {
                         addPackFile(files, location, source));
             }
             JsonObject entry = new JsonObject();
-            entry.addProperty("id", pack.getId());
+            entry.addProperty("id", bounded(pack.getId(), "pack id"));
             IoSupplier<InputStream> metadata = resources.getRootResource(PackResources.PACK_META);
             if (metadata == null) entry.add("metadata_sha256", JsonNull.INSTANCE);
             else try (InputStream input = metadata.get()) {
@@ -122,6 +134,9 @@ public record QuestAuthorityFingerprint(JsonObject document, String digest) {
             entry.addProperty("files_sha256", QuestAuthorityJson.digest(DATAPACK_FILES_DOMAIN,
                     datapackFilesDocument(files)));
             return entry;
+        } catch (IllegalStateException failure) {
+            if (String.valueOf(failure.getMessage()).contains("limit exceeded")) throw failure;
+            throw new IllegalStateException("datapack_unenumerable", failure);
         } catch (RuntimeException | IOException failure) {
             throw new IllegalStateException("datapack_unenumerable", failure);
         }
@@ -130,7 +145,11 @@ public record QuestAuthorityFingerprint(JsonObject document, String digest) {
     private static void addPackFile(Map<String, String> files, ResourceLocation location,
                                     IoSupplier<InputStream> source) {
         String path = "data/" + location.getNamespace() + "/" + location.getPath();
+        QuestAuthorityLimits.requireString(path, QuestAuthorityLimits.MAX_DATA_PATH_BYTES, "datapack path");
         if (files.containsKey(path)) throw new IllegalStateException("duplicate datapack path: " + path);
+        if (files.size() >= QuestAuthorityLimits.MAX_FILES_PER_PACK) {
+            throw new IllegalStateException("datapack file count limit exceeded");
+        }
         try (InputStream input = source.get()) {
             files.put(path, rawSha256(input));
         } catch (IOException failure) {
@@ -182,5 +201,9 @@ public record QuestAuthorityFingerprint(JsonObject document, String digest) {
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
+    }
+
+    private static String bounded(String value, String kind) {
+        return QuestAuthorityLimits.requireString(value, QuestAuthorityLimits.MAX_STRING_BYTES, kind);
     }
 }

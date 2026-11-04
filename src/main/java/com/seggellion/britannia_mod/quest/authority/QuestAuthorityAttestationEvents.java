@@ -14,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 /** Common-side only: no client payload or client event can create authority evidence. */
 @EventBusSubscriber(modid = BritanniaMod.MODID, bus = EventBusSubscriber.Bus.GAME)
 public final class QuestAuthorityAttestationEvents {
+    static final long STOP_ACK_TIMEOUT_SECONDS = 10L;
     private QuestAuthorityAttestationEvents() {}
 
     @SubscribeEvent
@@ -53,14 +54,25 @@ public final class QuestAuthorityAttestationEvents {
 
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
+        stopWithBoundedAcknowledgement(event.getServer());
+    }
+
+    /** Shared production path and GameTest seam for the approved ten-second graceful-stop bound. */
+    public static void stopWithBoundedAcknowledgement(net.minecraft.server.MinecraftServer server) {
+        stopWithBoundedAcknowledgement(server, STOP_ACK_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    /** Timing seam keeps accelerated GameTests from spending ten real seconds on the same behavior. */
+    public static void stopWithBoundedAcknowledgement(net.minecraft.server.MinecraftServer server, long timeout,
+                                                      java.util.concurrent.TimeUnit unit) {
         try {
-            QuestAuthorityAttestationService.stopping(event.getServer()).get(10, java.util.concurrent.TimeUnit.SECONDS);
+            QuestAuthorityAttestationService.stopping(server).get(timeout, unit);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException ignored) {
             // Contract v1 permits shutdown to continue after the bounded acknowledgement wait.
         } finally {
-            QuestAuthorityAttestationService.stop(event.getServer());
+            QuestAuthorityAttestationService.stop(server);
         }
     }
 }

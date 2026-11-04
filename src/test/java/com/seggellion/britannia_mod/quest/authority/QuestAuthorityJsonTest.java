@@ -41,6 +41,19 @@ class QuestAuthorityJsonTest {
                         + "\"output\":{\"count\":4,\"item\":\"minecraft:oak_planks\"},\"support\":\"supported\"}",
                 "{\"id\":\"minecraft:oak_planks\",\"inputs\":[{\"alternatives\":[{\"members\":[\"minecraft:oak_log\",\"minecraft:oak_wood\",\"minecraft:stripped_oak_log\",\"minecraft:stripped_oak_wood\"],\"tag\":\"minecraft:oak_logs\"}]}],\"output\":{\"count\":4,\"item\":\"minecraft:oak_planks\"},\"serializer\":\"minecraft:crafting_shapeless\",\"support\":\"supported\"}",
                 "uc-attest/recipe-entry/v1", "fd2439dada9f2ea9f42423a5d1258fe104e6f6a4be0c4e09df9c94723c2282d5");
+        String hopper = "{\"id\":\"minecraft:hopper\",\"output\":{\"count\":1,\"item\":\"minecraft:hopper\"},"
+                + "\"serializer\":\"minecraft:crafting_shaped\",\"shape\":{\"height\":3,\"slots\":["
+                + "{\"alternatives\":[{\"members\":[\"minecraft:iron_ingot\"],\"tag\":\"c:ingots/iron\"}]},null,"
+                + "{\"alternatives\":[{\"members\":[\"minecraft:iron_ingot\"],\"tag\":\"c:ingots/iron\"}]},"
+                + "{\"alternatives\":[{\"members\":[\"minecraft:iron_ingot\"],\"tag\":\"c:ingots/iron\"}]},"
+                + "{\"alternatives\":[{\"inputs\":[{\"alternatives\":[{\"members\":[\"minecraft:chest\","
+                + "\"minecraft:trapped_chest\"],\"tag\":\"c:chests/wooden\"}]},{\"alternatives\":[{\"members\":["
+                + "\"minecraft:trapped_chest\"],\"tag\":\"c:chests/trapped\"}]}],\"members\":[\"minecraft:chest\"],"
+                + "\"resolver\":\"neoforge:difference\",\"resolver_version\":1}]},{\"alternatives\":[{\"members\":["
+                + "\"minecraft:iron_ingot\"],\"tag\":\"c:ingots/iron\"}]},null,{\"alternatives\":[{\"members\":["
+                + "\"minecraft:iron_ingot\"],\"tag\":\"c:ingots/iron\"}]},null],\"width\":3},\"support\":\"supported\"}";
+        assertVector(hopper, hopper, "uc-attest/recipe-entry/v1",
+                "02656a0410419d4fe005b3d41e6484781bc121d4fc8cc0c8f0671bcd36907e78");
         assertVector("{\"id\":\"minecraft:firework_rocket\",\"serializer\":\"minecraft:crafting_special_firework_rocket\","
                         + "\"support\":\"unsupported\",\"unsupported_reason\":\"special_serializer\"}",
                 "{\"id\":\"minecraft:firework_rocket\",\"serializer\":\"minecraft:crafting_special_firework_rocket\",\"support\":\"unsupported\",\"unsupported_reason\":\"special_serializer\"}",

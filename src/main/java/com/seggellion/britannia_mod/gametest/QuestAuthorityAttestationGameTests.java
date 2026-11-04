@@ -3,6 +3,7 @@ package com.seggellion.britannia_mod.gametest;
 import com.google.gson.JsonObject;
 import com.seggellion.britannia_mod.BritanniaMod;
 import com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationClient;
+import com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationEvents;
 import com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationService;
 import com.seggellion.britannia_mod.quest.authority.QuestAuthorityCapabilities;
 import com.seggellion.britannia_mod.quest.authority.QuestAuthorityEvidence;
@@ -31,6 +32,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.GZIPInputStream;
 
 /** In-world proof that post-datapack server state traverses the authenticated attestation path. */
@@ -107,7 +109,8 @@ public final class QuestAuthorityAttestationGameTests {
             if (captured.path().endsWith("/sessions")) response = SESSION_RESPONSE;
             else if (captured.method().equals("GET")) response = LOCATION_MANIFEST;
             else if ("reloading".equals(envelopeStatus(captured)) && !acknowledgeReload.get()) {
-                response = "{\"latest\":false}".getBytes(StandardCharsets.UTF_8);
+                exchange.close(); // Rails committed, but the acknowledgement is genuinely lost.
+                return;
             } else response = "{\"latest\":true}".getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, response.length);
             exchange.getResponseBody().write(response);
@@ -125,6 +128,148 @@ public final class QuestAuthorityAttestationGameTests {
                 com.seggellion.britannia_mod.server.http.CancellableHttpRequest::new);
         QuestAuthorityAttestationService.startForGameTesting(server, client);
         awaitInitialLifecycleAttestation(helper, endpoint, requests, acknowledgeReload, 0);
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_superseded", timeoutTicks = 1200)
+    public static void supersededSessionOpensANewEpochAndReattests(GameTestHelper helper) {
+        List<Captured> requests = new CopyOnWriteArrayList<>();
+        AtomicInteger sessions = new AtomicInteger();
+        AtomicBoolean superseded = new AtomicBoolean();
+        AtomicBoolean dropStopping = new AtomicBoolean();
+        HttpServer endpoint;
+        try {
+            endpoint = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        } catch (java.io.IOException failure) {
+            throw new GameTestAssertException("authority supersession endpoint: " + failure.getMessage());
+        }
+        endpoint.createContext("/", exchange -> {
+            Map<String, String> headers = new java.util.HashMap<>();
+            exchange.getRequestHeaders().forEach((name, values) -> headers.put(name.toLowerCase(), values.getFirst()));
+            Captured captured = new Captured(exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(),
+                    headers, exchange.getRequestBody().readAllBytes());
+            requests.add(captured);
+            int status = 200;
+            byte[] response;
+            if (captured.path().endsWith("/sessions")) {
+                int epoch = sessions.incrementAndGet();
+                String id = switch (epoch) {
+                    case 1 -> "11111111-2222-4333-8444-555555555555";
+                    case 2 -> "22222222-3333-4444-8555-666666666666";
+                    default -> "33333333-4444-4555-8666-777777777777";
+                };
+                response = ("{\"session_id\":\"" + id + "\",\"epoch\":" + epoch + "}")
+                        .getBytes(StandardCharsets.UTF_8);
+            } else if (captured.method().equals("GET")) {
+                response = LOCATION_MANIFEST;
+            } else if ("stopping".equals(envelopeStatus(captured)) && dropStopping.get()) {
+                exchange.close();
+                return;
+            } else if (superseded.compareAndSet(false, true)) {
+                status = 409;
+                response = "{\"error\":\"session_superseded\"}".getBytes(StandardCharsets.UTF_8);
+            } else {
+                response = "{\"latest\":true}".getBytes(StandardCharsets.UTF_8);
+            }
+            exchange.sendResponseHeaders(status, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        endpoint.start();
+        var server = helper.getLevel().getServer();
+        ServerCredentials credentials = ServerCredentials.forGameTesting(
+                URI.create("http://127.0.0.1:" + endpoint.getAddress().getPort()), UUID.randomUUID(),
+                "Authority Supersession GameTest Shard");
+        QuestAuthorityAttestationClient client = new QuestAuthorityAttestationClient(
+                ignored -> Optional.of(credentials),
+                com.seggellion.britannia_mod.server.http.ServerHttpExecutor::submit,
+                com.seggellion.britannia_mod.server.http.CancellableHttpRequest::new);
+        QuestAuthorityAttestationService.startForGameTesting(server, client);
+        awaitSupersededRecovery(helper, endpoint, requests, sessions, client, dropStopping, 0);
+    }
+
+    private static void awaitSupersededRecovery(GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
+                                                AtomicInteger sessions, QuestAuthorityAttestationClient client,
+                                                AtomicBoolean dropStopping,
+                                                int attempts) {
+        if (attempts > 400) failLifecycle(helper, endpoint, "superseded session did not recover");
+        if (!QuestAuthorityAttestationService.admissionsAllowed(helper.getLevel().getServer())) {
+            helper.runAfterDelay(1, () -> awaitSupersededRecovery(
+                    helper, endpoint, requests, sessions, client, dropStopping, attempts + 1));
+            return;
+        }
+        check(sessions.get() == 2, "superseded session did not open exactly one replacement epoch");
+        List<JsonObject> envelopes = requests.stream().filter(request -> envelopeStatus(request) != null)
+                .map(QuestAuthorityAttestationGameTests::envelope).toList();
+        check(envelopes.size() == 2, "superseded envelope was not replaced exactly once");
+        check(envelopes.get(0).get("session_id").getAsString()
+                        .equals("11111111-2222-4333-8444-555555555555"),
+                "first envelope did not use the original epoch");
+        check(envelopes.get(1).get("session_id").getAsString()
+                        .equals("22222222-3333-4444-8555-666666666666"),
+                "replacement envelope did not use the new epoch");
+        QuestAuthorityAttestationService.datapacksReloaded(helper.getLevel().getServer());
+        awaitUnfencedReloadRecovery(helper, endpoint, requests, sessions, client, dropStopping, 0);
+    }
+
+    private static void awaitUnfencedReloadRecovery(GameTestHelper helper, HttpServer endpoint,
+                                                    List<Captured> requests, AtomicInteger sessions,
+                                                    QuestAuthorityAttestationClient client,
+                                                    AtomicBoolean dropStopping, int attempts) {
+        if (attempts > 400) failLifecycle(helper, endpoint, "unfenced reload did not fail and re-attest");
+        List<JsonObject> envelopes = requests.stream().map(QuestAuthorityAttestationGameTests::envelopeOrNull)
+                .filter(java.util.Objects::nonNull).toList();
+        boolean unfenced = envelopes.stream().anyMatch(envelope -> "failed".equals(
+                envelope.get("status").getAsString()) && "unfenced_reload".equals(
+                envelope.get("failure_reason").getAsString()));
+        long attested = envelopes.stream().filter(envelope -> "attested".equals(
+                envelope.get("status").getAsString())).count();
+        if (!unfenced || attested < 3 || !QuestAuthorityAttestationService.admissionsAllowed(
+                helper.getLevel().getServer())) {
+            helper.runAfterDelay(1, () -> awaitUnfencedReloadRecovery(
+                    helper, endpoint, requests, sessions, client, dropStopping, attempts + 1));
+            return;
+        }
+        check(requests.stream().noneMatch(request -> "stopping".equals(envelopeStatus(request))),
+                "crash simulation unexpectedly reported a graceful stop");
+        QuestAuthorityAttestationService.stop(helper.getLevel().getServer());
+        QuestAuthorityAttestationService.startForGameTesting(helper.getLevel().getServer(), client);
+        awaitCrashRestart(helper, endpoint, requests, sessions, dropStopping, 0);
+    }
+
+    private static void awaitCrashRestart(GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
+                                          AtomicInteger sessions, AtomicBoolean dropStopping, int attempts) {
+        if (attempts > 400) failLifecycle(helper, endpoint, "crashed process did not open and attest a new session");
+        if (sessions.get() < 3 || !QuestAuthorityAttestationService.admissionsAllowed(helper.getLevel().getServer())) {
+            helper.runAfterDelay(1, () -> awaitCrashRestart(
+                    helper, endpoint, requests, sessions, dropStopping, attempts + 1));
+            return;
+        }
+        JsonObject latest = requests.stream().map(QuestAuthorityAttestationGameTests::envelopeOrNull)
+                .filter(java.util.Objects::nonNull).reduce((left, right) -> right).orElseThrow();
+        check(latest.get("session_id").getAsString().equals("33333333-4444-4555-8666-777777777777"),
+                "restart did not attest under the newly opened session");
+        dropStopping.set(true);
+        var server = helper.getLevel().getServer();
+        CompletableFuture<Void> timedStop = CompletableFuture.runAsync(() ->
+                QuestAuthorityAttestationEvents.stopWithBoundedAcknowledgement(
+                        server, 100, java.util.concurrent.TimeUnit.MILLISECONDS));
+        awaitTimedOutStop(helper, endpoint, requests, timedStop, 0);
+    }
+
+    private static void awaitTimedOutStop(GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
+                                          CompletableFuture<Void> timedStop, int attempts) {
+        if (attempts > 400) failLifecycle(helper, endpoint, "unacknowledged graceful stop exceeded its bound");
+        if (!timedStop.isDone()) {
+            helper.runAfterDelay(1, () -> awaitTimedOutStop(helper, endpoint, requests, timedStop, attempts + 1));
+            return;
+        }
+        timedStop.join();
+        check(requests.stream().anyMatch(request -> "stopping".equals(envelopeStatus(request))),
+                "bounded stop did not send its stopping envelope");
+        check(!QuestAuthorityAttestationService.statePresentForTest(helper.getLevel().getServer()),
+                "bounded stop timeout did not discard local attestation state");
+        endpoint.stop(0);
+        helper.succeed();
     }
 
     private static void awaitInitialLifecycleAttestation(GameTestHelper helper, HttpServer endpoint,
@@ -173,32 +318,40 @@ public final class QuestAuthorityAttestationGameTests {
     private static void awaitRejectedReload(GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
                                             AtomicBoolean acknowledgeReload, CompletableFuture<Boolean> fence,
                                             int attempts) {
-        if (attempts > 200) failLifecycle(helper, endpoint, "unacknowledged reload was not submitted");
+        if (attempts > 400) failLifecycle(helper, endpoint, "unacknowledged reload was not deferred after 10 seconds");
         long reloads = requests.stream().filter(request -> "reloading".equals(envelopeStatus(request))).count();
         if (reloads == 0) {
             helper.runAfterDelay(1, () -> awaitRejectedReload(
                     helper, endpoint, requests, acknowledgeReload, fence, attempts + 1));
             return;
         }
-        check(!fence.isDone(), "reload fence opened after Rails rejected the sequence");
-        acknowledgeReload.set(true);
-        awaitReloadAcknowledgement(helper, endpoint, requests, fence, 0);
-    }
-
-    private static void awaitReloadAcknowledgement(GameTestHelper helper, HttpServer endpoint,
-                                                   List<Captured> requests, CompletableFuture<Boolean> fence,
-                                                   int attempts) {
-        if (attempts > 400) failLifecycle(helper, endpoint, "lost reload response was not retried");
-        QuestAuthorityAttestationService.tick(helper.getLevel().getServer());
         if (!fence.isDone()) {
-            helper.runAfterDelay(1, () -> awaitReloadAcknowledgement(helper, endpoint, requests, fence, attempts + 1));
+            helper.runAfterDelay(1, () -> awaitRejectedReload(
+                    helper, endpoint, requests, acknowledgeReload, fence, attempts + 1));
             return;
         }
-        check(Boolean.TRUE.equals(fence.join()), "acknowledged reload fence remained closed");
-        check(requests.stream().filter(request -> "reloading".equals(envelopeStatus(request))).count() >= 2,
-                "reload sequence was not retried after the lost acknowledgement");
-        QuestAuthorityAttestationService.datapacksReloaded(helper.getLevel().getServer());
-        awaitPostReloadAttestation(helper, endpoint, requests, 0);
+        check(!Boolean.TRUE.equals(fence.join()), "never-acknowledged reload fence unexpectedly opened");
+        acknowledgeReload.set(true);
+        awaitDeferredReloadRecovery(helper, endpoint, requests, 0);
+    }
+
+    private static void awaitDeferredReloadRecovery(GameTestHelper helper, HttpServer endpoint,
+                                                    List<Captured> requests, int attempts) {
+        if (attempts > 600) failLifecycle(helper, endpoint, "deferred reload did not recover");
+        QuestAuthorityAttestationService.tick(helper.getLevel().getServer());
+        boolean fenceFailure = requests.stream().map(QuestAuthorityAttestationGameTests::envelopeOrNull)
+                .filter(java.util.Objects::nonNull).anyMatch(envelope -> "failed".equals(
+                        envelope.get("status").getAsString()) && "fence_unacknowledged".equals(
+                        envelope.get("failure_reason").getAsString()));
+        if (!fenceFailure || !QuestAuthorityAttestationService.admissionsAllowed(helper.getLevel().getServer())) {
+            helper.runAfterDelay(1, () -> awaitDeferredReloadRecovery(
+                    helper, endpoint, requests, attempts + 1));
+            return;
+        }
+        check(requests.stream().filter(request -> "reloading".equals(envelopeStatus(request))).count() >= 3,
+                "deferred reload did not fence again after reporting its unacknowledged fence");
+        CompletableFuture<Boolean> stopping = QuestAuthorityAttestationService.stopping(helper.getLevel().getServer());
+        awaitStoppingAcknowledgement(helper, endpoint, requests, stopping, 0);
     }
 
     private static void awaitPostReloadAttestation(GameTestHelper helper, HttpServer endpoint,
@@ -240,6 +393,19 @@ public final class QuestAuthorityAttestationGameTests {
         } catch (java.io.IOException | RuntimeException malformed) {
             throw new GameTestAssertException("invalid gzip envelope: " + malformed.getMessage());
         }
+    }
+
+    private static JsonObject envelope(Captured request) {
+        try {
+            return QuestAuthorityEvidence.parseForTest(
+                    new GZIPInputStream(new ByteArrayInputStream(request.body())).readAllBytes());
+        } catch (java.io.IOException | RuntimeException malformed) {
+            throw new GameTestAssertException("invalid gzip envelope: " + malformed.getMessage());
+        }
+    }
+
+    private static JsonObject envelopeOrNull(Captured request) {
+        return envelopeStatus(request) == null ? null : envelope(request);
     }
 
     private static void failLifecycle(GameTestHelper helper, HttpServer endpoint, String message) {

@@ -27,9 +27,13 @@ public final class QuestLocationManifest {
 
     public record Location(String publicId, String dimension, long x, long y, long z, long radius) {
         public Location {
-            if (publicId == null || publicId.isBlank() || publicId.length() > 128) {
+            if (publicId == null || publicId.isBlank()) {
                 throw new IllegalArgumentException("invalid location public_id");
             }
+            QuestAuthorityLimits.requireString(publicId, QuestAuthorityLimits.MAX_STRING_BYTES,
+                    "location public_id");
+            QuestAuthorityLimits.requireString(dimension, QuestAuthorityLimits.MAX_STRING_BYTES,
+                    "location dimension");
             ResourceLocation.parse(dimension);
             if (radius <= 0L || radius > MAX_RADIUS) {
                 throw new IllegalArgumentException("invalid location geometry");

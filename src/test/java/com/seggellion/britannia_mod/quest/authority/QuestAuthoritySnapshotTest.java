@@ -43,4 +43,15 @@ class QuestAuthoritySnapshotTest {
         assertEquals(left.digest(), QuestAuthorityJson.digest(QuestAuthoritySnapshot.RECIPE_DOMAIN,
                 left.canonicalBytes()));
     }
+
+    @Test
+    void oversizedRecipeEntryFailsTheWholeSnapshot() {
+        JsonObject oversized = JsonParser.parseString("{\"id\":\"minecraft:oversized\"," +
+                "\"serializer\":\"minecraft:crafting_shapeless\",\"support\":\"supported\"," +
+                "\"output\":{\"count\":1,\"item\":\"minecraft:stone\"},\"inputs\":[]}")
+                .getAsJsonObject();
+        oversized.addProperty("padding", "x".repeat(QuestAuthorityLimits.MAX_RECIPE_ENTRY_BYTES));
+        assertThrows(IllegalStateException.class,
+                () -> QuestAuthoritySnapshot.recipesFromEntries(List.of(oversized)));
+    }
 }
