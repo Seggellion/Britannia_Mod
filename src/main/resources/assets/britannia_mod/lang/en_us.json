@@ -1949,5 +1949,16 @@
   "mill.britannia_mod.ten_inputs": "The mill needs ten sheaves of one grain, or ten Malted Barley in Coarse mode.",
   "mill.britannia_mod.no_recipe": "No batch for this mode. Use Fine for grain flour, or Coarse for cracked grain or Malted Barley grist.",
   "mill.britannia_mod.started": "Milling one ten-item batch (about five seconds while loaded).",
-  "mill.britannia_mod.invalid_job": "This saved job needs operator review. Its paid inputs are retained."
+  "mill.britannia_mod.invalid_job": "This saved job needs operator review. Its paid inputs are retained.",
+  "message.britannia_mod.baking_preparation_refused": "Preparation refused: check valid portions and water, then make room for every output. Ingredients kept.",
+  "tooltip.britannia_mod.barley_drying": "Drying exposure: %s / %s heated ticks",
+  "help.britannia_mod.baking.grains": "Grains: barley, oats, rye, corn, wheat, and custom-soil Britannia Wheat. Rice is excluded. Successful mature harvest: one sheaf; existing failures still apply.",
+  "help.britannia_mod.baking.mill": "Place a Grain Mill Deed in your house. Insert up to 40 same-grain sheaves. Oak lever: fine/coarse. Empty-hand crank: one 10-item batch, 5 seconds of loaded work. Shift-empty-hand: collect output first, then input. Empty it before axe re-deeding.",
+  "help.britannia_mod.baking.flour": "Fine: 10 sheaves → one bag with 20 flour portions. Use an empty bowl with the bag to scoop one. The final scoop consumes the bag. Coarse: 10 sheaves → one cracked-grain bag. No mixed grains.",
+  "help.britannia_mod.baking.dough": "Main hand: flour bowl. Off hand: water bowl or water pitcher. One flour portion + one bowl of water → one dough. A full pitcher contains two bowls of water: 2 → 1 → 0.",
+  "help.britannia_mod.baking.rest": "Dough and barley rest for 5 minutes (6,000 Overworld game-time ticks) anywhere while the server runs, even in unloaded storage. Shutdown pauses time. Moving an item never restarts its deadline.",
+  "help.britannia_mod.baking.malting": "One barley sheaf + one water bowl → one soaking barley bowl. Rest 5 minutes, then dry in a lit oven for 1 minute (1,200 heated ticks). Extract one Malted Barley + its empty bowl. Coarse-mill 10 Malted Barley → one grist bag. No beer recipe is added.",
+  "help.britannia_mod.baking.oven": "Use an existing oven cavity for one ready dough OR rested barley bowl. Add tinder and light the oven. No heat or unloading pauses cooking. Use the food itself with an empty main hand to remove it; retained progress resumes on reinsertion.",
+  "help.britannia_mod.baking.stages": "Bread: raw0, setting30s, pale60s, light golden90s, golden120s, dark150s, burned180s, severely burned210s. Only light golden, golden and dark are edible. Both burned states remain removable.",
+  "help.britannia_mod.baking.returns": "Water-bowl dough returns two empty bowls. Pitcher dough returns one empty bowl and retains the pitcher. Hold use with your other hand empty for 3 seconds to discard flour/soaking contents and retain their one bowl. Release use between preparations."
 }

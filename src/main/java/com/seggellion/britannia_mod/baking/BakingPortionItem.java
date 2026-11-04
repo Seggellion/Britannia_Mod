@@ -7,7 +7,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 
 /** Timed ingredients are individually paid, independently timed, non-stackable portions. */
-public class BakingPortionItem extends Item {
+public class BakingPortionItem extends Item implements BakingPortionIdentity {
     private final BakingState.Kind kind;
     public BakingPortionItem(Properties properties, BakingState.Kind kind) {
         super(properties.stacksTo(1)); this.kind = kind;

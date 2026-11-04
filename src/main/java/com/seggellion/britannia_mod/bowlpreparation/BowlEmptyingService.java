@@ -18,7 +18,9 @@ public final class BowlEmptyingService {
                 stack.getItem(),
                 ItemRegistry.BOWL_OF_DIRT.get(),
                 ItemRegistry.BOWL_OF_FERTILE_DIRT.get(),
-                ItemRegistry.BOWL_OF_WATER.get());
+                ItemRegistry.BOWL_OF_WATER.get())
+                || (stack.is(ItemRegistry.FLOUR_BOWL.get()) || stack.is(ItemRegistry.SOAKING_BARLEY_BOWL.get()))
+                    && com.seggellion.britannia_mod.baking.BakingState.read(stack).isPresent();
     }
 
     static boolean isAllowlistedIdentity(

@@ -61,11 +61,20 @@ public final class GrainBakingNativeDriver {
     }
     private static BlockPos position(int slot) {return new BlockPos(15+32*slot,79,15);}
     private static void require(boolean value,String message) {if(!value) throw new IllegalStateException(message);}
+    @SubscribeEvent public static void millDraw(software.bernie.geckolib.event.GeoRenderEvent.Block.Post event) {
+        if(active==null || active.finished || !(event.getBlockEntity() instanceof MillBlockEntity mill)
+                || !mill.getBlockPos().equals(position(active.slot()))) return;
+        var pose=new JsonObject();pose.addProperty("visualWorkTicks",mill.visualWorkTicks());
+        for(String name:new String[]{"bone","bone2","bone3","bone4"}) event.getRenderer().getGeoModel().getBone(name).ifPresent(b->{
+            var xyz=new JsonArray();xyz.add(b.getRotX());xyz.add(b.getRotY());xyz.add(b.getRotZ());xyz.add(b.getPosX());xyz.add(b.getPosY());xyz.add(b.getPosZ());pose.add(name,xyz);
+        });
+        active.drawPose=pose;
+    }
     private static final class Run {
         final Minecraft mc;final Path scene,reportPath,shots;final UUID owner;
         final JsonObject report=new JsonObject();final JsonArray events=new JsonArray();final List<Step> steps=new ArrayList<>();
         final boolean oldPause,oldHide;int index=-1,ticks;long began,lastFrame,commandTime=-1;boolean finished,saved,capturing;
-        boolean rootSectionVisible,installationVisible;String captureError;JsonObject metadata;
+        boolean rootSectionVisible,installationVisible,working,seenBusy;int workTicks,workShot;long firstBusyTime=-1;String captureError;JsonObject metadata,drawPose=new JsonObject();
         Run(Minecraft mc) throws Exception {
             this.mc=mc;owner=mc.player.getUUID();oldPause=mc.options.pauseOnLostFocus;oldHide=mc.options.hideGui;
             mc.options.pauseOnLostFocus=false;mc.options.hideGui=true;mc.options.keyShift.setDown(false);
@@ -91,6 +100,7 @@ public final class GrainBakingNativeDriver {
             steps.add(new Step("grainfixture view 0 oblique","night-torch",0,true,true));
             steps.add(new Step("setblock 18 79 16 minecraft:air","remove-torch",0,false,false));
             steps.add(new Step("time set day","restore-day",0,false,false));
+            steps.add(new Step("grainfixture arm 0 crank","native-crank",0,false,true));
             next();
         }
         int slot() {return index<0||index>=steps.size()?0:steps.get(index).slot;}
@@ -107,6 +117,7 @@ public final class GrainBakingNativeDriver {
             require(allowed(mc) && mc.player.getUUID().equals(owner),"Native fixture world/player changed");
             require(++ticks<1800 && System.nanoTime()-began<90_000_000_000L,"Native step timed out: "+steps.get(index).command);
             if(captureError!=null) throw new IllegalStateException(captureError);
+            if(working) {workTick();return;}
             if(capturing) {if(saved) next();return;}
             var step=steps.get(index);
             if(step.fixture) {
@@ -126,14 +137,55 @@ public final class GrainBakingNativeDriver {
                 }
             }
             if(ticks<40 || lastFrame<began) return;
+            if(step.label.equals("native-crank")) {
+                require(mc.player.getMainHandItem().isEmpty() && mc.player.getOffhandItem().isEmpty(),"Native crank needs empty hands");
+                var picked=mc.player.pick(mc.player.blockInteractionRange(),1,false);
+                require(picked instanceof net.minecraft.world.phys.BlockHitResult,"Native crank ray missed");
+                var hit=(net.minecraft.world.phys.BlockHitResult)picked;
+                require(com.seggellion.britannia_mod.mill.MillGeometry.CRANK.contains(com.seggellion.britannia_mod.mill.MillGeometry.inverse(position(0),net.minecraft.core.Direction.NORTH,hit.getLocation())),"Actual client crank ray is outside crank: "+hit);
+                var gesture=new JsonObject();gesture.addProperty("label","actual-native-crank-use");gesture.addProperty("ray",hit.toString());
+                gesture.addProperty("result",mc.gameMode.useItemOn(mc.player,net.minecraft.world.InteractionHand.MAIN_HAND,hit).name());events.add(gesture);
+                working=true;began=System.nanoTime();mc.getConnection().sendCommand("grainfixture observe 0");return;
+            }
             if(!step.capture) {next();return;}
             if(step.label.equals("root-section-culled")) require(!rootSectionVisible && installationVisible,"Edge camera did not isolate the root section from the finite installation");
             capture(step);
+        }
+        void workTick() throws Exception {
+            if(capturing) {if(!saved) return;capturing=false;saved=false;}
+            if(++workTicks%5==0) mc.getConnection().sendCommand("grainfixture observe 0");
+            if(!Files.isRegularFile(scene)) return;
+            metadata=JsonParser.parseString(Files.readString(scene)).getAsJsonObject();
+            if(!metadata.get("action").getAsString().trim().equals("observe 0")) return;
+            var state=metadata.getAsJsonArray("mills").get(0).getAsJsonObject();
+            if(!(mc.level.getBlockEntity(position(0)) instanceof MillBlockEntity mill)) return;
+            boolean busy=state.get("busy").getAsBoolean();int elapsed=state.get("elapsed").getAsInt();
+            if(busy) {
+                seenBusy=true;if(firstBusyTime<0) firstBusyTime=metadata.get("overworldGameTime").getAsLong()-elapsed;
+                if(!mill.visibleBusy()) return; // Server file acknowledgement may precede the next client packet dispatch.
+                if(workShot<4 && elapsed>=new int[]{10,35,60,85}[workShot]) {
+                    capture(new Step("actual native crank; observe at "+elapsed,"work-"+elapsed,0,true,true));workShot++;
+                }
+            } else if(seenBusy) {
+                require(state.get("outputCount").getAsInt()==1 && state.get("count").getAsInt()==30,"Native100-tick payout/accounting differs");
+                if(mill.visibleBusy()) return;
+                if(workShot==4) {capture(new Step("actual native crank settled","work-completed",0,true,true));workShot++;return;}
+                // Leave the camera unchanged for an additional forty client ticks: idle must stay still.
+                if(workShot==5) {workShot++;workTicks=0;return;}
+                if(workTicks<40) return;
+                if(workShot==6) {capture(new Step("post-completion idle","work-idle-stopped",0,true,true));workShot++;return;}
+                report.addProperty("nativeWorkStartGameTime",firstBusyTime);
+                var angles=new java.util.HashSet<String>();
+                for(var frame:events) {var row=frame.getAsJsonObject();if(row.get("label").getAsString().matches("work-\\d+")) angles.add(row.getAsJsonObject("drawPose").get("bone2").toString());}
+                require(angles.size()>=3,"Native work frames did not show distinct drawn mechanical poses");
+                finish(true,"Native visual sweep plus actual LocalPlayer.pick/MultiPlayerGameMode.useItemOn crank; late tracking remains separate");
+            } else require(workTicks<100,"Native crank did not start a paid job");
         }
         void capture(Step step) throws Exception {
             capturing=true;String filename=String.format("%02d-%s.png",index,step.label);var png=shots.resolve(filename);
             var frame=new JsonObject();frame.addProperty("label",step.label);frame.addProperty("command",step.command);
             frame.addProperty("qualification","PENDING_PIXEL_REVIEW");frame.add("scene",metadata.deepCopy());
+            frame.add("drawPose",drawPose.deepCopy());
             frame.addProperty("width",mc.getMainRenderTarget().width);frame.addProperty("height",mc.getMainRenderTarget().height);
             frame.addProperty("rootSectionVisible",rootSectionVisible);frame.addProperty("installationVisible",installationVisible);
             frame.addProperty("skyLight",mc.level.getBrightness(LightLayer.SKY,position(slot())));

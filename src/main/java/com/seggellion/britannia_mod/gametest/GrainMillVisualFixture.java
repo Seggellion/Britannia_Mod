@@ -47,7 +47,11 @@ public final class GrainMillVisualFixture {
                 .then(Commands.argument("count",IntegerArgumentType.integer(0,40)).executes(c->run(c.getSource().getPlayerOrException(),"fill",
                     IntegerArgumentType.getInteger(c,"slot"),Integer.toString(IntegerArgumentType.getInteger(c,"count")))))))
             .then(Commands.literal("mode").then(Commands.argument("slot",IntegerArgumentType.integer(0,3))
-                .executes(c->run(c.getSource().getPlayerOrException(),"mode",IntegerArgumentType.getInteger(c,"slot"),"")))));
+                .executes(c->run(c.getSource().getPlayerOrException(),"mode",IntegerArgumentType.getInteger(c,"slot"),""))))
+            .then(Commands.literal("observe").then(Commands.argument("slot",IntegerArgumentType.integer(0,3))
+                .executes(c->run(c.getSource().getPlayerOrException(),"observe",IntegerArgumentType.getInteger(c,"slot"),""))))
+            .then(Commands.literal("arm").then(Commands.argument("slot",IntegerArgumentType.integer(0,3))
+                .then(Commands.literal("crank").executes(c->run(c.getSource().getPlayerOrException(),"arm",IntegerArgumentType.getInteger(c,"slot"),"crank"))))));
     }
     private static int run(ServerPlayer player,String action,int slot,String argument) {
         var level=player.serverLevel();var server=level.getServer();
@@ -85,6 +89,15 @@ public final class GrainMillVisualFixture {
         var e=MillStructures.get(level).at(root(slot));
         if(e==null || !MillService.matchesAll(level,e)) {player.sendSystemMessage(Component.literal("Scene mill is unavailable."));return 0;}
         if(action.equals("view")) {view(player,slot,argument);return record(player,action,slot,argument);}
+        if(action.equals("observe")) return record(player,action,slot,argument);
+        if(action.equals("arm")) {
+            if(!player.getMainHandItem().isEmpty() || !player.getOffhandItem().isEmpty() || e.contents.busy()) return 0;
+            player.setGameMode(GameType.ADVENTURE);
+            var eye=MillGeometry.world(e.root,e.facing,new Vec3(1,1.65,-2.5));
+            player.teleportTo(eye.x,eye.y-player.getEyeHeight(),eye.z);
+            player.lookAt(EntityAnchorArgument.Anchor.EYES,MillGeometry.world(e.root,e.facing,new Vec3(1,.51,.27)));
+            player.setOldPosAndRot();return record(player,action,slot,argument);
+        }
         if(e.contents.busy() || !e.contents.output().isEmpty()) {player.sendSystemMessage(Component.literal("Finish and collect this scene mill first."));return 0;}
         if(action.equals("fill")) {
             while(!e.contents.firstInput().isEmpty()) e.contents.claimFirstInput(e.contents.firstInput());
@@ -107,7 +120,7 @@ public final class GrainMillVisualFixture {
         Vec3 local=switch(view) {
             case "front"->new Vec3(1,1.65,-3);case "back"->new Vec3(1,2,6);
             case "side"->new Vec3(5,2.2,1.5);case "lever"->new Vec3(3.6,2.4,.5);
-            case "inside"->new Vec3(1,4.5,-.5);case "boundary"->new Vec3(-3,4,6);
+            case "inside"->new Vec3(1,5.5,1.5);case "boundary"->new Vec3(-3,4,6);
             case "edge"->new Vec3(1.55,2.3,-2.5);
             default->new Vec3(4.7,3.4,-3.2);
         };
@@ -135,6 +148,7 @@ public final class GrainMillVisualFixture {
                 row.addProperty("status",e.status.name());row.addProperty("mode",e.contents.mode().name());
                 row.addProperty("count",e.contents.storedCount());row.addProperty("fill",e.contents.fillStage());
                 row.addProperty("busy",e.contents.busy());row.addProperty("epoch",e.epoch);
+                row.addProperty("outputCount",e.contents.output().getCount());
                 row.addProperty("elapsed",e.contents.job().map(MillContents.Job::elapsed).orElse(0));
                 row.addProperty("crossesSection",MillGeometry.crossesSection(e.root,e.facing));
             }

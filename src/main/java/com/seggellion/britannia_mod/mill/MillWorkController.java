@@ -12,5 +12,10 @@ final class MillWorkController extends AnimationController<MillBlockEntity> {
         super(mill,"mill_work",0,state->mill.visibleBusy()?state.setAndContinue(WORK):PlayState.STOP);
         this.mill=mill;
     }
-    @Override protected double adjustTick(double ignoredClientAge) { return mill.visualWorkTicks(); }
+    @Override protected double adjustTick(double clientAge) {
+        // The base call consumes GeckoLib's reset/transition flags and loads its queued animation.
+        // Replacing that lifecycle with an absolute phase leaves a newly-started controller stalled.
+        double transition=super.adjustTick(clientAge);
+        return getAnimationState()==State.RUNNING?mill.visualWorkTicks():transition;
+    }
 }

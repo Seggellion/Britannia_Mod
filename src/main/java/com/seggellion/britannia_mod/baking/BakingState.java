@@ -97,7 +97,7 @@ public record BakingState(Kind kind, Grain grain, int portions, long restUntil, 
     private static boolean matchesIdentity(ItemStack stack, BakingState state) {
         if (stack.getItem() instanceof FlourBagItem bag) return state.kind == Kind.BAG && state.grain == bag.grain();
         if (stack.getItem() instanceof FlourBowlItem) return state.kind == Kind.FLOUR_BOWL;
-        return stack.getItem() instanceof BakingPortionItem portion && state.kind == portion.kind();
+        return stack.getItem() instanceof BakingPortionIdentity portion && state.kind == portion.kind();
     }
 
     /** Call only on a newly produced stack or after a successful live-state revalidation. */

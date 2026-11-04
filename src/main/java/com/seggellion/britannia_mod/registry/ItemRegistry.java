@@ -921,8 +921,8 @@ public static final DeferredHolder<Item, Item> GRIST_BAG = ITEMS.register("grist
 public static final DeferredHolder<Item, FlourBowlItem> FLOUR_BOWL = ITEMS.register("flour_bowl", () -> new FlourBowlItem(new Item.Properties()));
 public static final DeferredHolder<Item, BakingPortionItem> DOUGH = ITEMS.register("dough",
         () -> new BakingPortionItem(new Item.Properties(), BakingState.Kind.DOUGH));
-public static final DeferredHolder<Item, BakingPortionItem> SOAKING_BARLEY_BOWL = ITEMS.register("soaking_barley_bowl",
-        () -> new BakingPortionItem(new Item.Properties(), BakingState.Kind.BARLEY_BOWL));
+public static final DeferredHolder<Item, com.seggellion.britannia_mod.baking.SoakingBarleyBowlItem> SOAKING_BARLEY_BOWL = ITEMS.register("soaking_barley_bowl",
+        () -> new com.seggellion.britannia_mod.baking.SoakingBarleyBowlItem(new Item.Properties()));
 
 private static java.util.Map<Grain, DeferredHolder<Item, Item>> crackedGrainBags() {
     var bags = new java.util.EnumMap<Grain, DeferredHolder<Item, Item>>(Grain.class);
