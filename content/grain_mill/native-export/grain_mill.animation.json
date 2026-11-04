@@ -1,0 +1,67 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.grain_mill.work": {
+			"loop": true,
+			"animation_length": 5,
+			"bones": {
+				"bone2": {
+					"rotation": {
+						"0.0": {
+							"vector": [0, 0, 25],
+							"easing": "linear"
+						},
+						"4.9583": {
+							"vector": [0, 0, 385],
+							"easing": "linear"
+						}
+					}
+				},
+				"bone": {
+					"rotation": {
+						"0.0": {
+							"vector": [0, 0, 0],
+							"easing": "linear"
+						},
+						"4.9583": {
+							"vector": [0, 360, 0],
+							"easing": "linear"
+						}
+					}
+				},
+				"bone3": {
+					"rotation": {
+						"0.0": {
+							"vector": [0, 0, 0],
+							"easing": "linear"
+						},
+						"4.9583": {
+							"vector": [0, -360, 0],
+							"easing": "linear"
+						}
+					}
+				},
+				"bone4": {
+					"position": {
+						"0.0": {
+							"vector": [0, 0, 0],
+							"easing": "linear"
+						},
+						"1.8333": {
+							"vector": [0, 0, -1.539],
+							"easing": "linear"
+						},
+						"2.7083": {
+							"vector": [0, -3.078, -3.402],
+							"easing": "linear"
+						},
+						"4.0417": {
+							"vector": [0, -8.667, -3.402],
+							"easing": "linear"
+						}
+					}
+				}
+			}
+		}
+	}
+}

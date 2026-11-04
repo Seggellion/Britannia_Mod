@@ -18,6 +18,24 @@ public final class ApplianceAuthorization {
         return player.hasPermissions(GrabbyPolicy.ADMIN_PERMISSION_LEVEL);
     }
 
+    /** Shared deed body policy; creative/build abilities do not bypass house ownership. */
+    public static boolean bodyAllowed(net.minecraft.server.level.ServerLevel level, ServerPlayer player,
+            BlockPos pos, StructureRecord own) {
+        return ApplianceService.available(level,pos) && level.mayInteract(player,pos)
+                && geography(player.getUUID(),isAdmin(player),level.dimension(),pos,own,
+                com.seggellion.britannia_mod.structure.StructureRegionManager.getStructuresInChunk(
+                        level.dimension(),pos.getX()>>4,pos.getZ()>>4),true);
+    }
+
+    public static boolean sameAuthority(net.minecraft.server.level.ServerLevel level, ServerPlayer player,
+            UUID creator, UUID house, BlockPos root) {
+        if(player.isSpectator() || player.serverLevel()!=level) return false;
+        if(creator.equals(player.getUUID()) && isAdmin(player)) return true;
+        var current=com.seggellion.britannia_mod.util.HouseUtil.enclosingStructure(level,root);
+        return current!=null && house!=null && house.equals(current.getHouseUuid())
+                && player.getUUID().equals(current.getOwnerUuid());
+    }
+
     static boolean geography(UUID actor, boolean admin, ResourceKey<Level> dimension, BlockPos pos,
             StructureRecord own, Collection<StructureRecord> claims, boolean body) {
         if (admin) return true;

@@ -100,3 +100,9 @@ content/appliances/low-vault/*.json text eol=lf
 content/appliances/low-vault/*.svg text eol=lf
 src/main/resources/assets/britannia_mod/appliance/geometry_v7.json text eol=lf
 docs/fireplace-oven/evidence/low-vault/** -text whitespace=cr-at-eol
+
+# Supplied mill originals, native exports and qualification manifests are byte-bound.
+content/grain_mill/** -text whitespace=cr-at-eol
+src/main/resources/assets/britannia_mod/geo/grain_mill.geo.json -text whitespace=cr-at-eol
+src/main/resources/assets/britannia_mod/animations/grain_mill.animation.json -text whitespace=cr-at-eol
+docs/grain-mill-baking/evidence/** -text whitespace=cr-at-eol

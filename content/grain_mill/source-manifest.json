@@ -1,0 +1,22 @@
+{
+  "flour_mill.geo - Converted_1.bbmodel": {
+    "sha256": "9073d86dd628a3f3ff7f6cecbeb46101cf2e55e7b6fbb2dc82f82652de06dd85",
+    "bytes": 58000
+  },
+  "Grain 25.bbmodel": {
+    "sha256": "02f520dbf849d6df4647cccd50d9cd17f598a410f3e8a9dcf2780ee8b1d09139",
+    "bytes": 9958
+  },
+  "Grain 50.bbmodel": {
+    "sha256": "ee42388539bbbd2fb96461885c926a066feea9490dc3d4e099dcc459c557899b",
+    "bytes": 9958
+  },
+  "Grain 75.bbmodel": {
+    "sha256": "fcc27583021ba11685b6f2482ef3bf8a1878f42c4496c6c64d75e580c88b0fcd",
+    "bytes": 9958
+  },
+  "Grain Full.bbmodel": {
+    "sha256": "002857ce8d166f0f9762d5256a92dd8f6b9e5214d098033be0656806a2993a32",
+    "bytes": 9960
+  }
+}

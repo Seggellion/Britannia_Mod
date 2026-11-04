@@ -55,8 +55,14 @@ public final class BakingInventoryPlan {
     }
 
     public boolean apply(ServerPlayer player) {
+        return apply(player,()->true);
+    }
+
+    /** The source claim may detach journal-owned contents only; it must not change player slots. */
+    public boolean apply(ServerPlayer player,java.util.function.BooleanSupplier claimSource) {
         if (!player.isAlive() || player.isSpectator() || player.getInventory().selected != selected
                 || !matches(snapshot(player))) return false;
+        if(!claimSource.getAsBoolean()) return false;
         for (int i = 0; i < 36; i++) if (!ItemStack.matches(before.get(i), after.get(i))) player.getInventory().setItem(i, after.get(i).copy());
         if (!ItemStack.matches(before.get(OFF_HAND), after.get(OFF_HAND))) player.getInventory().offhand.set(0, after.get(OFF_HAND).copy());
         player.getInventory().setChanged(); player.containerMenu.broadcastChanges();

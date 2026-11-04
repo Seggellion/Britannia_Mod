@@ -1,0 +1,40 @@
+{
+  "scope": "adapted Blockbench source; export transforms/native runtime remain separate gates",
+  "boundsModelUnits": [
+    [
+      4.66,
+      0.14710074689207886,
+      3.5272500000000004
+    ],
+    [
+      27.34,
+      47.6407263,
+      44.47275
+    ]
+  ],
+  "reservedModelUnits": [
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      32,
+      48,
+      48
+    ]
+  ],
+  "cubes": 92,
+  "durationSeconds": 5,
+  "motionAnalysis": [
+    "bone2: analytic single-axis rotation extrema",
+    "bone3: analytic single-axis rotation extrema",
+    "bone4: linear translation endpoints",
+    "bone: analytic single-axis rotation extrema",
+    "lever +/-30 degrees X"
+  ],
+  "fourFacings": "rigid orthogonal transforms preserve the same reserved local bounds",
+  "cubeRotationConvention": "conservative union of all six Euler orders; native/export transform still requires verification",
+  "collisionBoxCount": 83,
+  "collisionScope": "static timber, stone, lever sweep and mechanical sweep; visual fill surfaces/falling grain omitted"
+}

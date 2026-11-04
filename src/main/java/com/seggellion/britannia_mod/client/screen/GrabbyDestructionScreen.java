@@ -89,10 +89,14 @@ public class GrabbyDestructionScreen extends Screen {
     }
 
     private static String key(com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction action, String suffix) {
+        if(action==com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.MILL)
+            return "screen.britannia_mod.grabby.mill."+suffix;
         return "screen.britannia_mod.grabby." + (action == com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.APPLIANCE ? "redeed." : "destroy.") + suffix;
     }
 
     private Component body() {
+        if(action==com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.MILL)
+            return Component.translatable(key(action,"body"));
         if (action == com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.APPLIANCE)
             return Component.translatable(key(action, infiniteMaterials ? "body_infinite" : "body"), objectName);
         return occupiedSlots > 0
@@ -139,7 +143,7 @@ public class GrabbyDestructionScreen extends Screen {
     private void dismiss() {
         if (answered) return;
         answered = true;
-        if (action == com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.APPLIANCE
+        if (action != com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.FURNITURE
                 && minecraft != null && minecraft.getConnection() != null)
             ClientNetworkHandler.sendToServer(new com.seggellion.britannia_mod.network.payload.grabby.C2SCancelGrabbyDestructionPayload(sessionId));
     }

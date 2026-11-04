@@ -1,0 +1,22 @@
+{
+  "nativeExport": {
+    "grain_mill.animation.json": "8967efe61f56ecc3acb6ca2703d8b69eaa92b5d97e55d4bd4619ba123fd43025",
+    "grain_mill.bbmodel": "5140d7390be502844a075713db7e201740b9f8133e09ccab565f67061c0aac7e",
+    "grain_mill.geo.json": "a1b1b5989149ee0254c114ce6ef1958913aa77adfe0f0d87566e8ddf493cb2ce"
+  },
+  "cubes": 92,
+  "fills": [
+    "fill_1",
+    "fill_2",
+    "fill_3",
+    "fill_4"
+  ],
+  "lever": [
+    "mode_mount",
+    "mode_lever"
+  ],
+  "animationSeconds": 5,
+  "sourceTextureSha256": "012c2c23a2558bb26fdf2d7ffa2f7be465158bce4d9b376a695d1dd2787a4720",
+  "rawOriginalsUnchanged": true,
+  "inGameGate": "NOT RUN"
+}

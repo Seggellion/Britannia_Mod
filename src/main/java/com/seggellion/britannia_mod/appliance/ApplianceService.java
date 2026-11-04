@@ -246,10 +246,7 @@ public final class ApplianceService {
         return root!=null&&!root.invalidFuel&&e.id.equals(root.installationId)&&sameAuthority(level,player,e);
     }
     private static boolean sameAuthority(ServerLevel level,ServerPlayer player,Installation e){
-        if(player.isSpectator()||player.serverLevel()!=level)return false;
-        if(e.creator.equals(player.getUUID())&&ApplianceAuthorization.isAdmin(player))return true;
-        StructureRecord current=HouseUtil.enclosingStructure(level,e.root);
-        return current!=null&&e.house!=null&&e.house.equals(current.getHouseUuid())&&player.getUUID().equals(current.getOwnerUuid());
+        return ApplianceAuthorization.sameAuthority(level,player,e.creator,e.house,e.root);
     }
     static Set<BlockPos> envelope(Installation e){
         if(e.geometryVersion>=3)return ApplianceStructures.allPositions(e);

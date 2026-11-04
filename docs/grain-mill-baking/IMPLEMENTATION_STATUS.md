@@ -41,16 +41,16 @@ The raw model directory exists at exact `C:/projects/britannia/raw fiels/grain_m
 | Milestone | Required result / acceptance IDs | Current status |
 |---|---|---|
 | M0 | Verified target, wheat mapping/gap, baseline, tool/deed map | COMPLETE; wheat resolved by owner, 57 baseline tests pass, native/export prerequisites identified |
-| M1 | Names and successful yield=1, failures/seeds/straw preserved; A01â€“A02 | NOT STARTED |
-| M2 | 20-portion bags, pitcher 2/1/0, ingredient/data identities; A02,A07â€“A08 | NOT STARTED |
-| M3 | Supplied model + oak lever + 18-cell deed/axe lifecycle; A03â€“A04 | NOT STARTED |
-| M4 | Ten-input fine/coarse/grist, 100 ticks and escrow; A05â€“A06 | NOT STARTED |
-| M5 | Scoop, dough, 6,000-tick shared rest, soaking and help; A07â€“A10,A16 | NOT STARTED |
-| M6 | One-content oven, eight bread appearances, 600/1,200/1,800/2,400/3,000/3,600/4,200 exposure; A11â€“A12 | NOT STARTED |
+| M1 | Names and successful yield=1, failures/seeds/straw preserved; A01–A02 | COMPLETE; 9 units and 5 world tests pass |
+| M2 | 20-portion bags, pitcher 2/1/0, ingredient/data identities; A02,A07–A08 | COMPLETE data layer; 43 units and 10 world tests pass |
+| M3 | Supplied model + oak lever + 18-cell deed/axe lifecycle; A03–A04 | IN PROGRESS; native Blockbench export and 15 foundation units pass; live lifecycle/native Minecraft gates pending |
+| M4 | Ten-input fine/coarse/grist, 100 ticks and escrow; A05–A06 | NOT STARTED |
+| M5 | Scoop, dough, 6,000-tick shared rest, soaking and help; A07–A10,A16 | NOT STARTED |
+| M6 | One-content oven, eight bread appearances, 600/1,200/1,800/2,400/3,000/3,600/4,200 exposure; A11–A12 | NOT STARTED |
 | M7 | 1 barley+1 water bowl, 6,000 rest+1,200 dry, 1 malt+1 returned bowl; A13 | NOT STARTED |
-| M8 | Full loops, regression, native, dedicated, performance/package; A14â€“A17 | NOT STARTED |
+| M8 | Full loops, regression, native, dedicated, performance/package; A14–A17 | NOT STARTED |
 
-All acceptance A01â€“A17 remain NOT RUN until specific executed evidence is recorded. In particular there is no feature JAR, native visual evidence, final merge or completion claim.
+Initial M0 status: all acceptance A01–A17 remain NOT RUN until specific executed evidence is recorded. In particular there is no feature JAR, native visual evidence, final merge or completion claim.
 
 ## M1 working changes and validation in progress
 
@@ -110,3 +110,67 @@ Combined command completed in 12m41s: **43 unit checks pass; 9/10 world tests pa
 ### M2 completed gate
 
 **PASS: all 10 required registered-world tests, zero failures**, BUILD SUCCESSFUL in 9m16s after the fixture correction. Exact summary: `evidence/m2-result.json`; lossless log: `evidence/m2-world-rerun.txt.gz`. All 43 focused units and scoped resource validation also pass. New bag/portion set-down eligibility is positively checked along with exact opaque payload/container serialization. Malformed/legacy precedence and full inventory/stale destination refusal retain saved evidence. M2 data-layer portions of A02/A07/A08 are accepted; survival mixing, real gesture delivery, long-running rest/storage and native visuals remain their later milestone gates. M1 was rerun with the ten-test selection and remains passing.
+
+## M3 source asset and native export progress
+
+Owner confirmed desktop idle again. Native Blockbench now recognizes the working copy as **GeckoLib Animated Model**, without the raw format warning. Direct review rejected an initial floating lever and then an occluded attachment; retained PNGs identify both. The final outboard oak mount intersects the timber rim and its separate handle is visible. `evidence/m3-blockbench-attached-lever.png` is the accepted static source view, not Minecraft evidence.
+
+The installed GeckoLib plugin exported `content/grain_mill/native-export/grain_mill.geo.json` and `grain_mill.animation.json`, then a separate native `.bbmodel` project was saved in that folder. Exact hashes and counts are in its `manifest.json`: all **92 cubes**, four independently named fill bones, mount/lever bones, five-second animation; original 64x64 atlas SHA256 retained. Raw originals rehashed unchanged. Runtime resource copies are byte-for-byte native exports. `tools/audit_grain_mill_bounds.py` bounds the adapted motion and lever using analytic single-axis extrema, linear translation endpoints and a conservative union of six cube Euler orders: model-unit min [4.66,0.1471,3.52725], max [27.34,47.64073,44.47275] within [0,0,0]..[32,48,48]. Export/runtime transforms and native animation remain separate gates.
+
+Pinned GeckoLib4.6.6 bytecode was inspected locally: cube origins and pivots reverse the Bedrock exporter X sign, and GeoBlockRenderer supplies the expected (0.5,0,0.5) centre translation. `MillGeometry` now defines one centred transform for cells, controls and render bounds; its focused tests are written but not yet executed. No mill controller/deed lifecycle or payout is implemented yet. M3 is not complete.
+
+### M3 saved-state implementation and focused validation in progress
+
+`MillContents`, `MillMode` and `MillStructures` now own the capacity-40 component-preserving input, output, immutable job snapshot fields, identity/house/facing, and one recovery owner with deferred cell cleanup. Unknown/malformed journals and rows retain evidence and refuse new placement. Chunk/member indexes avoid all-installation scans. The delivery planner has a source-claim hook after player-slot revalidation and before inventory writes. These are foundations; placement/teardown/render controls are not connected yet.
+
+Running focused command: `gradlew.bat test --tests com.seggellion.britannia_mod.mill.* --tests com.seggellion.britannia_mod.baking.BakingInventoryPlanTest --no-configuration-cache --console=plain`. Expected 15 checks, actual result pending; production compilation passed without errors. Static collision generation is prepared separately from 83 audited timber/stone/mechanical-sweep boxes, excluding visual fill/falling-grain surfaces. Do not execute Java-generation or resource integration during the active build. Inspection of native export found each zero-height fill plane has both up/down coplanar UV faces; `tools/integrate_grain_mill_exports.py` is prepared to keep the supplied upward grain UV alone for the no-cull runtime material. It is not yet executed; current runtime files still equal the native exports. Native Minecraft checks remain unexecuted.
+
+### M3 first focused result
+
+**PASS: 15 tests, four suites, zero failures/errors/skips**, BUILD SUCCESSFUL in 8m41s. `evidence/m3-state-unit-results.json`, `evidence/m3-state-unit.txt.gz`. This accepts the tested transform/buffer/escrow/journal data foundation and the unchanged inventory-plan checks; no placement, teardown, runtime controller or Minecraft rendering gate is implied. Runtime source generation/integration can now proceed after the completed build.
+
+### M3 live lifecycle work / runtime integration
+
+After the foundation build finished, collision source generation and runtime export integration executed. The runtime derivative keeps only the upward supplied UV face on each of the four zero-height grain surfaces, preventing coincident front/back faces under no-cull rendering. All other native geometry values and animation bytes remain unchanged; the source atlas is unchanged. See `content/grain_mill/runtime-manifest.json`. The earlier exact-copy runtime statement describes the pre-adapter snapshot.
+
+Eighteen UUID-stamped members, one rendered root, deed-intent validation, aggregate placement/veto/rollback, native world controls, component-preserving buffer delivery and deferred damage recovery are now connected. Placement and use reuse the existing house/admin policy through narrow helpers; the original oven authority now delegates to that identical policy. An interrupted cleanup never removes a foreign replacement UUID. Canceled item-entity recovery stays journal-owned for retry. New mill warnings reuse the existing one-per-player confirmation TTL/confirm/cancel lifecycle through a separate optional display channel; the old warning wire enum is never sent the new mill action.
+
+Conservation choice: a mill deed is consumed and returned once in every game mode. This is specific to the new mill and does not change Creative oven placement. Like M2 hand preparation, it prevents mode switching from generating paid project contents. Acquisition mirrors the current admin/Creative oven-deed availability; no new price or NPC was introduced.
+
+Running focused placement/collision/shared-confirmation/authorization unit command, followed by registered-world placement/veto/damage checks when it compiles. These gates, and native Minecraft light/culling/fill/control review, are still pending. The crank does not yet start processing; recipe activation is M4.
+
+### M3 first live compile and correction
+
+The first live-source compile stopped before tests: an invalid override annotation on the custom render-bounds helper, and the appliance claimed-position helper still had package visibility. Corrected the annotation and exposed the existing fresh-copy query without changing its behavior. The first failure log is retained as `evidence/m3-first-compile-failure.txt.gz`. A narrow native scene command was subsequently added under the existing excluded gametest package, guarded by the Appliance disposable-world convention; no new Gradle harness task. It was created after the first compiler source list was captured and is included in the next compile. Rerun pending.
+
+Production compilation of the corrected first candidate passed (100 existing warnings). The native scene class is present in its compiled output. Scoped mill resources pass with zero errors/warnings; 14,217 unrelated existing findings suppressed, `evidence/m3-resources.txt.gz`. While resources/tests of that captured candidate continue, review prepared stricter recovery-row validation and a membership guard for copied/out-of-footprint member UUIDs. These post-compilation production edits are not certified by the active candidate run; they require a subsequent compile and focused rerun before M3 acceptance.
+
+### M3 first live candidate unit result
+
+PASS: 38 focused units, seven suites, zero failures/errors/skips. `evidence/m3-first-live-unit-results.json`. Selection includes all mill units, existing axe confirmation units and appliance geography units. The combined command is starting the registered-world tests. Stricter recovery-row / copied-member guard and extra reload/copy assertions are prepared for the subsequent compile; they are not accepted by this first compiled snapshot. Byte-bound source/export/evidence paths now have explicit Git attributes so Windows autocrlf cannot invalidate native hashes at integration.
+
+### M3 first live candidate world result
+
+PASS: all 13 required registered-world tests, zero failures; BUILD SUCCESSFUL in 12m36s. The ten previous grain/portion checks remain passing; three new mill checks cover four facings, one root/18 identities, single-use axe payout, aggregate veto/obstruction, stranger/Creative refusal, capacity payment, full-destination refusal, canceled recovery delivery, foreign replacement survival and repeated-member recovery. `evidence/m3-first-live-result.json` pins compiled mill class hashes; lossless log `evidence/m3-first-live-checks.txt.gz`. This does not accept the newer hardening or native visual gates.
+
+A frozen-source rerun now includes stricter noncommitted payment/content validation, out-of-footprint copied-UUID guards, authoritative lever/crank ray checks, saved BE/journal identities, sturdy-floor refusal and redacted tracking assertions. Its command continues into the isolated native development client only after units and the 13 world tests pass. Native world and evidence remain pending.
+
+Renderer review against the pinned 1.21.1/NeoForge sources found that normal block-entity iteration starts from visible root sections. A finite renderer AABB is then frustum-checked, but cannot by itself include a culled root section. The native candidate boundary review must therefore include this case; the follow-up will use NeoForge's normal off-section registration only for roots spanning section boundaries, retaining the finite installation AABB and the normal finite render distance. No infinite bounds or always-visible model are appropriate. This review finding is not a native pass.
+
+### M3 hardened server result / native launch
+
+PASS: 39 focused units in seven suites, zero failures/errors/skips, and all 13 required world tests. Additional assertions validate sturdy support, every saved member UUID/root, installation-journal roundtrip, ignored out-of-footprint copied UUIDs, tracking-data redaction, and stricter teardown ownership. Evidence: `m3-hardened-unit-results.json`, `m3-hardened-result.json`, `m3-hardened-server-checks.txt.gz`. The combined Gradle command proceeded to `runClient`; its overall completion remains pending native save/exit.
+
+The actual isolated Java21 Minecraft 1.21.1 / NeoForge21.1.72 client opened and reached native mod/resource loading. No GLFW failure. The unrelated retail Minecraft 1.20.1 window remains separate. Native mill/world review is not yet accepted.
+
+### M3 first native candidate rejected and correction prepared
+
+Actual native Minecraft opened the fresh `Appliance Grain Baking` superflat world and placed four mills through production deed transactions. The supplied model/atlas and attached lever are visible. Native commands changed the server to COARSE, but its lever retained the FINE pose. Rejected, with original F2 framebuffers in `evidence/m3-native-first` and full log `m3-first-native-run.txt.gz`. The world saved and client exited normally0; combined Gradle BUILD SUCCESSFUL in17m46s certifies the server gates, not native appearance.
+
+Pinned NeoForge `IBlockEntityExtension.onDataPacket` calls full `loadWithComponents`, whereas chunk tracking uses `handleUpdateTag`. Added the mill's explicit incremental packet override so both paths apply only its redacted view. A registered-world regression now exercises real initial/update packet methods, fill/mode changes and retained full identity. Added conditional cross-section renderer registration with the same finite installation bounds/default64-block render distance, and a focused boundary unit. The native scene camera now interprets its coordinates as eyes and records intended scene state plus actual class/resource hashes. These corrections require a new frozen-source compile, focused gates and native rerun.
+
+### M3 packet/culling correction server gate and desktop lock
+
+PASS: 40 focused units in seven suites, zero failures/errors/skips, and all 13 required world tests. The real incremental packet regression now passes; finite section classification also passes. See `evidence/m3-view-fix-result.json` and `m3-view-fix-server-checks.txt.gz`. Corrected client quick-play reopened the same saved native world. Windows then showed its lock screen and activation failed; no further UI input was attempted. An asynchronous unlock request is pending. The corrected native visual review remains unexecuted, so M3/A04 are not accepted as complete.
+
+The running native client's compiled classes/resources stay frozen. M3 work is being checkpointed on the feature branch. Independent processing/preparation work may continue in a separate local worktree based on this checkpoint while the desktop is locked, preserving the native runtime and its hash binding. This is not final integration or a release-qualified artifact.

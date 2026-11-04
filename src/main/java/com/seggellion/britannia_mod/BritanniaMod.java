@@ -143,6 +143,8 @@ CraftableRegistry.init();
      //   FeatureRegistry.register(modEventBus);
         BlockRegistry.register(modEventBus);
         com.seggellion.britannia_mod.appliance.ApplianceRegistry.register(modEventBus);
+        com.seggellion.britannia_mod.mill.MillRegistry.register(modEventBus);
+        NeoForge.EVENT_BUS.register(new com.seggellion.britannia_mod.mill.MillEvents());
         NeoForge.EVENT_BUS.register(new com.seggellion.britannia_mod.appliance.ApplianceEvents());
         BlockEntityRegistry.register(modEventBus);
         GrabbyRegistry.register(modEventBus);

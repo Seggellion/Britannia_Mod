@@ -25,7 +25,8 @@ public record GrabbyDestructionSession(
         ItemStack expectedTool,
         long createdAtMillis,
         long expiresAtMillis,
-        ApplianceTarget appliance
+        ApplianceTarget appliance,
+        ApplianceTarget mill
 ) {
     public record ApplianceTarget(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension,
                                   UUID installationId, BlockPos root) {
@@ -38,15 +39,22 @@ public record GrabbyDestructionSession(
 
     public GrabbyDestructionSession(UUID sessionId, UUID playerId, BlockPos position,
             BlockState expectedState, ItemStack expectedTool, long createdAtMillis, long expiresAtMillis) {
-        this(sessionId, playerId, position, expectedState, expectedTool, createdAtMillis, expiresAtMillis, null);
+        this(sessionId, playerId, position, expectedState, expectedTool, createdAtMillis, expiresAtMillis, null, null);
+    }
+
+    public GrabbyDestructionSession(UUID sessionId, UUID playerId, BlockPos position,
+            BlockState expectedState, ItemStack expectedTool, long createdAtMillis, long expiresAtMillis,
+            ApplianceTarget appliance) {
+        this(sessionId, playerId, position, expectedState, expectedTool, createdAtMillis, expiresAtMillis, appliance, null);
     }
 
     public GrabbyDestructionAction action() {
-        return appliance == null ? GrabbyDestructionAction.FURNITURE : GrabbyDestructionAction.APPLIANCE;
+        return mill != null ? GrabbyDestructionAction.MILL : appliance == null ? GrabbyDestructionAction.FURNITURE : GrabbyDestructionAction.APPLIANCE;
     }
 
     public GrabbyDestructionSession {
         Objects.requireNonNull(sessionId, "sessionId");
+        if(appliance!=null && mill!=null) throw new IllegalArgumentException("One confirmation target");
         Objects.requireNonNull(playerId, "playerId");
         position = Objects.requireNonNull(position, "position").immutable();
         Objects.requireNonNull(expectedState, "expectedState");

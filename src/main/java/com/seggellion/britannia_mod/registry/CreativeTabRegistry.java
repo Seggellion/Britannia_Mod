@@ -41,6 +41,7 @@ public class CreativeTabRegistry {
                 // Construction blocks
                 for (var deed : com.seggellion.britannia_mod.appliance.ApplianceRegistry.DEEDS.values()) safeAccept(output, deed.get());
                 safeAccept(output, com.seggellion.britannia_mod.appliance.ApplianceRegistry.TINDER.get());
+                safeAccept(output, com.seggellion.britannia_mod.mill.MillRegistry.DEED.get());
                 safeAccept(output, ItemRegistry.CAVE_FLOOR_ITEM.get());
                 safeAccept(output, ItemRegistry.QUARTER_DIRT_BLOCK_ITEM.get());
                 safeAccept(output, ItemRegistry.HALF_DIRT_BLOCK_ITEM.get());

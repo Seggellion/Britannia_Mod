@@ -83,7 +83,7 @@ public final class ApplianceStructures extends SavedData {
         return ids.stream().map(installations::get).filter(Objects::nonNull).toList();
     }
     public boolean hasHouse(UUID house) { return house!=null && installations.values().stream().anyMatch(e->house.equals(e.house)); }
-    static Set<BlockPos> allPositions(Installation e){Set<BlockPos> out=new HashSet<>(e.cells.keySet());out.addAll(e.retained.keySet());return out;}
+    public static Set<BlockPos> allPositions(Installation e){Set<BlockPos> out=new HashSet<>(e.cells.keySet());out.addAll(e.retained.keySet());return out;}
     static List<BlockPos> skyPositions(Installation e){List<BlockPos> out=new ArrayList<>();int radius=e.geometryVersion>=3?1:0;for(int x=-radius;x<=radius;x++)for(int z=-radius;z<=radius;z++)out.add(e.terminal.offset(x,0,z));return out;}
     public static ApplianceStructures load(CompoundTag tag, HolderLookup.Provider provider) {
         ApplianceStructures data=new ApplianceStructures();
