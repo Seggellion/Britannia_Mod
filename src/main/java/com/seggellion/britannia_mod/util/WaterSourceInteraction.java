@@ -84,8 +84,8 @@ public final class WaterSourceInteraction {
                 containerItemId = QuestActionEvents.itemId(stack);
             }
         } else if (stack.getItem() instanceof PitcherItem pitcher) {
-            pitcher.fillWithWater(stack);
-            containerItemId = QuestActionEvents.itemId(stack);
+            applied = pitcher.fillWithWater(stack);
+            if (applied) containerItemId = QuestActionEvents.itemId(stack);
         } else if (stack.is(Items.BUCKET)) {
             player.setItemInHand(hand,
                     ItemUtils.createFilledResult(stack, player, new ItemStack(Items.WATER_BUCKET)));

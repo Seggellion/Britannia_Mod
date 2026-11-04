@@ -28,7 +28,9 @@ public class FilledPreparationBowlItem extends Item {
         EMPTY,
         DIRT,
         FERTILE_DIRT,
-        WATER
+        WATER,
+        FLOUR,
+        BARLEY
     }
 
     public static final int EMPTYING_TICKS = 60;
@@ -42,7 +44,7 @@ public class FilledPreparationBowlItem extends Item {
     }
 
     final boolean containsWater() {
-        return contents == Contents.WATER;
+        return contents == Contents.WATER || contents == Contents.BARLEY;
     }
 
     static boolean sameStackInstance(Object oldStack, Object newStack) {
@@ -115,6 +117,7 @@ public class FilledPreparationBowlItem extends Item {
 
         ParticleOptions particle = containsWater()
                 ? ParticleTypes.SPLASH
+                : contents == Contents.FLOUR ? ParticleTypes.POOF
                 : new BlockParticleOption(ParticleTypes.BLOCK, Blocks.DIRT.defaultBlockState());
         serverLevel.sendParticles(
                 particle,

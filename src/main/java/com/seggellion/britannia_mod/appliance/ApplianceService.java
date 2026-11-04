@@ -246,10 +246,7 @@ public final class ApplianceService {
         return root!=null&&!root.invalidFuel&&e.id.equals(root.installationId)&&sameAuthority(level,player,e);
     }
     private static boolean sameAuthority(ServerLevel level,ServerPlayer player,Installation e){
-        if(player.isSpectator()||player.serverLevel()!=level)return false;
-        if(e.creator.equals(player.getUUID())&&ApplianceAuthorization.isAdmin(player))return true;
-        StructureRecord current=HouseUtil.enclosingStructure(level,e.root);
-        return current!=null&&e.house!=null&&e.house.equals(current.getHouseUuid())&&player.getUUID().equals(current.getOwnerUuid());
+        return ApplianceAuthorization.sameAuthority(level,player,e.creator,e.house,e.root);
     }
     static Set<BlockPos> envelope(Installation e){
         if(e.geometryVersion>=3)return ApplianceStructures.allPositions(e);
@@ -317,6 +314,7 @@ public final class ApplianceService {
             Cell terminalCell=e.cells.get(e.terminal);
             if(terminalCell!=null&&available(level,e.terminal)&&matches(level,e.terminal,terminalCell,e)&&level.getBlockEntity(e.terminal) instanceof ApplianceFragmentBlockEntity f)f.synchronizeFuel(root,e.variant.kind(),burning);
             if(burning&&available(level,e.terminal))level.scheduleTick(e.terminal,level.getBlockState(e.terminal).getBlock(),100);
+            com.seggellion.britannia_mod.baking.BakingOvenService.wake(level,e);
             return null;});
     }
     public static void damage(ServerLevel level,BlockPos pos){

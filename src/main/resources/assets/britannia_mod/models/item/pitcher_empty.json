@@ -1,4 +1,17 @@
 {
-    "parent": "britannia_mod:block/pitcher_empty"
-  }
-  
+  "parent": "britannia_mod:block/pitcher_empty",
+  "overrides": [
+    {
+      "predicate": {
+        "britannia_mod:water_units": 1
+      },
+      "model": "britannia_mod:item/baking/pitcher_water_1"
+    },
+    {
+      "predicate": {
+        "britannia_mod:water_units": 2
+      },
+      "model": "britannia_mod:item/baking/pitcher_water_2"
+    }
+  ]
+}

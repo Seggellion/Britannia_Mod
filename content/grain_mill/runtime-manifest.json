@@ -1,0 +1,17 @@
+{
+  "runtime": {
+    "src/main/resources/assets/britannia_mod/geo/grain_mill.geo.json": "37c982ca912cc196eabeec512c82299904a15451398e4350ce68e664576649bf",
+    "src/main/resources/assets/britannia_mod/animations/grain_mill.animation.json": "8967efe61f56ecc3acb6ca2703d8b69eaa92b5d97e55d4bd4619ba123fd43025",
+    "src/main/resources/assets/britannia_mod/textures/block/grain_mill.png": "012c2c23a2558bb26fdf2d7ffa2f7be465158bce4d9b376a695d1dd2787a4720"
+  },
+  "geometryAdaptation": {
+    "singleUpwardFillFaces": [
+      "fill_1",
+      "fill_2",
+      "fill_3",
+      "fill_4"
+    ],
+    "allOtherGeometry": "unchanged native export values"
+  },
+  "nativeMinecraftGate": "NOT RUN"
+}

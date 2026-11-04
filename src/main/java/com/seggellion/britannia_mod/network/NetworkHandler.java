@@ -205,6 +205,15 @@ public static void register(final RegisterPayloadHandlersEvent event) {
     // Axe warning codec v2 requires matching peers; unrelated channels retain their versions.
     final PayloadRegistrar confirmationRegistrar = event.registrar("2");
     final PayloadRegistrar v2Registrar = event.registrar("2").optional();
+    registrar.playToServer(com.seggellion.britannia_mod.mill.MillPlacePayload.TYPE,
+        com.seggellion.britannia_mod.mill.MillPlacePayload.STREAM_CODEC,
+        (payload,context)->context.enqueueWork(()->{
+            if(context.player() instanceof ServerPlayer player)
+                com.seggellion.britannia_mod.mill.MillService.requestPlacement(player,payload.support());
+        }));
+    event.registrar("1").optional().playToClient(com.seggellion.britannia_mod.mill.MillPromptPayload.TYPE,
+        com.seggellion.britannia_mod.mill.MillPromptPayload.STREAM_CODEC,
+        FMLLoader.getDist().isClient()?ClientNetworkHandler::handleMillPrompt:(payload,context)->{});
     registrar.playToServer(
         com.seggellion.britannia_mod.appliance.AppliancePlacePayload.TYPE,
         com.seggellion.britannia_mod.appliance.AppliancePlacePayload.STREAM_CODEC,

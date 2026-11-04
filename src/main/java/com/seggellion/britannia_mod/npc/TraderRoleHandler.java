@@ -182,7 +182,7 @@ public class TraderRoleHandler extends AbstractSellTraderRoleHandler {
     private JsonArray collectGenericInventory(Player player) {
         JsonArray arr = new JsonArray();
         for (ItemStack stack : player.getInventory().items) {
-            if (stack.isEmpty()) continue;
+            if (stack.isEmpty() || !com.seggellion.britannia_mod.baking.BakingTradePolicy.wholeUnit(stack)) continue;
 
             JsonObject j = new JsonObject();
             j.addProperty("item_id", itemId(stack));

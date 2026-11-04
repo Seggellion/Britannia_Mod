@@ -53,8 +53,7 @@ public class WaterBarrelBlock extends Block {
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                               Player player, InteractionHand hand, BlockHitResult hit) {
         if (stack.getItem() instanceof PitcherItem pitcher) {
-            if (!level.isClientSide()) {
-                pitcher.fillWithWater(stack);
+            if (!level.isClientSide() && level.mayInteract(player, pos) && pitcher.fillWithWater(stack)) {
                 level.playSound(null, pos, net.minecraft.sounds.SoundEvents.BUCKET_FILL,
                         net.minecraft.sounds.SoundSource.BLOCKS, 1.0F, 1.0F);
             }

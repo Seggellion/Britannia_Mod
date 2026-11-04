@@ -64,6 +64,13 @@ public final class GrabbyInteractionHandler {
             return;
         }
 
+        // Paid oven ingredients use the ordinary cavity transaction before generic opaque set-down.
+        // Refused/invalid/resting portions must not silently become a different cavity occupant.
+        if(level.getBlockState(event.getPos()).is(com.seggellion.britannia_mod.baking.BakingRegistry.CONTENT.get())
+                || player.getMainHandItem().getItem() instanceof com.seggellion.britannia_mod.baking.BakingPortionIdentity
+                    && com.seggellion.britannia_mod.appliance.ApplianceStructures.get(level)
+                        .ovenAtCavity(event.getPos().relative(event.getFace()))!=null) return;
+
         if (GrabbyGesture.isPickupGesture(
                 player.isShiftKeyDown(), player.getMainHandItem(), player.getOffhandItem())) {
             handlePickup(event, level, player);

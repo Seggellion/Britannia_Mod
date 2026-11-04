@@ -1,0 +1,11 @@
+{
+  "type": "britannia_mod:milling",
+  "input": "britannia_wheat",
+  "mode": "coarse",
+  "count": 10,
+  "duration": 100,
+  "result": {
+    "id": "britannia_mod:cracked_britannia_wheat_bag",
+    "count": 1
+  }
+}

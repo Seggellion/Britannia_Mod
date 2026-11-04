@@ -672,11 +672,11 @@ public final class ApplianceGameTests {
             f.level.setBlock(wall,Blocks.COBBLESTONE.defaultBlockState(),Block.UPDATE_ALL);
             var floorState=BlockRegistry.WOODEN_PLANK_FLOOR_SLAB.get().defaultBlockState();f.level.setBlock(floor,floorState,Block.UPDATE_ALL);
             var e=f.install(ApplianceVariant.COBBLESTONE_FIREPLACE,facing);
-            check(e.retained.containsKey(wall)&&!e.cells.containsKey(wall)&&f.data().at(wall)==null&&f.level.getBlockState(wall).is(Blocks.COBBLESTONE),"Approved quarter wall contact was replaced or became teardown membership");
+            check(e.retained.containsKey(wall)&&!e.cells.containsKey(wall)&&f.data().at(wall)==null&&f.data().claims(wall)&&f.level.getBlockState(wall).is(Blocks.COBBLESTONE),"Approved quarter wall contact was replaced or lost its indexed claim");
             check(e.cells.containsKey(floor)&&f.level.getBlockEntity(floor) instanceof com.seggellion.britannia_mod.appliance.ApplianceFragmentBlockEntity,"Partial floor has no real owned composite");
             check(ApplianceService.matchesAll(f.level,e),"Expanded placement descriptor mismatch");
             CompoundTag saved=f.data().save(new CompoundTag(),f.level.registryAccess());var copy=ApplianceStructures.load(saved,f.level.registryAccess());
-            check(!copy.quarantined()&&copy.byId(e.id)!=null&&copy.byId(e.id).retained.keySet().equals(e.retained.keySet())&&copy.byId(e.id).geometryVersion>=3,"Expanded journal/contact roundtrip failed");
+            check(!copy.quarantined()&&copy.byId(e.id)!=null&&copy.byId(e.id).retained.keySet().equals(e.retained.keySet())&&copy.byId(e.id).geometryVersion>=3&&copy.claims(wall),"Expanded journal/contact roundtrip failed");
             CompoundTag corrupt=saved.copy();for(var tag:corrupt.getList("Installations",net.minecraft.nbt.Tag.TAG_COMPOUND)){CompoundTag row=(CompoundTag)tag;if(row.hasUUID("Id")&&row.getUUID("Id").equals(e.id))row.getList("Retained",net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0).putString("Roof","wrong type");}
             check(ApplianceStructures.load(corrupt,f.level.registryAccess()).quarantined(),"Wrong-typed retained roof data was silently normalized");
             f.click(f.owner,e.root,new ItemStack(Items.IRON_AXE));assertRestored(f,e);
@@ -1214,12 +1214,12 @@ public final class ApplianceGameTests {
         helper.succeed();
     }
 
-    private static final class Fixture implements AutoCloseable {
-        private final GameTestHelper helper;
-        private final ServerLevel level;
-        private final BlockPos root;
-        private final ServerPlayer owner;
-        private final StructureRecord house;
+    static final class Fixture implements AutoCloseable {
+        final GameTestHelper helper;
+        final ServerLevel level;
+        final BlockPos root;
+        final ServerPlayer owner;
+        final StructureRecord house;
         private final List<ServerPlayer> guests = new ArrayList<>();
 
         Fixture(GameTestHelper helper) {

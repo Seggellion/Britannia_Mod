@@ -285,6 +285,7 @@ public final class ServerEconomyService {
     }
 
     private static boolean matchesRequest(ServerPlayer player, ItemStack stack, SellItemsC2SPayload.ItemRequest request) {
+        if(!com.seggellion.britannia_mod.baking.BakingTradePolicy.wholeUnit(stack)) return false;
         String stackId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         String requestId = normalizeItemId(request.itemId());
 

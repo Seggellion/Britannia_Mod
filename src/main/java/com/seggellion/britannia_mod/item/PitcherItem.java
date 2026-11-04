@@ -1,30 +1,42 @@
 package com.seggellion.britannia_mod.item;
 
-import net.minecraft.nbt.CompoundTag;
+import com.seggellion.britannia_mod.baking.WaterPortions;
+import java.util.List;
+import java.util.OptionalInt;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Block;
 
 /** Placeable empty pitcher that can carry water in its item data. */
 public class PitcherItem extends BlockItem {
-    private static final String KEY_FILLED = "FilledWithWater";
-
     public PitcherItem(Block block, Properties properties) {
         super(block, properties);
     }
 
-    public void fillWithWater(ItemStack stack) {
-        // Get or create the custom data component
-        CompoundTag tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.of(new CompoundTag())).copyTag();
-        tag.putBoolean(KEY_FILLED, true);
-        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+    public boolean fillWithWater(ItemStack stack) { return WaterPortions.refill(stack); }
+
+    public OptionalInt waterUnits(ItemStack stack) { return WaterPortions.read(stack); }
+    public boolean isFilled(ItemStack stack) { return waterUnits(stack).orElse(0) > 0; }
+    public boolean isEmptyPitcher(ItemStack stack) { return waterUnits(stack).orElse(-1) == 0; }
+
+    @Override public InteractionResult place(BlockPlaceContext context) {
+        // The old pitcher block has no payload storage. Never lose half/full water to placement.
+        if (!isEmptyPitcher(context.getItemInHand())) {
+            if (context.getPlayer() != null) context.getPlayer().displayClientMessage(
+                    Component.translatable("message.britannia_mod.pitcher_placement_water"), true);
+            return InteractionResult.FAIL;
+        }
+        return super.place(context);
     }
 
-    public boolean isFilled(ItemStack stack) {
-        // Safely check if the tag exists and has the boolean key
-        CompoundTag tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.of(new CompoundTag())).copyTag();
-        return tag.getBoolean(KEY_FILLED);
+    @Override public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
+        super.appendHoverText(stack, context, lines, flag);
+        var units = waterUnits(stack);
+        lines.add(units.isPresent() ? Component.translatable("tooltip.britannia_mod.water_portions", units.getAsInt(), 2)
+                : Component.translatable("tooltip.britannia_mod.baking_invalid"));
     }
 }

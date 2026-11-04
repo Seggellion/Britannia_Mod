@@ -67,6 +67,14 @@ public final class GrabbyDestructionSessions {
     }
 
     /** Server diagnostic access; never accepts client target data. */
+    public static GrabbyDestructionSession issueMill(UUID playerId, BlockPos member, BlockState state,
+            ItemStack tool, GrabbyDestructionSession.ApplianceTarget target, long nowMillis) {
+        var session=new GrabbyDestructionSession(UUID.randomUUID(),playerId,member,state,tool,
+                nowMillis,nowMillis+TTL_MILLIS,null,java.util.Objects.requireNonNull(target));
+        BY_PLAYER.put(playerId,session);return session;
+    }
+
+    /** Server diagnostic access; never accepts client target data. */
     public static Optional<GrabbyDestructionSession> pending(UUID playerId) {
         return Optional.ofNullable(BY_PLAYER.get(playerId));
     }
@@ -75,7 +83,7 @@ public final class GrabbyDestructionSessions {
     public static boolean cancelAppliance(UUID playerId, UUID sessionId) {
         if (playerId == null || sessionId == null) return false;
         GrabbyDestructionSession session = BY_PLAYER.get(playerId);
-        return session != null && session.action() == GrabbyDestructionAction.APPLIANCE
+        return session != null && session.action() != GrabbyDestructionAction.FURNITURE
                 && session.sessionId().equals(sessionId) && BY_PLAYER.remove(playerId, session);
     }
 

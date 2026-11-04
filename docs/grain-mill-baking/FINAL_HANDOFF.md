@@ -1,0 +1,19 @@
+# Grain mill, malting and baking delivery
+
+All M0-M8 feature gates pass on NeoForge1.21.1/21.1.72, retaining version0.1.9, local Patch19 ancestry and saved identities. The custom-soil wheat marker identifies Britannia Wheat without replacing the vanilla item. Ten sheaves produce one20-portion flour bag and twenty successful loaves. Pitcher water is two bowl equivalents with retained2->1->0 contents. Malting uses the paid original water bowl,6000 rest ticks and1200 heated ticks; the shared one-item oven preserves exact exposure.
+
+| Milestone | Result |
+|---|---|
+| M0 | Verified local Patch19 source/branches, owner wheat decision, baseline and raw assets |
+| M1-M2 | Six grain harvest contracts, identities, portions, water and conservative migration |
+| M3-M4 | Supplied-model2x3x3 mill, deed/axe controls,13 exact ten-item recipes,100 loaded ticks and saved escrow |
+| M5-M7 | Conserved hand preparation, immutable rest, eight bread stages, shared oven and complete malting/grist |
+| M8 | Compatibility, full loops, historical/physical/JVM persistence, actual native clients, bounded work and clean package |
+
+Validation:4665 unit tests in579 suites,zero failures/errors,23 skips in the clean feature run;58 appliance/grain world checks;1390 broad integration checks; two2-test appliance lifecycle JVM phases;48 historical oven geometry/material/facing cases; actual complete twenty-loaf and ten-malt/grist timers; actual physical food/mill unload orders; normal dedicated clock/contents restart;20 real two-client native protocol checks. Expanded resource validation reports0 errors and6 inherited pitcher-handle warnings.
+
+[Acceptance](ACCEPTANCE.md) and [execution record](IMPLEMENTATION_STATUS.md) retain actual scope, commands and failed attempts. [Operator checklist](OPERATOR_CHECKLIST.md), [portion compatibility](PORTION_DATA.md), and [native procedure](NATIVE_QUALIFICATION.md) cover adoption and reproduction. Native review records: [food models](evidence/m8-food-native-final/review.json) and [two native clients](evidence/m8-native-two-client-pass/review.json). The latter contains40 unchanged native frames and26 reviewed keyframes. Half-pitcher surface visibility is occluded from the held angle; numerical tooltips and actual native consumption are qualified. Native runs use development outputs; they are not a packaged-jar retail-launcher run.
+
+Clean feature package identity is retained in [its audit](evidence/m8-clean-feature-package.json). Every one of2963 production class hashes and69 visual-resource hashes matches the qualified native runtime. Seven English action bars were shortened after small-window review; geometry/gameplay/help remained unchanged. Development fixtures are excluded from the deployable jar.
+
+The final integration target is local `patch-19`. Its HEAD-bound `build/libs/britannia_mod-0.1.9-all.jar`, SHA256, clean embedded provenance, unit aggregate, native binding and feature inclusion are recorded in that worktree's generated `build/reports/grain-baking-delivery.json`. The preceding feature artifact is historical; the final delivery uses this new patch19 build. No remote push, publishing or deployment is part of this delivery. Patch18 remains untouched.

@@ -41,6 +41,7 @@ public class CreativeTabRegistry {
                 // Construction blocks
                 for (var deed : com.seggellion.britannia_mod.appliance.ApplianceRegistry.DEEDS.values()) safeAccept(output, deed.get());
                 safeAccept(output, com.seggellion.britannia_mod.appliance.ApplianceRegistry.TINDER.get());
+                safeAccept(output, com.seggellion.britannia_mod.mill.MillRegistry.DEED.get());
                 safeAccept(output, ItemRegistry.CAVE_FLOOR_ITEM.get());
                 safeAccept(output, ItemRegistry.QUARTER_DIRT_BLOCK_ITEM.get());
                 safeAccept(output, ItemRegistry.HALF_DIRT_BLOCK_ITEM.get());
@@ -130,6 +131,12 @@ public class CreativeTabRegistry {
                 safeAccept(output, ItemRegistry.BOWL_OF_DIRT.get());
                 safeAccept(output, ItemRegistry.BOWL_OF_FERTILE_DIRT.get());
                 safeAccept(output, ItemRegistry.BOWL_OF_WATER.get());
+                for (var grain : com.seggellion.britannia_mod.baking.Grain.values()) {
+                    safeAccept(output, ItemRegistry.flourFor(grain));
+                    safeAccept(output, ItemRegistry.CRACKED_GRAIN_BAGS.get(grain).get());
+                }
+                safeAccept(output, ItemRegistry.MALTED_BARLEY.get());
+                safeAccept(output, ItemRegistry.GRIST_BAG.get());
                 safeAccept(output, ItemRegistry.WATERING_CAN.get());
                 
                 // 3. Processing Blocks

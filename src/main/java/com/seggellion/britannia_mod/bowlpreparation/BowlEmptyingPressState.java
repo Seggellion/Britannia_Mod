@@ -33,6 +33,9 @@ public final class BowlEmptyingPressState {
         }
     }
 
+    /** A baking preparation also reserves this physical press until the existing release packet. */
+    public static boolean claimPreparationPress(Player player) {return tryStartHold(player);}
+
     /** Records a bowl-relevant gesture from the actual vanilla interaction result. */
     public static void recordInteractionResult(
             Player player, boolean heldChainBowlBefore, InteractionResult result) {

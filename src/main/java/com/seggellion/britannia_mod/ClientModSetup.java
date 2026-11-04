@@ -497,6 +497,8 @@ public class ClientModSetup {
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
 
         // Block Entity Renderers
+        event.registerBlockEntityRenderer(com.seggellion.britannia_mod.mill.MillRegistry.CONTROLLER.get(),
+                com.seggellion.britannia_mod.mill.client.MillRenderer::new);
         event.registerBlockEntityRenderer(BlockRegistry.BLUE_TENT_BLOCK_ENTITY_TYPE.get(), BlueTentRenderer::new);
         event.registerBlockEntityRenderer(BlockRegistry.PURPLE_TENT_BLOCK_ENTITY_TYPE.get(), PurpleTentRenderer::new);
         event.registerBlockEntityRenderer(

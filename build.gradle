@@ -73,8 +73,22 @@ runs {
             throw new GradleException('Unknown disposable appliance qualification mode')
         }
         systemProperty 'britannia.applianceCorrectiveMode', correctiveMode
-        if (!correctiveMode.isEmpty()) {
+        def grainNativePhase = providers.gradleProperty('grainBakingNativePhase').getOrElse('')
+        if (!(grainNativePhase in ['', 'mill_visual', 'baking_visual', 'dedicated_multi'])) {
+            throw new GradleException('Unknown disposable grain/baking native phase')
+        }
+        systemProperty 'britannia.grainBakingNativePhase', grainNativePhase
+        if (!correctiveMode.isEmpty() || grainNativePhase in ['mill_visual', 'baking_visual']) {
             arguments '--width', '1920', '--height', '1080', '--fullscreen'
+        }
+        if (grainNativePhase == 'dedicated_multi') {
+            arguments '--width', '960', '--height', '600'
+            def multiRun = file(providers.gradleProperty('grainBakingMultiplayerRunDirectory').getOrElse('run/appliance-dedicated-grain-baking-multi'))
+            if (multiRun.parentFile.canonicalFile != file('run').canonicalFile || !multiRun.name.startsWith('appliance-dedicated')) {
+                throw new GradleException('Native multiplayer qualification requires a direct disposable run/appliance-dedicated directory')
+            }
+            def multiScene = new File(multiRun, 'Appliance Dedicated Acceptance/baking-multi-state.json')
+            systemProperty 'britannia.grainBakingMultiplayerScene', multiScene.absolutePath
         }
         if (providers.gradleProperty('applianceQuickPlayWorld').isPresent()) {
             def applianceWorld = providers.gradleProperty('applianceQuickPlayWorld').get()
@@ -110,6 +124,7 @@ runs {
         systemProperty "neoforge.enabledGameTestNamespaces", providers.gradleProperty('gameTestNamespaces').getOrElse("${mod_id},britannia_edge_fence,britannia_alligator,britannia_alligator_idle,britannia_alligator_performance,britannia_wall_pair")
         systemProperty "britannia.edgeFenceLifecyclePhase", providers.gradleProperty('edgeFenceLifecyclePhase').getOrElse('')
         systemProperty "britannia.applianceLifecyclePhase", providers.gradleProperty('applianceLifecyclePhase').getOrElse('')
+        systemProperty "britannia.grainBakingLifecyclePhase", providers.gradleProperty('grainBakingLifecyclePhase').getOrElse('')
         dependencies {
             runtime 'org.nanohttpd:nanohttpd:2.2.0'
         }
@@ -188,12 +203,18 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
             'generated/gametest/data/britannia_mod/structure/service_npc_spawn_test_empty.nbt')
     def applianceStructure = layout.buildDirectory.file(
             'generated/gametest/data/britannia_appliances/structure/appliance_empty.nbt')
-    def applianceChecks = ['britannia_appliance_lifecycle', 'britannia_appliance_performance'].collect {
+    def grainStructure = layout.buildDirectory.file(
+            'generated/gametest/data/britannia_grain/structure/service_npc_spawn_test_empty.nbt')
+    def grainLifecycleStructure = layout.buildDirectory.file(
+            'generated/gametest/data/britannia_grain_lifecycle/structure/service_npc_spawn_test_empty.nbt')
+    def applianceChecks = ['britannia_appliance_lifecycle', 'britannia_appliance_performance', 'britannia_baking', 'britannia_baking_bread', 'britannia_baking_chunks', 'britannia_grain_performance'].collect {
         layout.buildDirectory.file("generated/gametest/data/${it}/structure/appliance_empty.nbt")
     }
     inputs.file encodedStructure
     outputs.file generatedStructure
     outputs.file applianceStructure
+    outputs.file grainStructure
+    outputs.file grainLifecycleStructure
     applianceChecks.each { outputs.file it }
     doLast {
         def outputFile = generatedStructure.get().asFile
@@ -202,6 +223,12 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
         def applianceFile = applianceStructure.get().asFile
         applianceFile.parentFile.mkdirs()
         applianceFile.bytes = outputFile.bytes
+        def grainFile = grainStructure.get().asFile
+        grainFile.parentFile.mkdirs()
+        grainFile.bytes = outputFile.bytes
+        def grainLifecycleFile = grainLifecycleStructure.get().asFile
+        grainLifecycleFile.parentFile.mkdirs()
+        grainLifecycleFile.bytes = outputFile.bytes
         applianceChecks.each {
             def fixture = it.get().asFile
             fixture.parentFile.mkdirs()
@@ -332,6 +359,12 @@ tasks.named('jar', Jar) {
 }
 
 tasks.withType(Jar).configureEach {
+    exclude 'data/britannia_grain/**'
+    exclude 'data/britannia_grain_lifecycle/**'
+    exclude 'data/britannia_baking/**'
+    exclude 'data/britannia_baking_bread/**'
+    exclude 'data/britannia_baking_chunks/**'
+    exclude 'data/britannia_grain_performance/**'
     exclude 'data/britannia_appliances/**'
     exclude 'data/britannia_appliance_lifecycle/**'
     exclude 'data/britannia_appliance_performance/**'

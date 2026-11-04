@@ -234,6 +234,12 @@ class GrabbyEnrollmentPolicyTest {
                 }
             }
         }
+        // The six approved cracked bags use a grain-indexed registration loop, not literal IDs.
+        // Recognize that exact pure-Item factory while retaining BlockItem exclusions below.
+        String itemRegistry = read(REGISTRY_DIR.resolve("ItemRegistry.java"));
+        if (itemRegistry.contains("ITEMS.register(\"cracked_\" + grain.id() + \"_bag\", () -> new Item(")) {
+            for (var grain : com.seggellion.britannia_mod.baking.Grain.values()) items.add("cracked_" + grain.id() + "_bag");
+        }
         Matcher blocks = Pattern.compile("BLOCKS\\.register\\(\\s*\"([a-z0-9_]+)\"")
                 .matcher(read(REGISTRY_DIR.resolve("BlockRegistry.java")));
         Set<String> blockIds = new LinkedHashSet<>();

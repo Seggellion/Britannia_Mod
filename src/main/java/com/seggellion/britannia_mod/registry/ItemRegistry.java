@@ -7,6 +7,11 @@ import com.seggellion.britannia_mod.item.DecorativeMultiblockItem;
 import com.seggellion.britannia_mod.item.AdventureLadderItem;
 import com.seggellion.britannia_mod.item.AdventureScarecrowItem;
 import com.seggellion.britannia_mod.item.PitcherItem;
+import com.seggellion.britannia_mod.baking.BakingPortionItem;
+import com.seggellion.britannia_mod.baking.BakingState;
+import com.seggellion.britannia_mod.baking.FlourBagItem;
+import com.seggellion.britannia_mod.baking.FlourBowlItem;
+import com.seggellion.britannia_mod.baking.Grain;
 import com.seggellion.britannia_mod.bowlpreparation.BowlPreparationItem;
 import com.seggellion.britannia_mod.bowlpreparation.FertileDirtMixingItem;
 import com.seggellion.britannia_mod.bowlpreparation.FilledPreparationBowlItem;
@@ -899,11 +904,41 @@ public static final DeferredHolder<Item, Item> RAW_GLASS = ITEMS.register("raw_g
 public static final DeferredHolder<Item, Item> PLASTER = ITEMS.register("plaster",
         () -> new Item(new Item.Properties()));
 public static final DeferredHolder<Item, Item> FLOUR = ITEMS.register("flour",
-        () -> new Item(new Item.Properties()));
+        () -> new FlourBagItem(new Item.Properties(), Grain.WHEAT, true));
 public static final DeferredHolder<Item, Item> OAT_FLOUR = ITEMS.register("oat_flour",
-        () -> new Item(new Item.Properties()));
+        () -> new FlourBagItem(new Item.Properties(), Grain.OATS, true));
 public static final DeferredHolder<Item, Item> RYE_FLOUR = ITEMS.register("rye_flour",
-        () -> new Item(new Item.Properties()));
+        () -> new FlourBagItem(new Item.Properties(), Grain.RYE, true));
+public static final DeferredHolder<Item, Item> BARLEY_FLOUR = ITEMS.register("barley_flour",
+        () -> new FlourBagItem(new Item.Properties(), Grain.BARLEY, false));
+public static final DeferredHolder<Item, Item> CORN_FLOUR = ITEMS.register("corn_flour",
+        () -> new FlourBagItem(new Item.Properties(), Grain.CORN, false));
+public static final DeferredHolder<Item, Item> BRITANNIA_WHEAT_FLOUR = ITEMS.register("britannia_wheat_flour",
+        () -> new FlourBagItem(new Item.Properties(), Grain.BRITANNIA_WHEAT, false));
+public static final java.util.Map<Grain, DeferredHolder<Item, Item>> CRACKED_GRAIN_BAGS = crackedGrainBags();
+public static final DeferredHolder<Item, Item> MALTED_BARLEY = ITEMS.register("malted_barley", () -> new Item(new Item.Properties()));
+public static final DeferredHolder<Item, Item> GRIST_BAG = ITEMS.register("grist_bag", () -> new Item(new Item.Properties()));
+public static final DeferredHolder<Item, FlourBowlItem> FLOUR_BOWL = ITEMS.register("flour_bowl", () -> new FlourBowlItem(new Item.Properties()));
+public static final DeferredHolder<Item, BakingPortionItem> DOUGH = ITEMS.register("dough",
+        () -> new BakingPortionItem(new Item.Properties(), BakingState.Kind.DOUGH));
+public static final DeferredHolder<Item, com.seggellion.britannia_mod.baking.StagedLoafItem> STAGED_LOAF = ITEMS.register("staged_loaf",
+        () -> new com.seggellion.britannia_mod.baking.StagedLoafItem(new Item.Properties().food(
+                new net.minecraft.world.food.FoodProperties.Builder().nutrition(5).saturationModifier(.6f).build())));
+public static final DeferredHolder<Item, com.seggellion.britannia_mod.baking.SoakingBarleyBowlItem> SOAKING_BARLEY_BOWL = ITEMS.register("soaking_barley_bowl",
+        () -> new com.seggellion.britannia_mod.baking.SoakingBarleyBowlItem(new Item.Properties()));
+
+private static java.util.Map<Grain, DeferredHolder<Item, Item>> crackedGrainBags() {
+    var bags = new java.util.EnumMap<Grain, DeferredHolder<Item, Item>>(Grain.class);
+    for (Grain grain : Grain.values()) bags.put(grain, ITEMS.register("cracked_" + grain.id() + "_bag", () -> new Item(new Item.Properties())));
+    return java.util.Collections.unmodifiableMap(bags);
+}
+
+public static Item flourFor(Grain grain) {
+    return switch (grain) {
+        case BARLEY -> BARLEY_FLOUR.get(); case OATS -> OAT_FLOUR.get(); case RYE -> RYE_FLOUR.get();
+        case CORN -> CORN_FLOUR.get(); case WHEAT -> FLOUR.get(); case BRITANNIA_WHEAT -> BRITANNIA_WHEAT_FLOUR.get();
+    };
+}
 
 public static final DeferredHolder<Item, WeightedCommodityItem> RAW_PORK = weightedCommodity("raw_pork");
 public static final DeferredHolder<Item, WeightedCommodityItem> RAW_PORK_RIBS = weightedCommodity("raw_pork_ribs");

@@ -113,7 +113,9 @@ class Milestone14RRemovalAndPreservationTest {
         // Patch 18 weapon completion: katana and halberd move from BlacksmithItemRegistry
         // (not counted here) into WeaponRegistry; rapier and decorative_shield are new.
         // Net new saved IDs = 2, but this deliberately scoped registry count increases by 4.
-        assertEquals(933, repositoryItems);
+        // Patch19: three flour bags, six cracked bags, malt, grist, three preparation items
+        // and one staged loaf add15 saved IDs. The mill deed is in its separate registry.
+        assertEquals(948, repositoryItems);
 
         assertFalse(Files.exists(MAIN.resolve(
                 "java/com/seggellion/britannia_mod/registry/BannerRecipeRegistry.java")));

@@ -19,11 +19,13 @@ public final class HandRecipeInteraction {
         if (player.isSpectator()) return InteractionResultHolder.pass(held);
         var dry = BowlPreparationService.plan(player.getMainHandItem(), player.getOffhandItem());
         var mix = FertileDirtMixingService.plan(player.getMainHandItem(), player.getOffhandItem());
+        var baking = com.seggellion.britannia_mod.baking.BakingHandRecipes.attempt(player.getMainHandItem(),player.getOffhandItem());
         InteractionHand tub = player.getMainHandItem().is(DyeItemRegistry.DYE_TUB.get()) ? InteractionHand.MAIN_HAND
                 : player.getOffhandItem().is(DyeItemRegistry.DYE_TUB.get()) ? InteractionHand.OFF_HAND : null;
         InteractionHand pigment = tub == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
         boolean dye = tub != null && DyeItemRegistry.pigmentId(player.getItemInHand(pigment).getItem()).isPresent();
-        int matches = (dry.isPresent()?1:0) + (mix.isPresent()?1:0) + (dye?1:0);
+        int matches = (dry.isPresent()?1:0) + (mix.isPresent()?1:0) + (dye?1:0)
+                + (baking!=com.seggellion.britannia_mod.baking.BakingHandRecipes.Attempt.NONE?1:0);
         if (matches == 0) return InteractionResultHolder.pass(held);
         if (matches != 1 || hand != InteractionHand.MAIN_HAND) return InteractionResultHolder.sidedSuccess(held, level.isClientSide);
         // Water-source filling has precedence over dry bowl recipes in either arrangement.
@@ -31,8 +33,19 @@ public final class HandRecipeInteraction {
             InteractionHand driver = dry.orElseThrow().driverHand();
             if (BowlPreparationItem.tryFillFromSource(level, player, driver)) return InteractionResultHolder.sidedSuccess(player.getMainHandItem(), level.isClientSide);
         }
+        if(baking!=com.seggellion.britannia_mod.baking.BakingHandRecipes.Attempt.NONE
+                && !BowlEmptyingPressState.claimPreparationPress(player)) return InteractionResultHolder.sidedSuccess(held,level.isClientSide);
         if (level.isClientSide || !(player instanceof ServerPlayer serverPlayer)) return InteractionResultHolder.sidedSuccess(held, level.isClientSide);
-        if (dye) {
+        if (baking!=com.seggellion.britannia_mod.baking.BakingHandRecipes.Attempt.NONE) {
+            var plan=com.seggellion.britannia_mod.baking.BakingHandRecipes.plan(serverPlayer);
+            boolean applied=plan.isPresent() && plan.get().apply(serverPlayer);
+            // Scoop/mix cannot become a sixty-tick discard during this same physical press.
+            BowlEmptyingPressState.reject(player);
+            if(applied) level.playSound(null,player.blockPosition(),SoundEvents.COMPOSTER_FILL_SUCCESS,SoundSource.PLAYERS,.7f,1f);
+            else player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    baking==com.seggellion.britannia_mod.baking.BakingHandRecipes.Attempt.SWAP
+                    ? "tooltip.britannia_mod.dough_hands" : "message.britannia_mod.baking_preparation_refused"),true);
+        } else if (dye) {
             var roles = new HandRecipeRoles(tub, player.getMainHandItem(), player.getOffhandItem());
             DyeItemRegistry.DYE_TUB.get().loadFromHands(level, player, roles);
         } else {

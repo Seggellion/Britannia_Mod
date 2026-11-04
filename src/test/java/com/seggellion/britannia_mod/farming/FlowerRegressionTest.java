@@ -81,8 +81,9 @@ class FlowerRegressionTest {
         assertEquals(1.0F, CropQualityCalculator.weightedNutrientFit(
                 mandrake, 1.0F, 1.0F, 1.0F, 1.0F), 0.0001F);
         assertEquals(0.35F, wheat.seedReturnChance(), 0.0001F);
-        assertEquals(6, wheat.minYield());
-        assertEquals(6, wheat.maxYield());
+        // Patch19 grain contract: one successful sheaf; all quality/seed scales stay unchanged.
+        assertEquals(1, wheat.minYield());
+        assertEquals(1, wheat.maxYield());
         assertTrue(wheat.isMatureAge(wheat.maxGrowthAge()));
         assertFalse(wheat.isMatureAge(wheat.maxGrowthAge() - 1));
     }
