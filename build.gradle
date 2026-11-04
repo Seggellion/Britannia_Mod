@@ -188,12 +188,15 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
             'generated/gametest/data/britannia_mod/structure/service_npc_spawn_test_empty.nbt')
     def applianceStructure = layout.buildDirectory.file(
             'generated/gametest/data/britannia_appliances/structure/appliance_empty.nbt')
+    def grainStructure = layout.buildDirectory.file(
+            'generated/gametest/data/britannia_grain/structure/service_npc_spawn_test_empty.nbt')
     def applianceChecks = ['britannia_appliance_lifecycle', 'britannia_appliance_performance'].collect {
         layout.buildDirectory.file("generated/gametest/data/${it}/structure/appliance_empty.nbt")
     }
     inputs.file encodedStructure
     outputs.file generatedStructure
     outputs.file applianceStructure
+    outputs.file grainStructure
     applianceChecks.each { outputs.file it }
     doLast {
         def outputFile = generatedStructure.get().asFile
@@ -202,6 +205,9 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
         def applianceFile = applianceStructure.get().asFile
         applianceFile.parentFile.mkdirs()
         applianceFile.bytes = outputFile.bytes
+        def grainFile = grainStructure.get().asFile
+        grainFile.parentFile.mkdirs()
+        grainFile.bytes = outputFile.bytes
         applianceChecks.each {
             def fixture = it.get().asFile
             fixture.parentFile.mkdirs()
@@ -332,6 +338,7 @@ tasks.named('jar', Jar) {
 }
 
 tasks.withType(Jar).configureEach {
+    exclude 'data/britannia_grain/**'
     exclude 'data/britannia_appliances/**'
     exclude 'data/britannia_appliance_lifecycle/**'
     exclude 'data/britannia_appliance_performance/**'
