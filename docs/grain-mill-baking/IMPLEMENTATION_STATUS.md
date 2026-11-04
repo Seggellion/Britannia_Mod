@@ -48,7 +48,7 @@ The raw model directory exists at exact `C:/projects/britannia/raw fiels/grain_m
 | M5 | Scoop, dough, 6,000-tick shared rest, soaking and help; A07–A10,A16 | COMPLETE; exact portions/water/press/rest plus real6000 storage/logout/restart and native hand/60-tick emptying pass |
 | M6 | One-content oven, eight bread appearances, 600/1,200/1,800/2,400/3,000/3,600/4,200 exposure; A11–A12 | COMPLETE; staged bread/one-content oven,48 historical cases, full twenty-loaf loop, physical eviction/JVM restart, native appearance and two-client extraction pass |
 | M7 | 1 barley+1 water bowl, 6,000 rest+1,200 dry, 1 malt+1 returned bowl; A13 | COMPLETE; full paid ten-portion actual rest/dry/grist chain, exact original bowls, partial/restart/capacity checks pass |
-| M8 | Full loops, regression, native, dedicated, performance/package; A14–A17 | Gameplay/native/integration QUALIFIED; clean package and final local integration/HEAD-bound delivery remain |
+| M8 | Full loops, regression, native, dedicated, performance/package; A14–A17 | COMPLETE feature gates; clean0.1.9 package and native binding pass; final local integration/HEAD-bound delivery follows |
 
 Initial M0 status: all acceptance A01–A17 remain NOT RUN until specific executed evidence is recorded. In particular there is no feature JAR, native visual evidence, final merge or completion claim.
 
@@ -306,3 +306,9 @@ The fresh normal dedicated v5 run and both actual windowed native clients pass a
 Seven long English action bars observed clipping in960x600 windows are shortened to65 characters or fewer. Exact before/after copy is recorded separately; models, gameplay and help text are unchanged. Native binding manifests retain2963 production class hashes and69 relevant visual-resource hashes for comparison with the final packaged artifact. Half-pitcher water-surface visibility remains unqualified from the held angle; actual native1/0 components and exact server consumption pass.
 
 Required feature/native/world gates now pass. The next gate is clean0.1.9 packaging on a committed feature tree, then rechecking/integrating local patch-19 and building from its final HEAD. The outer patch-18 and all unrelated work remain untouched.
+
+### M8 clean feature package passes
+
+At clean feature source `e1140b7a6721309714795e86596aaee40e685319`, normal `clean build verifyDeployableJar artifactIdentity` passes. Fresh unit aggregate:4665 tests,579 suites,zero failures/errors,23 skips; the earlier24-skip results remain historical. Bundled0.1.9 jar:38194587 bytes, SHA256 `94d89430b4258ceace4524502f8b83923245e4abd07d98f4137af5a5ffd0f7b2`, embedded branch `codex/patch19-grain-baking-processing`, `git.dirty=false`. GeckoLib4.6.6/nanohttpd2.2.0 remain bundled. Independent audit matches2963 native-qualified production classes and69 visual resources and confirms no development fixtures/test namespaces in the artifact.
+
+M0-M8 feature gates are complete. This closing commit changes only documentation/evidence. Final integration must recheck current local patch-19, preserve its untracked discovery report, include the complete feature ancestry, and build a new provenance-bound jar from final patch-19 HEAD. The original discovery text is unchanged after newline decoding; its exact original LF bytes are backed up under outer ignored `tmp/grain-baking-integration-backup/owner-discovery-47efe475edb61ce1255e2464f5873066e37e089350027f3d2a86716f985f27fc.md` before the tracked copy is integrated.
