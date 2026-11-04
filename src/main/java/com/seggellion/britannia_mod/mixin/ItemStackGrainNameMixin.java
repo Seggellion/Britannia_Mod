@@ -15,9 +15,12 @@ public abstract class ItemStackGrainNameMixin {
     @Inject(method = "getHoverName", at = @At("RETURN"), cancellable = true, remap = false)
     private void britannia$grainName(CallbackInfoReturnable<Component> callback) {
         ItemStack stack = (ItemStack) (Object) this;
-        if (!stack.has(DataComponents.CUSTOM_NAME)
-                && Grain.fromSheaf(stack).orElse(null) == Grain.BRITANNIA_WHEAT) {
-            callback.setReturnValue(Component.translatable("item.britannia_mod.britannia_wheat_sheaf"));
+        if (!stack.has(DataComponents.CUSTOM_NAME)) {
+            var grain = Grain.fromSheaf(stack).orElse(null);
+            if (grain == Grain.BRITANNIA_WHEAT || grain == Grain.WHEAT) {
+                callback.setReturnValue(Component.translatable(grain == Grain.BRITANNIA_WHEAT
+                        ? "item.britannia_mod.britannia_wheat_sheaf" : "item.britannia_mod.wheat_sheaf"));
+            }
         }
     }
 }

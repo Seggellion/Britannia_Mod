@@ -12,7 +12,7 @@ A = ROOT / 'src/main/resources/assets/britannia_mod'
 def write(relative, data):
     path = A / relative
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+    path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
 
 
 def box(low, high, texture='#crust', top=None):
@@ -27,7 +27,7 @@ DISPLAY = {'gui': {'rotation': [25, 35, 0], 'translation': [0, 3, 0], 'scale': [
            'ground': {'translation': [0, 3, 0], 'scale': [.75]*3},
            'fixed': {'rotation': [0, 0, 0], 'translation': [0, 0, 0], 'scale': [1]*3},
            'thirdperson_righthand': {'rotation': [70, 0, 0], 'translation': [0, 3, 1], 'scale': [.7]*3},
-           'firstperson_righthand': {'rotation': [0, -30, 0], 'translation': [0, 4, 1], 'scale': [.8]*3}}
+           'firstperson_righthand': {'rotation': [0, -30, 0], 'translation': [0, 8, 1], 'scale': [.8]*3}}
 DISPLAY['thirdperson_lefthand'] = copy.deepcopy(DISPLAY['thirdperson_righthand'])
 DISPLAY['firstperson_lefthand'] = copy.deepcopy(DISPLAY['firstperson_righthand'])
 DISPLAY['firstperson_lefthand']['rotation'][1] = 30
@@ -52,7 +52,9 @@ for stage, base in enumerate(PALETTES):
     for element in elements:
         for face in element['faces'].values():
             face['uv'] = [8, 0, 16, 16] if face['texture'] == '#cut' else [0, 0, 8, 16]
-    write(f'models/item/baking/loaf_{stage}.json', {'parent': 'minecraft:item/handheld',
+    # A generated/handheld ancestor invokes ItemModelGenerator and discards explicit elements.
+    # Keep a block-model root so every display context bakes the same scored 3D mesh.
+    write(f'models/item/baking/loaf_{stage}.json', {'parent': 'minecraft:block/block',
           'textures': {'crust': f'britannia_mod:item/baking/loaf_{stage}', 'cut': f'britannia_mod:item/baking/loaf_{stage}',
                        'particle': f'britannia_mod:item/baking/loaf_{stage}'}, 'elements': elements, 'display': DISPLAY})
 write('models/item/staged_loaf.json', {'parent': 'britannia_mod:item/baking/loaf_0',
@@ -88,5 +90,5 @@ write('blockstates/oven_baking_content.json', {'variants': {'': {'model': 'brita
 for kind, duration in (('bread', 4200), ('barley', 1200)):
     p = ROOT / f'src/main/resources/data/britannia_mod/recipe/oven_baking/{kind}.json'
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({'type': 'britannia_mod:oven_baking', 'kind': kind, 'duration': duration}, indent=2) + '\n', encoding='utf-8')
+    p.write_text(json.dumps({'type': 'britannia_mod:oven_baking', 'kind': kind, 'duration': duration}, indent=2) + '\n', encoding='utf-8', newline='\n')
 print('Generated eight scored loaf stages, three barley appearances, two pitcher levels and two oven recipes')

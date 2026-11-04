@@ -100,9 +100,13 @@ public final class GrainHarvestGameTests {
             for (int trial = 0; trial < 32; trial++) {
                 var drops = Block.getDrops(mature, level, pos, null, null, tool);
                 h.assertTrue(drops.stream().filter(s -> s.is(Items.WHEAT)).mapToInt(ItemStack::getCount).sum() == 1, "vanilla wheat quantity changed");
-                h.assertTrue(drops.stream().filter(s -> s.is(Items.WHEAT)).allMatch(s -> Grain.fromSheaf(s).orElse(null) == Grain.WHEAT), "vanilla wheat became custom");
+                h.assertTrue(drops.stream().filter(s -> s.is(Items.WHEAT)).allMatch(s -> Grain.fromSheaf(s).orElse(null) == Grain.WHEAT
+                        && s.getHoverName().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents name
+                        && name.getKey().equals("item.britannia_mod.wheat_sheaf")), "vanilla wheat identity/name");
             }
         }
+        var named=new ItemStack(Items.WHEAT);named.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("Owner's wheat"));
+        h.assertTrue(named.getHoverName().getString().equals("Owner's wheat"),"anvil name was replaced");
         h.assertTrue(Block.getDrops(Blocks.WHEAT.defaultBlockState(), level, pos, null).stream().noneMatch(s -> s.is(Items.WHEAT)), "immature wheat emitted sheaf");
         h.succeed();
     }

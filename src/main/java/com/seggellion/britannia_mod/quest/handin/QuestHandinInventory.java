@@ -29,7 +29,8 @@ import java.util.Optional;
  *
  * <p>Stacks are matched on item identity alone. A requirement names an item and a count, so a
  * renamed or damaged stack of the same item is the same item; components are deliberately not part
- * of the test, because nothing in the contract lets an author ask for one.
+ * of the test, because nothing in the contract lets an author ask for one. Partial flour and
+ * independently staged baking portions are excluded: this protocol cannot represent their contents.
  */
 public final class QuestHandinInventory {
 
@@ -93,7 +94,7 @@ public final class QuestHandinInventory {
         int[] available = new int[carried.size()];
         for (int index = 0; index < carried.size(); index++) {
             ItemStack stack = carried.get(index);
-            available[index] = stack == null || stack.isEmpty() ? 0 : stack.getCount();
+            available[index] = !com.seggellion.britannia_mod.baking.BakingTradePolicy.wholeUnit(stack) ? 0 : stack.getCount();
         }
 
         List<SlotTake> takes = new ArrayList<>();
@@ -147,6 +148,7 @@ public final class QuestHandinInventory {
             ItemStack live = inventory.getItem(inventorySlot(index));
             ItemStack planned = carried.get(index);
             if (live.isEmpty() || planned == null || planned.isEmpty()) return false;
+            if(!com.seggellion.britannia_mod.baking.BakingTradePolicy.wholeUnit(live)) return false;
             if (live.getItem() != planned.getItem()) return false;
             if (live.getCount() < needed[index]) return false;
         }

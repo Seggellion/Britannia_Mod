@@ -61,16 +61,13 @@ public final class MillService {
         for(int i=0;i<18;i++) {
             var pos=cells.get(i);
             if(!ApplianceAuthorization.bodyAllowed(level,player,pos,house) || data.at(pos)!=null
-                    || ApplianceStructures.get(level).at(pos)!=null || !level.getBlockState(pos).isAir()
+                    || ApplianceStructures.get(level).claims(pos) || !level.getBlockState(pos).isAir()
                     || !level.getFluidState(pos).isEmpty() || level.getBlockEntity(pos)!=null
                     || !level.isUnobstructed(state(entry,i),pos,CollisionContext.of(player))) {tell(player,"space",pos.toShortString());return false;}
             if(MillGeometry.local(i).getY()==0 && (!ApplianceService.available(level,pos.below())
                     || !level.getBlockState(pos.below()).isFaceSturdy(level,pos.below(),Direction.UP))) {tell(player,"floor");return false;}
             snapshots.add(BlockSnapshot.create(level.dimension(),level,pos,Block.UPDATE_ALL));
         }
-        // Retained appliance collars and cavity envelopes are claims too, even where the cell is air.
-        for(var appliance:ApplianceStructures.get(level).all())
-            if(ApplianceStructures.allPositions(appliance).stream().anyMatch(cells::contains)) {tell(player,"space",root.toShortString());return false;}
         ItemStack expected=held.copy();
         return mutation(()->{
             if(!data.add(entry)) return false;

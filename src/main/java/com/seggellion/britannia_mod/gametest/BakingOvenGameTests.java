@@ -118,7 +118,7 @@ public final class BakingOvenGameTests {
         catch(ReflectiveOperationException failure) {throw new IllegalStateException(failure);}
     }
     static BlockHitResult aim(ApplianceGameTests.Fixture f,ServerPlayer player,ApplianceStructures.Installation e,boolean content) {
-        var cavity=ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion);f.stand(player,e.facing,0);
+        var cavity=ApplianceCorrectedGeometry.cavity(e.root,e.facing,e.geometryVersion);f.stand(player,e.facing,e.geometryVersion<=4?1:0);
         player.lookAt(EntityAnchorArgument.Anchor.EYES,new Vec3(cavity.getX()+.5,cavity.getY()+(content?.12:.001),cavity.getZ()+.5));player.setOldPosAndRot();
         var ray=player.pick(player.blockInteractionRange(),1,false);
         if(!(ray instanceof BlockHitResult hit)) throw new IllegalStateException("Oven physical ray missed");return hit;

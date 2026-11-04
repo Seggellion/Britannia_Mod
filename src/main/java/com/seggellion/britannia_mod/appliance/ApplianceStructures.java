@@ -63,6 +63,12 @@ public final class ApplianceStructures extends SavedData {
     public Collection<Installation> all() { return Collections.unmodifiableCollection(installations.values()); }
     public Installation byId(UUID id) { return installations.get(id); }
     public Installation at(BlockPos pos) { return installations.get(membership.get(pos)); }
+    /** Local claim lookup includes retained contacts without scanning other installations. */
+    public boolean claims(BlockPos pos) {
+        if(membership.containsKey(pos)) return true;
+        for(var id:watched.getOrDefault(pos,Set.of())) {var e=installations.get(id);if(e!=null && e.retained.containsKey(pos)) return true;}
+        return false;
+    }
     /** Content remains ordinary space, separately indexed without hidden multiblock membership. */
     public Installation ovenAtCavity(BlockPos pos) {return installations.get(ovenCavities.get(pos));}
     public boolean add(Installation entry) {

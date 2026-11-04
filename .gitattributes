@@ -106,3 +106,13 @@ content/grain_mill/** -text whitespace=cr-at-eol
 src/main/resources/assets/britannia_mod/geo/grain_mill.geo.json -text whitespace=cr-at-eol
 src/main/resources/assets/britannia_mod/animations/grain_mill.animation.json -text whitespace=cr-at-eol
 docs/grain-mill-baking/evidence/** -text whitespace=cr-at-eol
+
+# Food model qualification binds canonical generated JSON bytes across checkouts.
+tools/generate_baking_oven_assets.py text eol=lf
+src/main/resources/assets/britannia_mod/models/item/baking/*.json text eol=lf
+src/main/resources/assets/britannia_mod/models/item/staged_loaf.json text eol=lf
+src/main/resources/assets/britannia_mod/models/item/soaking_barley_bowl.json text eol=lf
+src/main/resources/assets/britannia_mod/models/item/pitcher_empty.json text eol=lf
+src/main/resources/assets/britannia_mod/models/block/oven_baking_content.json text eol=lf
+src/main/resources/assets/britannia_mod/blockstates/oven_baking_content.json text eol=lf
+src/main/resources/data/britannia_mod/recipe/oven_baking/*.json text eol=lf

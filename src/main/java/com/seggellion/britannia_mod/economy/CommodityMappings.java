@@ -174,6 +174,7 @@ public final class CommodityMappings {
 
     public static Optional<CommodityMapping> forStack(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return Optional.empty();
+        if(!com.seggellion.britannia_mod.baking.BakingTradePolicy.wholeUnit(stack)) return Optional.empty();
         String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().toLowerCase(Locale.ROOT);
         CommodityMapping byId = BY_ITEM_ID.get(itemId);
         if (byId != null) return Optional.of(byId);
