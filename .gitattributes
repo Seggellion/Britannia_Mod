@@ -116,3 +116,5 @@ src/main/resources/assets/britannia_mod/models/item/pitcher_empty.json text eol=
 src/main/resources/assets/britannia_mod/models/block/oven_baking_content.json text eol=lf
 src/main/resources/assets/britannia_mod/blockstates/oven_baking_content.json text eol=lf
 src/main/resources/data/britannia_mod/recipe/oven_baking/*.json text eol=lf
+# questv2-m17-213: the Rails-produced m8-104 full-envelope fixture is pinned by SHA-256 (D-0163, D-0164).
+src/test/resources/quest_authority/m8_104_full_envelope_v1.json text eol=lf
