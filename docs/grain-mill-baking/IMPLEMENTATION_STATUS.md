@@ -1,5 +1,7 @@
 # Patch 19 grain mill, malting and baking â€” execution record
 
+Current shallow closed-bag correction: [three individual sacks per block, migration and current gate results](flour-bags/shallow-stacks/QUALIFICATION.md). This supersedes earlier full-height closed-sack geometry; historical results below retain their original scope.
+
 Controlling plan: [PROJECT_PLAYBOOK.md](PROJECT_PLAYBOOK.md), supplied by the owner on 2026-11-03. The direct chat instruction additionally authorizes the final local merge into `patch-19` **after required gates pass**. No remote push/deployment is authorized. Discovery proposals superseded by that plan are historical, not current requirements.
 
 ## Source and working-state boundary

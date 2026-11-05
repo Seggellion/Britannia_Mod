@@ -1,5 +1,7 @@
 # Flour sacks and Malted Barley Grits — Patch 19 / 0.1.9
 
+Current closed-sack geometry and stacking: [shallow three-layer correction](shallow-stacks/QUALIFICATION.md). That contract supersedes the full-height closed models qualified below; those earlier results remain historical.
+
 **Feature qualification complete.** [Execution ledger](STATUS.md), [owner request](REQUEST.md), [native review](evidence/native/review.json). All functional/native/world/restart/network and clean feature packaging gates pass. The final local integration and merged-HEAD artifact are verified separately in the target worktree's generated `build/reports/flour-bags-delivery.json`. Earlier project deliveries remain historical.
 
 ## Demonstrated defects and correction

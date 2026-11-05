@@ -6,6 +6,7 @@ import com.seggellion.britannia_mod.grabbyhands.block.GrabbyPlacedItemBlock;
 import com.seggellion.britannia_mod.grabbyhands.blockentity.GrabbyPlacedItemBlockEntity;
 import com.seggellion.britannia_mod.registry.*;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.UUID;
 import net.minecraft.core.*;
 import net.minecraft.network.chat.Component;
@@ -23,9 +24,9 @@ import net.neoforged.neoforge.event.level.BlockEvent;
 /** Paid flour-bag transactions only. No house, deed, game-mode or appliance permission changes. */
 public final class FlourBagService {
     private static final class Stage {
-        final ServerPlayer actor; final GrabbyPlacedItemBlockEntity host; final ItemStack paid;
+        final ServerPlayer actor; final GrabbyPlacedItemBlockEntity host; final List<ItemStack> expected,previous;
         boolean committed;
-        Stage(ServerPlayer actor,GrabbyPlacedItemBlockEntity host,ItemStack paid){this.actor=actor;this.host=host;this.paid=paid.copy();}
+        Stage(ServerPlayer actor,GrabbyPlacedItemBlockEntity host,List<ItemStack> expected,List<ItemStack> previous){this.actor=actor;this.host=host;this.expected=expected;this.previous=previous;}
     }
     private static final ThreadLocal<Stage> STAGING=new ThreadLocal<>();
     private FlourBagService(){}
@@ -35,10 +36,23 @@ public final class FlourBagService {
         return level.getBlockEntity(pos) instanceof GrabbyPlacedItemBlockEntity host && isBag(host.grabbyPayload())?host:null;
     }
     public static boolean available(LevelReader level,BlockPos pos){return !level.isOutsideBuildHeight(pos) && level.hasChunkAt(pos);}
+    public static boolean sameBags(List<ItemStack> a,List<ItemStack> b){
+        if(a.size()!=b.size())return false;
+        for(int i=0;i<a.size();i++)if(!ItemStack.matches(a.get(i),b.get(i)))return false;
+        return true;
+    }
+    public static boolean closedStack(GrabbyPlacedItemBlockEntity host){
+        var bags=host.flourBags();
+        return !bags.isEmpty() && bags.size()<=3 && bags.stream().allMatch(item->isBag(item) && item.getCount()==1
+                && BakingState.read(item).filter(s->!s.opened() && s.portions()==20).isPresent());
+    }
     public static boolean supported(LevelReader level,BlockPos pos){
         var below=pos.below();if(!available(level,below))return false;
         var bag=bagAt(level,below);
-        if(bag!=null)return bag.grabbyPayload().getCount()==1 && BakingState.read(bag.grabbyPayload()).filter(s->!s.opened() && s.portions()==20).isPresent();
+        if(bag!=null){
+            var current=bagAt(level,pos);
+            return closedStack(bag) && bag.flourBags().size()==3 && (current==null || closedStack(current));
+        }
         return Block.canSupportCenter(level,below,Direction.UP);
     }
     private static boolean physical(ServerPlayer actor,BlockHitResult hit){
@@ -54,15 +68,21 @@ public final class FlourBagService {
                 && event.getLevel()==actor.serverLevel() && event.getPos().equals(s.host.getBlockPos())
                 && !(event instanceof BlockEvent.EntityMultiPlaceEvent)
                 && actor.serverLevel().getBlockEntity(event.getPos())==s.host
-                && ItemStack.matches(s.host.grabbyPayload(),s.paid) && BakingState.read(s.paid).isPresent();
+                && sameBags(s.host.flourBags(),s.expected) && s.expected.stream().allMatch(item->BakingState.read(item).isPresent());
     }
     public static boolean place(ServerPlayer actor,InteractionHand hand,BlockHitResult hit){
         var level=actor.serverLevel();var held=actor.getItemInHand(hand);var state=BakingState.read(held);
         if(STAGING.get()!=null || !physical(actor,hit) || !isBag(held) || state.isEmpty()){tell(actor,"invalid");return false;}
-        var pos=hit.getBlockPos().relative(hit.getDirection());
+        var target=bagAt(level,hit.getBlockPos());
+        if(target!=null){
+            if(state.get().opened() || !closedStack(target)){tell(actor,"open_support");return false;}
+            if(target.flourBags().size()<3)return append(actor,hand,hit,target);
+        }
+        var pos=target!=null?hit.getBlockPos().above():hit.getBlockPos().relative(hit.getDirection());
         if(!available(level,pos) || !level.getWorldBorder().isWithinBounds(pos)
                 || !level.getBlockState(pos).isAir() || level.getBlockEntity(pos)!=null || !level.getFluidState(pos).isEmpty()) {tell(actor,"space");return false;}
         if(!supported(level,pos)){tell(actor,bagAt(level,pos.below())!=null?"open_support":"support");return false;}
+        if(state.get().opened() && bagAt(level,pos.below())!=null){tell(actor,"open_support");return false;}
         if(com.seggellion.britannia_mod.appliance.ApplianceStructures.get(level).claims(pos)
                 || com.seggellion.britannia_mod.appliance.ApplianceStructures.get(level).ovenAtCavity(pos)!=null
                 || com.seggellion.britannia_mod.appliance.ApplianceStructures.get(level).ovenAtAccess(pos)!=null
@@ -83,7 +103,7 @@ public final class FlourBagService {
                 if(level.getBlockState(pos).equals(placed) && level.getBlockEntity(pos)==null)level.setBlock(pos,old,Block.UPDATE_ALL);
                 return false;
             }
-            var stage=new Stage(actor,host,paid);STAGING.set(stage);
+            var stage=new Stage(actor,host,List.of(paid),List.of());STAGING.set(stage);
             try{
                 host.setGrabbyPayload(paid);
                 var veto=new BlockEvent.EntityPlaceEvent(snapshot,level.getBlockState(hit.getBlockPos()),actor);NeoForge.EVENT_BUS.post(veto);
@@ -103,6 +123,36 @@ public final class FlourBagService {
                         host.detachGrabbyPayload();level.setBlock(pos,old,Block.UPDATE_ALL);
                     }
                 }finally{STAGING.remove();}
+            }
+        }
+    }
+    private static boolean append(ServerPlayer actor,InteractionHand hand,BlockHitResult hit,GrabbyPlacedItemBlockEntity host){
+        var level=actor.serverLevel();var pos=host.getBlockPos();
+        try(var claim=GrabbyMutationGuard.claim(level,pos)){
+            if(!claim.held() || level.getBlockEntity(pos)!=host || !closedStack(host)
+                    || host.flourBags().size()>=3 || bagAt(level,pos.above())!=null || !supported(level,pos))return false;
+            var before=host.flourBags();var next=new ArrayList<>(before);next.add(actor.getItemInHand(hand).copyWithCount(1));
+            var facing=host.getBlockState().getValue(GrabbyPlacedItemBlock.FACING);
+            if(!clear(level,pos,FlourBagGeometry.stackShape(next,facing))){tell(actor,"space");return false;}
+            var remainder=actor.getItemInHand(hand).copy();remainder.shrink(1);
+            var plan=BakingInventoryPlan.plan(BakingInventoryPlan.snapshot(actor),actor.getInventory().selected,
+                    hand==InteractionHand.MAIN_HAND?remainder:actor.getMainHandItem(),
+                    hand==InteractionHand.OFF_HAND?remainder:actor.getOffhandItem(),List.of());
+            if(plan.isEmpty())return false;
+            var snapshot=BlockSnapshot.create(level.dimension(),level,pos,Block.UPDATE_ALL);
+            var stage=new Stage(actor,host,List.copyOf(next),before);STAGING.set(stage);
+            try{
+                host.setFlourBags(next);
+                var veto=new BlockEvent.EntityPlaceEvent(snapshot,host.getBlockState(),actor);NeoForge.EVENT_BUS.post(veto);
+                if(veto.isCanceled() || !plan.get().apply(actor,()->level.getBlockEntity(pos)==host
+                        && sameBags(host.flourBags(),next) && supported(level,pos)
+                        && bagAt(level,pos.above())==null && clear(level,pos,FlourBagGeometry.stackShape(next,facing)))){
+                    tell(actor,"refused");return false;
+                }
+                stage.committed=true;level.updateNeighborsAt(pos,host.getBlockState().getBlock());tell(actor,"placed");return true;
+            }finally{
+                try{if(!stage.committed && level.getBlockEntity(pos)==host && sameBags(host.flourBags(),next))host.setFlourBags(before);}
+                finally{STAGING.remove();}
             }
         }
     }
@@ -135,24 +185,30 @@ public final class FlourBagService {
     }
     public static boolean usePlaced(ServerPlayer actor,InteractionHand hand,BlockHitResult hit){
         var level=actor.serverLevel();var host=bagAt(level,hit.getBlockPos());
-        if(host==null || !physical(actor,hit))return false;
+        if(host==null || STAGING.get()!=null || !physical(actor,hit))return false;
         try(var claim=GrabbyMutationGuard.claim(level,host.getBlockPos())){
             if(!claim.held())return false;
-            var source=host.grabbyPayload().copy();var state=BakingState.read(source);var held=actor.getItemInHand(hand);
+            var bags=host.flourBags();var source=bags.getLast();var state=BakingState.read(source);var held=actor.getItemInHand(hand);
             if(held.isEmpty() && hand==InteractionHand.MAIN_HAND && actor.isShiftKeyDown()){
                 if(bagAt(level,host.getBlockPos().above())!=null){tell(actor,"above");return false;}
                 var plan=BakingInventoryPlan.plan(BakingInventoryPlan.snapshot(actor),actor.getInventory().selected,actor.getMainHandItem(),actor.getOffhandItem(),List.of(source));
                 if(plan.isEmpty() || !plan.get().apply(actor,()->{
-                    if(level.getBlockEntity(host.getBlockPos())!=host || !ItemStack.matches(host.grabbyPayload(),source))return false;
-                    host.detachGrabbyPayload();return true;
+                    if(level.getBlockEntity(host.getBlockPos())!=host || !sameBags(host.flourBags(),bags))return false;
+                    if(bags.size()==1)host.detachGrabbyPayload();else host.setFlourBags(bags.subList(0,bags.size()-1));return true;
                 })){tell(actor,"inventory");return false;}
-                level.setBlock(host.getBlockPos(),Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);tell(actor,"picked_up");return true;
+                if(bags.size()==1)level.setBlock(host.getBlockPos(),Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);
+                else level.updateNeighborsAt(host.getBlockPos(),host.getBlockState().getBlock());
+                tell(actor,"picked_up");return true;
             }
+            if(bags.size()!=1){tell(actor,"separate");return false;}
             if(state.isEmpty() || source.getCount()!=1){tell(actor,"invalid");return false;}
             if(held.isEmpty() && hand==InteractionHand.MAIN_HAND){
                 if(state.get().opened()){tell(actor,"inspect",state.get().portions());return true;}
                 if(bagAt(level,host.getBlockPos().above())!=null){tell(actor,"above");return false;}
-                var opened=source.copy();BakingState.openedBag(state.get().grain(),20).write(opened);host.setGrabbyPayload(opened);
+                if(bagAt(level,host.getBlockPos().below())!=null){tell(actor,"separate");return false;}
+                var opened=source.copy();BakingState.openedBag(state.get().grain(),20).write(opened);
+                if(!clear(level,host.getBlockPos(),FlourBagGeometry.shape(BakingState.read(opened).orElseThrow(),host.getBlockState().getValue(GrabbyPlacedItemBlock.FACING)))){tell(actor,"space");return false;}
+                host.setGrabbyPayload(opened);
                 level.updateNeighborsAt(host.getBlockPos(),host.getBlockState().getBlock());tell(actor,"opened");return true;
             }
             if(held.is(ItemRegistry.EMPTY_BOWL.get())){
@@ -174,9 +230,9 @@ public final class FlourBagService {
     /** External removal claims the opaque paid stack once; canceled drops remain in saved recovery. */
     public static void recover(GrabbyPlacedItemBlockEntity host){
         if(!(host.getLevel() instanceof ServerLevel level) || host.grabbyPayload().isEmpty())return;
-        var stage=STAGING.get();if(stage!=null && stage.host==host && !stage.committed){host.detachGrabbyPayload();return;}
-        var paid=host.grabbyPayload().copy();var owner=host.grabbyState().placerUuid().orElse(new UUID(0,0));
-        if(!BakingRecovery.get(level).enqueue(UUID.randomUUID(),host.getBlockPos(),owner,List.of(paid)))throw new IllegalStateException("Could not retain detached flour bag");
+        var stage=STAGING.get();var paid=stage!=null && stage.host==host && !stage.committed?stage.previous:host.flourBags();
+        var owner=host.grabbyState().placerUuid().orElse(new UUID(0,0));
+        if(!paid.isEmpty() && !BakingRecovery.get(level).enqueue(UUID.randomUUID(),host.getBlockPos(),owner,paid))throw new IllegalStateException("Could not retain detached flour bags");
         host.detachGrabbyPayload();
     }
     public static void supportChanged(ServerLevel level,BlockPos pos){

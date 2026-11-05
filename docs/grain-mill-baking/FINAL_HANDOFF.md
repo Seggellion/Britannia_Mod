@@ -1,5 +1,7 @@
 # Grain mill, malting and baking delivery
 
+Current shallow closed-bag correction: [three individual sacks per block, migration and current gate results](flour-bags/shallow-stacks/QUALIFICATION.md). This supersedes earlier full-height closed-sack geometry; historical results below retain their original scope.
+
 This records the original delivery at `bd6ec4ac`. Its click-start, manual-output and paused-job observations are historical. The owner's subsequent seven corrections and current qualification/integration status are recorded in [NATIVE_FIXES_STATUS.md](NATIVE_FIXES_STATUS.md).
 
 All M0-M8 feature gates pass on NeoForge1.21.1/21.1.72, retaining version0.1.9, local Patch19 ancestry and saved identities. The custom-soil wheat marker identifies Britannia Wheat without replacing the vanilla item. Ten sheaves produce one20-portion flour bag and twenty successful loaves. Pitcher water is two bowl equivalents with retained2->1->0 contents. Malting uses the paid original water bowl,6000 rest ticks and1200 heated ticks; the shared one-item oven preserves exact exposure.

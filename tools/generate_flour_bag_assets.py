@@ -53,13 +53,13 @@ def boxes(portions):
     return GEOMETRY['opened']+[['paid_flour_surface',flour,'flour']]
 def model(elements):
     return {'ambientocclusion':False,'textures':{'bag':'britannia_mod:item/baking/flour_bag','particle':'britannia_mod:item/baking/flour_bag'},'display':DISPLAY,
-            'elements':surface_mesh(elements)}
+            'elements':surface_mesh(elements,elements is GEOMETRY['closed'])}
 def subtract(rect, cut):
     x0,y0,x1,y1=rect; a,b,c,d=cut
     a,b,c,d=max(x0,a),max(y0,b),min(x1,c),min(y1,d)
     if a>=c or b>=d:return [rect]
     return [r for r in [(x0,y0,a,y1),(c,y0,x1,y1),(a,y0,c,b),(a,d,c,y1)] if r[2]>r[0] and r[3]>r[1]]
-def surface_mesh(elements):
+def surface_mesh(elements,closed=False):
     """Export only the exterior of the authored union, without coincident cloth quads.
 
     Single-face rectangular elements retain true depth through the surrounding closed mesh.
@@ -87,11 +87,13 @@ def surface_mesh(elements):
                 u,v,_,_=UV[kind]
                 x0,y0,x1,y1=box[other[0]],box[other[1]],box[other[0]+3],box[other[1]+3]
                 uv=[u+8*(a-x0)/(x1-x0),v+8*(b-y0)/(y1-y0),u+8*(c-x0)/(x1-x0),v+8*(d-y0)/(y1-y0)]
+                # Closed cloth keeps a consistent texel density on the shallow sides and broad top.
+                if closed:uv=[u+(a-x0)/4,v+(b-y0)/4,u+(c-x0)/4,v+(d-y0)/4]
                 result.append({'name':f'{name}_{face}_{n}','from':lo,'to':hi,'faces':{face:{'uv':uv,'texture':'#bag'}}})
     return result
 def source_model(name,elements,png):
     parts=[]
-    for part in surface_mesh(elements):
+    for part in surface_mesh(elements,elements is GEOMETRY['closed']):
         label=part['name'];b=part['from']+part['to']
         parts.append({'name':label,'uuid':str(uuid.uuid5(uuid.NAMESPACE_URL,'britannia/flour/'+name+'/'+label)),
             'type':'cube','from':b[:3],'to':b[3:],'origin':[8,8,8],'box_uv':False,
@@ -116,10 +118,14 @@ import com.seggellion.britannia_mod.appliance.ApplianceCorrectedGeometry;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.shapes.*;
+import net.minecraft.world.item.ItemStack;
+import java.util.List;
 
 /** Generated from content/flour-bags/geometry.json; same boxes as the actual native models. */
 public final class FlourBagGeometry {
+    public static final double CLOSED_HEIGHT=1.0/3.0;
     private static final VoxelShape[][] SHAPES=new VoxelShape[21][4];
+    private static final VoxelShape[][] CLOSED_STACKS=new VoxelShape[3][4];
     static {
 '''
     for n in range(21):
@@ -132,11 +138,22 @@ public final class FlourBagGeometry {
             for(var b:boxes)shape=Shapes.or(shape,Shapes.create(ApplianceCorrectedGeometry.rotate(
                     Block.box(b[0],b[1],b[2],b[3],b[4],b[5]).bounds(),facing)));
             SHAPES[index][facing.get2DDataValue()]=shape.optimize();
+            if(index==0){
+                var stack=Shapes.empty();
+                for(int n=0;n<3;n++){
+                    stack=Shapes.or(stack,shape.move(0,n*CLOSED_HEIGHT,0));
+                    CLOSED_STACKS[n][facing.get2DDataValue()]=stack.optimize();
+                }
+            }
         }
     }
     public static VoxelShape shape(BakingState state,Direction facing){
         int index=state!=null && state.opened()?state.portions():0;
         return SHAPES[index][facing.get2DDataValue()];
+    }
+    public static VoxelShape stackShape(List<ItemStack> bags,Direction facing){
+        if(bags.size()>1)return CLOSED_STACKS[Math.min(3,bags.size())-1][facing.get2DDataValue()];
+        return shape(bags.isEmpty()?null:BakingState.read(bags.getFirst()).orElse(null),facing);
     }
     private FlourBagGeometry(){}
 }
@@ -145,7 +162,7 @@ public final class FlourBagGeometry {
     paths=[SOURCE/'geometry.json',SOURCE/'palette.json',SOURCE/'textures/flour_bag.png',SOURCE/'flour_bag_closed.bbmodel',SOURCE/'flour_bag_opened.bbmodel',target]
     paths+=list((ASSETS/'models/item/flour_bag').glob('*.json'))
     write(SOURCE/'exports.json',{'generator':'tools/generate_flour_bag_assets.py','original_reference_pixels_used':False,
-        'closed_true_height':16,'closed_base_and_stack_surface':[-2,3,18,13],'opened_bag_support':False,
+        'closed_true_height':16/3,'closed_bags_per_block':3,'closed_base_and_stack_surface':[1,4,15,12],'opened_bag_support':False,
         'hash_policy':'PNG exact bytes; text UTF-8 with LF newlines',
         'files':{p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes() if p.suffix=='.png' else p.read_text(encoding='utf-8').replace('\r\n','\n').encode()).hexdigest() for p in paths}})
     print('Exported closed sack, 20 hollow open/fill models, six item forms, portable Blockbench sources and identical cached collision geometry.')

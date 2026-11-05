@@ -62,10 +62,15 @@ public final class FlourBagWorldGameTests {
         void release(){BowlEmptyingPressNetwork.handleRelease(BowlEmptyingPressNetwork.ReleasePayload.INSTANCE,p);}
         BlockHitResult aim(Vec3 target){p.lookAt(EntityAnchorArgument.Anchor.EYES,target);p.setOldPosAndRot();var hit=p.pick(p.blockInteractionRange(),1,false);h.assertTrue(hit instanceof BlockHitResult,"Physical block ray required");return (BlockHitResult)hit;}
         void click(Vec3 target){release();var hit=aim(target);p.gameMode.useItemOn(p,level,p.getMainHandItem(),InteractionHand.MAIN_HAND,hit);}
-        void place(BlockPos pos,ItemStack stack){p.setShiftKeyDown(false);p.setItemInHand(InteractionHand.MAIN_HAND,stack.copy());click(Vec3.atLowerCornerOf(pos).add(.5,0,.5));h.assertTrue(FlourBagService.bagAt(level,pos)!=null,"Adventure bag placement refused");}
+        void place(BlockPos pos,ItemStack stack){
+            var existing=FlourBagService.bagAt(level,pos);int count=existing==null?0:existing.flourBags().size();
+            double top=existing==null?0:level.getBlockState(pos).getShape(level,pos).max(Direction.Axis.Y);
+            p.setShiftKeyDown(false);p.setItemInHand(InteractionHand.MAIN_HAND,stack.copy());click(Vec3.atLowerCornerOf(pos).add(.5,top,.5));
+            var placed=FlourBagService.bagAt(level,pos);h.assertTrue(placed!=null&&placed.flourBags().size()==count+1,"Adventure top-face bag placement refused");
+        }
         void empty(){p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);p.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);}
         GrabbyPlacedItemBlockEntity host(){return FlourBagService.bagAt(level,root);}
-        void useBag(boolean sneak){p.setShiftKeyDown(sneak);click(Vec3.atLowerCornerOf(root).add(.5,.5,.5));}
+        void useBag(boolean sneak){p.setShiftKeyDown(sneak);double height=level.getBlockState(root).getShape(level,root).max(Direction.Axis.Y);click(Vec3.atLowerCornerOf(root).add(.5,height/2,.5));}
         List<ItemEntity> drops(){return level.getEntitiesOfClass(ItemEntity.class,new AABB(root).inflate(5));}
         @Override public void close(){
             for(int x=-3;x<=3;x++)for(int z=-3;z<=3;z++)for(int y=4;y>=-1;y--){var pos=root.offset(x,y,z);if(level.getBlockEntity(pos) instanceof GrabbyPlacedItemBlockEntity host)host.detachGrabbyPayload();level.setBlock(pos,Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);}
@@ -156,10 +161,11 @@ public final class FlourBagWorldGameTests {
     @GameTest(template="appliance_empty",batch="flour-stack-integrity",timeoutTicks=100)
     public static void closedStacksRequireTopDownRemovalAndAdjacentFaceCannotStackAboveOpenBag(GameTestHelper h){
         try(var f=new F(h)){
-            var first=bag(Grain.WHEAT,20,false);f.place(f.root,first);f.place(f.root.above(),bag(Grain.RYE,20,false));
+            var first=bag(Grain.WHEAT,20,false);f.place(f.root,first);f.place(f.root,bag(Grain.OATS,20,false));f.place(f.root,bag(Grain.CORN,20,false));f.place(f.root.above(),bag(Grain.RYE,20,false));
             var top=FlourBagService.bagAt(f.level,f.root.above()).grabbyPayload().copy();f.empty();f.useBag(false);f.useBag(true);
             h.assertTrue(ItemStack.matches(first,f.host().grabbyPayload())&&ItemStack.matches(top,FlourBagService.bagAt(f.level,f.root.above()).grabbyPayload()),"Refused supporting-bag operation mutated stack");
-            f.empty();f.p.setShiftKeyDown(true);f.click(Vec3.atLowerCornerOf(f.root.above()).add(.5,.5,.5));h.assertTrue(FlourBagService.bagAt(f.level,f.root.above())==null,"Top bag could not be picked up");
+            f.empty();f.p.setShiftKeyDown(true);f.click(Vec3.atLowerCornerOf(f.root.above()).add(.5,1.0/6,.5));h.assertTrue(FlourBagService.bagAt(f.level,f.root.above())==null,"Top bag could not be picked up");
+            f.empty();f.useBag(true);f.empty();f.useBag(true);
             f.empty();f.useBag(false);h.assertTrue(BakingState.read(f.host().grabbyPayload()).orElseThrow().opened(),"Bottom did not open after top removal");
             var neighbor=f.root.above().north();f.level.setBlock(neighbor,Blocks.STONE.defaultBlockState(),Block.UPDATE_ALL);
             f.p.setPos(f.root.getX()+.5,f.root.getY(),f.root.getZ()+3);f.p.setItemInHand(InteractionHand.MAIN_HAND,first.copy());f.p.setShiftKeyDown(false);
@@ -211,15 +217,15 @@ public final class FlourBagWorldGameTests {
         }finally{NeoForge.EVENT_BUS.unregister(veto);f.close();}});
     }
     @GameTest(template="appliance_empty",batch="flour-cascade-recovery",timeoutTicks=100)
-    public static void losingTheFloorRecoversAThreeBagStackWithoutDuplicateOrRebuiltPayloads(GameTestHelper h){
-        var f=new F(h);var paid=List.of(bag(Grain.WHEAT,20,false),bag(Grain.RYE,20,false),bag(Grain.CORN,20,false));
-        for(int y=0;y<3;y++){f.p.setPos(f.root.getX()+.5,f.root.getY()+Math.max(0,y-1),f.root.getZ()-2.5);f.place(f.root.above(y),paid.get(y));}
+    public static void losingTheFloorRecoversAFourBagStackWithoutDuplicateOrRebuiltPayloads(GameTestHelper h){
+        var f=new F(h);var paid=List.of(bag(Grain.WHEAT,20,false),bag(Grain.RYE,20,false),bag(Grain.CORN,20,false),bag(Grain.OATS,20,false));
+        for(int y=0;y<4;y++)f.place(y<3?f.root:f.root.above(),paid.get(y));
         f.level.setBlock(f.root.below(),Blocks.AIR.defaultBlockState(),Block.UPDATE_ALL);
         h.runAfterDelay(7,()->{try{
             for(int y=0;y<3;y++)h.assertTrue(FlourBagService.bagAt(f.level,f.root.above(y))==null,"Unsupported tower retained a bag");
             BakingRecovery.get(f.level).deliverLoaded(f.level);BakingRecovery.get(f.level).deliverLoaded(f.level);
             for(var original:paid)h.assertTrue(f.drops().stream().filter(d->ItemStack.matches(original,d.getItem())).count()==1,"Cascade lost or duplicated an exact paid bag");
-            h.assertTrue(f.drops().size()==3,"Unexpected cascade drop count");h.succeed();
+            h.assertTrue(f.drops().size()==4,"Unexpected cascade drop count");h.succeed();
         }finally{f.close();}});
     }
     @GameTest(template="appliance_empty",batch="flour-opaque-world",timeoutTicks=100)

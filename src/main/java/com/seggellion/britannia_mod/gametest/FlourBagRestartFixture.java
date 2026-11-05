@@ -51,6 +51,7 @@ public final class FlourBagRestartFixture {
     }catch(Exception failure){report(write,"FAILED",failure.toString(),null);return 0;}}
     @SubscribeEvent public static void tick(ServerTickEvent.Post e){if(pending==null||e.getServer()!=level.getServer()||level.getGameTime()<due)return;var action=pending;pending=null;action.run();}
     static ItemStack legacy(){var s=FlourBagWorldGameTests.bag(Grain.BARLEY,7,true);var tag=s.get(DataComponents.CUSTOM_DATA).copyTag();tag.getCompound(BakingState.KEY).remove("Opened");s.set(DataComponents.CUSTOM_DATA,CustomData.of(tag));return s;}
+    static ItemStack legacyFull(){var s=FlourBagWorldGameTests.bag(Grain.BARLEY,20,false);var tag=s.get(DataComponents.CUSTOM_DATA).copyTag();tag.getCompound(BakingState.KEY).remove("Opened");s.set(DataComponents.CUSTOM_DATA,CustomData.of(tag));return s;}
     static String saved(ItemStack stack){return stack.save(level.registryAccess()).toString();}
     static boolean exact(JsonObject proof,String key,ItemStack actual)throws com.mojang.brigadier.exceptions.CommandSyntaxException{
         return ItemStack.matches(actual,ItemStack.parse(level.registryAccess(),TagParser.parseTag(proof.get(key).getAsString())).orElseThrow());
@@ -63,7 +64,7 @@ public final class FlourBagRestartFixture {
         p=ManagedResourceTestPlayers.survival(level,"FlourRestart",OWNER);p.setGameMode(GameType.ADVENTURE);
         if(write)p.getInventory().clearContent();
         var states=List.of(FlourBagWorldGameTests.bag(Grain.WHEAT,20,false),FlourBagWorldGameTests.bag(Grain.OATS,20,true),
-            FlourBagWorldGameTests.bag(Grain.RYE,19,true),FlourBagWorldGameTests.bag(Grain.CORN,1,true),legacy(),FlourBagWorldGameTests.bag(Grain.BRITANNIA_WHEAT,13,true));
+            FlourBagWorldGameTests.bag(Grain.RYE,19,true),FlourBagWorldGameTests.bag(Grain.CORN,1,true),legacy(),FlourBagWorldGameTests.bag(Grain.BRITANNIA_WHEAT,13,true),legacyFull());
         for(int i=0;i<states.size();i++){
             var pos=ROOT.offset(i*3,0,0);
             if(write){for(int x=-2;x<=2;x++)for(int z=-3;z<=3;z++){var support=pos.offset(x,-1,z);check(level.isEmptyBlock(support)||level.getBlockState(support).is(Blocks.STONE),"Occupied restart floor");level.setBlock(support,Blocks.STONE.defaultBlockState(),Block.UPDATE_ALL);}
@@ -71,13 +72,21 @@ public final class FlourBagRestartFixture {
             var host=FlourBagService.bagAt(level,pos);check(host!=null,"Saved world bag missing "+i);
             if(write)expected.addProperty("host"+i,saved(host.grabbyPayload()));else check(exact(expected,"host"+i,host.grabbyPayload()),"World bag opaque data changed "+i);
             if(i==4)check(BakingState.read(host.grabbyPayload()).orElseThrow().opened()&&BakingState.read(host.grabbyPayload()).orElseThrow().portions()==7,"Legacy partial became closed/refilled");
+            if(i==6)check(host.flourBags().size()==1&&!BakingState.read(host.grabbyPayload()).orElseThrow().opened()&&BakingState.read(host.grabbyPayload()).orElseThrow().portions()==20,"Legacy closed singleton became three or opened");
         }
-        // A real closed tower must survive chunk unload and JVM restart without support ticks ejecting it.
-        for(int y=1;y<=2;y++){
-            var pos=ROOT.above(y);if(write){stand(p,pos.below());p.setItemInHand(InteractionHand.MAIN_HAND,states.getFirst().copy());click(p,Vec3.atLowerCornerOf(pos).add(.5,0,.5));}
-            var host=FlourBagService.bagAt(level,pos);check(host!=null,"Saved closed stack missing "+y);
-            if(write)expected.addProperty("tower"+y,saved(host.grabbyPayload()));else check(exact(expected,"tower"+y,host.grabbyPayload()),"Stack payload changed");
+        // Four individually paid mixed sacks: three below, one above, across normal JVM boots.
+        var tower=List.of(states.getFirst(),FlourBagWorldGameTests.bag(Grain.OATS,20,false),
+            FlourBagWorldGameTests.bag(Grain.RYE,20,false),FlourBagWorldGameTests.bag(Grain.CORN,20,false));
+        if(write)for(int i=1;i<4;i++){
+            var pos=i==3?ROOT.above():ROOT;stand(p,ROOT);p.setItemInHand(InteractionHand.MAIN_HAND,tower.get(i).copy());
+            click(p,Vec3.atLowerCornerOf(pos).add(.5,i==3?0:i/3.0,.5));
         }
+        for(int i=0;i<4;i++){
+            var host=FlourBagService.bagAt(level,i==3?ROOT.above():ROOT);check(host!=null,"Saved shallow tower missing");
+            var actual=host.flourBags().get(i==3?0:i);
+            if(write)expected.addProperty("tower"+i,saved(actual));else check(exact(expected,"tower"+i,actual),"Mixed tower payload changed");
+        }
+        check(FlourBagService.bagAt(level,ROOT).flourBags().size()==3&&FlourBagService.bagAt(level,ROOT.above()).flourBags().size()==1,"Packed count changed");
         if(write){check(level.isEmptyBlock(CHEST),"Occupied restart chest");level.setBlock(CHEST.below(),Blocks.STONE.defaultBlockState(),Block.UPDATE_ALL);level.setBlock(CHEST,Blocks.CHEST.defaultBlockState(),Block.UPDATE_ALL);}
         check(level.getBlockEntity(CHEST) instanceof ChestBlockEntity,"Saved chest missing");var chest=(ChestBlockEntity)level.getBlockEntity(CHEST);
         for(int i=0;i<states.size();i++){if(write){chest.setItem(i,states.get(i).copy());expected.addProperty("chest"+i,saved(chest.getItem(i)));}else check(exact(expected,"chest"+i,chest.getItem(i)),"Chest paid components changed "+i);}
@@ -98,5 +107,5 @@ public final class FlourBagRestartFixture {
         chest.setChanged();level.getServer().getPlayerList().remove(p);p=null;level.getServer().saveEverything(false,true,true);
         if(write)Files.writeString(path("flour-restart-expected.json"),JSON.toJson(expected)+"\n");report(write,"PASS","",expected);
     }catch(Exception failure){if(p!=null)level.getServer().getPlayerList().remove(p);report(write,"FAILED",failure.toString(),null);}}
-    static void report(boolean write,String status,String reason,JsonObject expected){try{var data=new JsonObject();data.addProperty("status",status);data.addProperty("phase",write?"write":"read");data.addProperty("reason",reason);data.addProperty("scope","Normal loopback dedicated server, separate JVM boots, six exact world/chest payloads, three closed stack levels, actual saved ItemEntity and playerdata, post-restart pickup/replacement/scoop");data.addProperty("gameTime",level.getGameTime());if(expected!=null)data.add("expected",expected);Files.writeString(path("flour-restart-"+(write?"write":"read")+".json"),JSON.toJson(data)+"\n");System.out.println("FLOUR_RESTART "+(write?"write":"read")+" "+status+" "+reason);}catch(Exception failure){throw new IllegalStateException(failure);}}
+    static void report(boolean write,String status,String reason,JsonObject expected){try{var data=new JsonObject();data.addProperty("status",status);data.addProperty("phase",write?"write":"read");data.addProperty("reason",reason);data.addProperty("scope","Normal loopback dedicated server, separate JVM boots, seven exact world/chest payloads including legacy closed singleton and partial, mixed packed four-bag stack, actual saved ItemEntity and playerdata, post-restart pickup/replacement/scoop");data.addProperty("gameTime",level.getGameTime());if(expected!=null)data.add("expected",expected);Files.writeString(path("flour-restart-"+(write?"write":"read")+".json"),JSON.toJson(data)+"\n");System.out.println("FLOUR_RESTART "+(write?"write":"read")+" "+status+" "+reason);}catch(Exception failure){throw new IllegalStateException(failure);}}
 }

@@ -1,5 +1,7 @@
 # Patch 19 version policy
 
+Current closed-flour-bag follow-up: [shallow sacks, three independent payloads per block and gate status](grain-mill-baking/flour-bags/shallow-stacks/QUALIFICATION.md). Version stays0.1.9; its final merged-HEAD package identity is generated in target `build/reports/flour-shallow-delivery.json`. Older package hashes below remain historical.
+
 Current flame presentation follow-up: [separate fireplace/oven profiles, native comparisons and qualification](fireplace-oven/flame-readability/QUALIFICATION.md). Version remains **0.1.9**. Final integrated identity is sealed by the existing gates and target `build/reports/flame-readability-delivery.json`; older hashes below remain historical.
 
 Current appliance follow-up: [three corrections, native recovery evidence and qualification](fireplace-oven/native-three-fixes/QUALIFICATION.md). Its final integrated provenance is emitted by the existing artifact identity gates; historical package records below keep their original hashes.

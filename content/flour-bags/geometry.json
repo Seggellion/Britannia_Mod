@@ -1,161 +1,149 @@
 {
-  "notes": "Authored pixel-unit geometry. Closed sack is horizontally elongated and exactly 16 units high: true flattened top/base contact on the block grid, with small checked overhang. Open sack is upright, hollow and never a bag support. Flour top follows paid portions.",
+  "notes": "Closed horizontal cloth pillow sack: 16/3 voxel height, three independent paid sacks per block. Flattened matching contact pads and rounded stepped shoulders; upright opened source is unchanged.",
   "closed": [
     [
       "weighted_flat_base",
       [
-        -2,
+        1,
         0,
-        3,
-        18,
-        1.5,
-        13
+        4,
+        15,
+        0.55,
+        12
       ],
       "cloth"
     ],
     [
       "lower_bulge",
       [
-        -3,
-        1.5,
-        2,
-        19,
-        4,
-        14
+        0,
+        0.55,
+        2.75,
+        16,
+        1.4,
+        13.25
       ],
       "cloth"
     ],
     [
       "cloth_belly",
       [
-        -4,
-        4,
-        1.5,
-        19,
-        11,
-        14.5
+        -1,
+        1.4,
+        2,
+        16,
+        3.8,
+        14
       ],
       "cloth"
     ],
     [
       "upper_shoulders",
       [
-        -3,
-        11,
-        2,
-        18.5,
-        14,
-        14
+        0,
+        3.8,
+        2.75,
+        15.5,
+        4.7,
+        13.25
       ],
       "cloth"
     ],
     [
       "flattened_stack_surface",
       [
-        -2,
-        14,
-        3,
-        18,
-        16,
-        13
+        1,
+        4.7,
+        4,
+        15,
+        5.333333333333333,
+        12
       ],
       "cloth"
     ],
     [
       "closed_gathered_mouth",
       [
-        18,
+        15.5,
+        1.7,
         5,
-        4,
-        20,
-        11.5,
-        12
+        17,
+        3.7,
+        11
       ],
       "fold"
     ],
     [
       "closed_end_fold",
       [
-        20,
-        6,
-        5,
-        21,
-        10.5,
-        11
+        17,
+        2.0,
+        5.8,
+        17.75,
+        3.35,
+        10.2
       ],
       "cloth"
     ],
     [
       "closed_seam",
       [
-        20.98,
-        7.9,
-        5.5,
-        21.2,
-        8.3,
-        10.5
+        17.73,
+        2.6,
+        6.2,
+        17.9,
+        2.85,
+        9.8
       ],
       "lining"
     ],
     [
-      "bottom_fold_left",
+      "left_shoulder_crease",
       [
-        -3.25,
-        2,
-        3,
-        -2.5,
-        5.5,
-        12
+        -1.12,
+        1.6,
+        4.5,
+        -0.97,
+        3.3,
+        5.0
       ],
       "fold"
     ],
     [
-      "uneven_left_crease",
+      "right_lower_crease",
       [
-        -4.15,
+        4,
+        0.62,
+        2.64,
+        9,
+        1.28,
+        2.78
+      ],
+      "fold"
+    ],
+    [
+      "upper_fold_left",
+      [
+        2,
+        4.68,
+        3.4,
         5,
-        4,
-        -3.9,
-        9,
-        11
+        4.92,
+        4.15
       ],
       "fold"
     ],
     [
-      "front_draped_fold",
+      "upper_fold_right",
       [
-        1,
-        4,
-        1.25,
-        2.25,
-        11,
-        1.75
+        10,
+        4.68,
+        11.85,
+        13.5,
+        4.98,
+        12.6
       ],
-      "fold"
-    ],
-    [
-      "front_lower_crease",
-      [
-        8,
-        2,
-        1.75,
-        9,
-        6,
-        2.25
-      ],
-      "fold"
-    ],
-    [
-      "rear_fold",
-      [
-        10.5,
-        8,
-        14.25,
-        11.5,
-        13,
-        14.6
-      ],
-      "fold"
+      "cloth"
     ]
   ],
   "opened": [
