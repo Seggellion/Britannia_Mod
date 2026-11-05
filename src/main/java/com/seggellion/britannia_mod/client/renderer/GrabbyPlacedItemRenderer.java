@@ -33,6 +33,8 @@ public class GrabbyPlacedItemRenderer implements BlockEntityRenderer<GrabbyPlace
         this.itemRenderer = context.getItemRenderer();
     }
 
+    @Override public net.minecraft.world.phys.AABB getRenderBoundingBox(GrabbyPlacedItemBlockEntity entity){return entity.getRenderBoundingBox();}
+
     @Override
     public void render(
             GrabbyPlacedItemBlockEntity blockEntity,
@@ -44,6 +46,16 @@ public class GrabbyPlacedItemRenderer implements BlockEntityRenderer<GrabbyPlace
 
         ItemStack payload = blockEntity.grabbyPayload();
         if (payload.isEmpty()) {
+            return;
+        }
+
+        if(payload.getItem() instanceof com.seggellion.britannia_mod.baking.FlourBagItem){
+            poseStack.pushPose();try{
+                poseStack.translate(.5,.5,.5);
+                poseStack.mulPose(Axis.YP.rotationDegrees(180-facingDegrees(blockEntity)));
+                itemRenderer.renderStatic(payload,ItemDisplayContext.NONE,packedLight,packedOverlay,poseStack,bufferSource,
+                        blockEntity.getLevel(),(int)blockEntity.getBlockPos().asLong());
+            }finally{poseStack.popPose();}
             return;
         }
 

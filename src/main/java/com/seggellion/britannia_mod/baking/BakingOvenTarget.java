@@ -35,6 +35,7 @@ public final class BakingOvenTarget {
     }
     /** Client consumes the block use too, so refused insertion never becomes a held-food use. */
     public static boolean handles(Level level,Player player,BlockHitResult hit) {
+        if(FlourBagService.bagAt(level,hit.getBlockPos())!=null)return false;
         if(!gesture(player))return false;
         if(level instanceof ServerLevel server)return resolve(server,hit)!=null;
         var state=level.getBlockState(hit.getBlockPos());var block=state.getBlock();

@@ -60,6 +60,14 @@ public class GrabbyPlacedItemBlockEntity extends BlockEntity
         setChanged();
     }
 
+    public net.minecraft.world.phys.AABB getRenderBoundingBox(){
+        if(payload.getItem() instanceof com.seggellion.britannia_mod.baking.FlourBagItem)
+            return com.seggellion.britannia_mod.baking.FlourBagGeometry.shape(
+                    com.seggellion.britannia_mod.baking.BakingState.read(payload).orElse(null),
+                    getBlockState().getValue(com.seggellion.britannia_mod.grabbyhands.block.GrabbyPlacedItemBlock.FACING)).bounds().move(worldPosition);
+        return new net.minecraft.world.phys.AABB(worldPosition);
+    }
+
     // ------------------------------------------------------------------
     // Provenance
     // ------------------------------------------------------------------

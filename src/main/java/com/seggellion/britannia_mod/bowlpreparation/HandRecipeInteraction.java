@@ -42,9 +42,16 @@ public final class HandRecipeInteraction {
             // Scoop/mix cannot become a sixty-tick discard during this same physical press.
             BowlEmptyingPressState.reject(player);
             if(applied) level.playSound(null,player.blockPosition(),SoundEvents.COMPOSTER_FILL_SUCCESS,SoundSource.PLAYERS,.7f,1f);
-            else player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                    baking==com.seggellion.britannia_mod.baking.BakingHandRecipes.Attempt.SWAP
-                    ? "tooltip.britannia_mod.dough_hands" : "message.britannia_mod.baking_preparation_refused"),true);
+            else {
+                boolean closedBag=baking==com.seggellion.britannia_mod.baking.BakingHandRecipes.Attempt.SCOOP
+                        && java.util.stream.Stream.of(player.getMainHandItem(),player.getOffhandItem())
+                        .filter(s->s.getItem() instanceof com.seggellion.britannia_mod.baking.FlourBagItem)
+                        .anyMatch(s->com.seggellion.britannia_mod.baking.BakingState.read(s).filter(b->!b.opened()).isPresent());
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(closedBag
+                        ? "message.britannia_mod.flour_bag_closed"
+                        : baking==com.seggellion.britannia_mod.baking.BakingHandRecipes.Attempt.SWAP
+                        ? "tooltip.britannia_mod.dough_hands" : "message.britannia_mod.baking_preparation_refused"),true);
+            }
         } else if (dye) {
             var roles = new HandRecipeRoles(tub, player.getMainHandItem(), player.getOffhandItem());
             DyeItemRegistry.DYE_TUB.get().loadFromHands(level, player, roles);

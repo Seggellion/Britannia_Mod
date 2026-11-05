@@ -5,13 +5,16 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.Map;
-import java.util.WeakHashMap;
+import com.google.common.collect.MapMaker;
 
 /** Prevents one physical use-key press from starting more than one bowl action. */
 public final class BowlEmptyingPressState {
     private static final Object STATE_LOCK = new Object();
-    private static final Map<Player, Boolean> REJECTED_PRESSES = new WeakHashMap<>();
-    private static final Map<Player, Boolean> HOLDS_STARTED = new WeakHashMap<>();
+    // Entity.equals compares numeric IDs. Integrated client/server players share an ID,
+    // but each logical player must claim and release its own physical gesture independently.
+    // Guava weak keys use object identity and retain no disconnected player references.
+    private static final Map<Player, Boolean> REJECTED_PRESSES = new MapMaker().weakKeys().makeMap();
+    private static final Map<Player, Boolean> HOLDS_STARTED = new MapMaker().weakKeys().makeMap();
 
     private BowlEmptyingPressState() {
     }

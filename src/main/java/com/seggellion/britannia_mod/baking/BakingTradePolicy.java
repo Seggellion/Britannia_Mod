@@ -11,7 +11,7 @@ public final class BakingTradePolicy {
     public static boolean wholeUnit(ItemStack stack) {
         if(stack==null || stack.isEmpty()) return false;
         if(stack.getItem() instanceof FlourBagItem) return BakingState.read(stack)
-                .map(s->s.kind()==BakingState.Kind.BAG && s.portions()==20).orElse(false);
+                .map(s->s.kind()==BakingState.Kind.BAG && s.portions()==20 && !s.opened()).orElse(false);
         if(stack.getItem() instanceof BakingPortionIdentity || stack.getItem() instanceof FlourBowlItem) return false;
         if(stack.getItem() instanceof PitcherItem) return WaterPortions.read(stack).orElse(-1)==0;
         return !stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag().contains(BakingState.KEY);

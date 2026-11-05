@@ -59,29 +59,23 @@ public final class BakingPortionDataGameTests {
     }
 
     @GameTest(template=TEMPLATE)
-    public static void fullStackScoopSplitsExactlyOneBagAndPreservesQuality(GameTestHelper h) {
-        var slots=empty(); var bags=new ItemStack(ItemRegistry.OAT_FLOUR.get(),64);
-        var quality=bags.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag();
-        quality.putInt("QualityScore",73); quality.putString("FruitRegionName","Yew"); bags.set(DataComponents.CUSTOM_DATA,CustomData.of(quality));
-        slots.set(0,bags); slots.set(36,new ItemStack(ItemRegistry.EMPTY_BOWL.get(),64));
-        var plan=FlourScoop.plan(slots,0,ItemRegistry.EMPTY_BOWL.get(),ItemRegistry.FLOUR_BOWL.get()).orElseThrow();
-        var result=plan.result();
-        h.assertTrue(result.get(0).getCount()==63 && BakingState.read(result.get(0)).orElseThrow().portions()==20,"counter leaked onto all full bags");
-        var partial=result.stream().filter(s->s.getItem() instanceof FlourBagItem && s.getCount()==1).findFirst().orElseThrow();
+    public static void closedStacksRefuseScoopAndOneOpenedBagPreservesQuality(GameTestHelper h) {
+        var slots=empty();var bags=new ItemStack(ItemRegistry.OAT_FLOUR.get(),64);
+        var quality=bags.get(DataComponents.CUSTOM_DATA).copyTag();quality.putInt("QualityScore",73);quality.putString("FruitRegionName","Yew");bags.set(DataComponents.CUSTOM_DATA,CustomData.of(quality));
+        slots.set(0,bags);slots.set(36,new ItemStack(ItemRegistry.EMPTY_BOWL.get(),64));
+        h.assertTrue(FlourScoop.plan(slots,0,ItemRegistry.EMPTY_BOWL.get(),ItemRegistry.FLOUR_BOWL.get()).isEmpty(),"Closed stack silently opened/scooped");
+        var opened=bags.copyWithCount(1);BakingState.openedBag(Grain.OATS,20).write(opened);slots.set(0,opened);
+        var result=FlourScoop.plan(slots,0,ItemRegistry.EMPTY_BOWL.get(),ItemRegistry.FLOUR_BOWL.get()).orElseThrow().result();
+        var partial=result.stream().filter(s->s.getItem() instanceof FlourBagItem).findFirst().orElseThrow();
         var bowl=result.stream().filter(s->s.is(ItemRegistry.FLOUR_BOWL.get())).findFirst().orElseThrow();
-        h.assertTrue(BakingState.read(partial).orElseThrow().portions()==19 && partial.getMaxStackSize()==1,"single partial bag");
-        h.assertTrue(BakingState.read(bowl).orElseThrow().grain()==Grain.OATS,"flour identity");
-        for (var output:List.of(partial,bowl)) {
-            var data=output.get(DataComponents.CUSTOM_DATA).copyTag();
-            h.assertTrue(data.getInt("QualityScore")==73 && data.getString("FruitRegionName").equals("Yew"),"quality/provenance lost");
-        }
-        h.assertTrue(slots.get(0).getCount()==64 && slots.get(36).getCount()==64,"planner mutated live payment");
-        h.succeed();
+        h.assertTrue(BakingState.read(partial).orElseThrow().portions()==19&&BakingState.read(partial).orElseThrow().opened()&&partial.getMaxStackSize()==1,"Opened partial counter");
+        for(var output:List.of(partial,bowl))h.assertTrue(output.get(DataComponents.CUSTOM_DATA).copyTag().getInt("QualityScore")==73&&output.get(DataComponents.CUSTOM_DATA).copyTag().getString("FruitRegionName").equals("Yew"),"Quality/provenance lost");
+        h.assertTrue(bags.getCount()==64&&!BakingState.read(bags).orElseThrow().opened()&&slots.get(36).getCount()==64,"Planner mutated original stack/payment");h.succeed();
     }
 
     @GameTest(template=TEMPLATE)
     public static void exactlyTwentyScoopsAndFullInventoryOrStaleDestinationsRefuse(GameTestHelper h) {
-        var slots=empty(); slots.set(0,new ItemStack(ItemRegistry.FLOUR.get())); slots.set(36,new ItemStack(ItemRegistry.EMPTY_BOWL.get(),20));
+        var slots=empty(); slots.set(0,new ItemStack(ItemRegistry.FLOUR.get())); BakingState.openedBag(Grain.WHEAT,20).write(slots.get(0)); slots.set(36,new ItemStack(ItemRegistry.EMPTY_BOWL.get(),20));
         int portions=0;
         for (int i=0;i<20;i++) {
             var plan=FlourScoop.plan(slots,0,ItemRegistry.EMPTY_BOWL.get(),ItemRegistry.FLOUR_BOWL.get()).orElseThrow();
@@ -93,7 +87,7 @@ public final class BakingPortionDataGameTests {
         h.assertTrue(portions==20 && slots.stream().allMatch(ItemStack::isEmpty),"bag/bowl depletion");
         h.assertTrue(FlourScoop.plan(slots,0,ItemRegistry.EMPTY_BOWL.get(),ItemRegistry.FLOUR_BOWL.get()).isEmpty(),"21st portion granted");
         slots=empty(); for(int i=0;i<36;i++) slots.set(i,new ItemStack(Items.COBBLESTONE,64));
-        slots.set(0,new ItemStack(ItemRegistry.FLOUR.get(),64)); slots.set(36,new ItemStack(ItemRegistry.EMPTY_BOWL.get(),64));
+        slots.set(0,new ItemStack(ItemRegistry.FLOUR.get())); BakingState.openedBag(Grain.WHEAT,20).write(slots.get(0)); slots.set(36,new ItemStack(ItemRegistry.EMPTY_BOWL.get(),64));
         h.assertTrue(FlourScoop.plan(slots,0,ItemRegistry.EMPTY_BOWL.get(),ItemRegistry.FLOUR_BOWL.get()).isEmpty(),"full inventory dropped/refunded portions");
         slots.set(1,ItemStack.EMPTY); slots.set(2,ItemStack.EMPTY);
         var ready=FlourScoop.plan(slots,0,ItemRegistry.EMPTY_BOWL.get(),ItemRegistry.FLOUR_BOWL.get()).orElseThrow();

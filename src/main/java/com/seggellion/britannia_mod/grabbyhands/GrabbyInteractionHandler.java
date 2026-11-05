@@ -67,6 +67,12 @@ public final class GrabbyInteractionHandler {
         // Both handlers use the same entrance/mouth resolver, independent of listener order.
         if(com.seggellion.britannia_mod.baking.BakingOvenTarget.handles(level,player,event.getHitVec()))return;
 
+        // Ingredient insertion belongs to the machine, before generic loose-item set-down.
+        if(level.getBlockState(event.getPos()).getBlock() instanceof com.seggellion.britannia_mod.mill.MillBlock)return;
+        // Flour sacks have their own paid placement/open/scoop/pickup gestures, including legacy hosts.
+        if(com.seggellion.britannia_mod.baking.FlourBagService.isBag(player.getMainHandItem())
+                || com.seggellion.britannia_mod.baking.FlourBagService.bagAt(level,event.getPos())!=null)return;
+
         if (GrabbyGesture.isPickupGesture(
                 player.isShiftKeyDown(), player.getMainHandItem(), player.getOffhandItem())) {
             handlePickup(event, level, player);

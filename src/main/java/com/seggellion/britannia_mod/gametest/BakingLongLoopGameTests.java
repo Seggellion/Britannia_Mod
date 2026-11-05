@@ -103,7 +103,9 @@ public final class BakingLongLoopGameTests {
             savedBarley=oldChest.getItem(0).copy();
             player.setItemInHand(InteractionHand.MAIN_HAND,oldChest.removeItemNoUpdate(0));
             check(!BakingOvenService.insert(player,cavity(ovens.getFirst()),aim(ovens.getFirst(),false)) && player.getMainHandItem().is(ItemRegistry.SOAKING_BARLEY_BOWL.get()),"unready barley dried");
-            oldChest.setItem(0,player.getMainHandItem());player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ItemRegistry.FLOUR.get()));player.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(ItemRegistry.EMPTY_BOWL.get()));prepareHands();
+            oldChest.setItem(0,player.getMainHandItem());player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ItemRegistry.FLOUR.get()));
+            check(FlourBagService.openHeld(player,InteractionHand.MAIN_HAND),"Explicit flour opening before preparation");
+            player.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(ItemRegistry.EMPTY_BOWL.get()));prepareHands();
             oldChest.setItem(11,player.getMainHandItem());player.setItemInHand(InteractionHand.MAIN_HAND,player.getOffhandItem());
             var pitcher=new ItemStack(ItemRegistry.PITCHER_EMPTY.get());WaterPortions.write(pitcher,2);player.setItemInHand(InteractionHand.OFF_HAND,pitcher);prepareHands();
             savedDough=player.getMainHandItem().copy();oldChest.setItem(10,player.getMainHandItem());player.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
@@ -161,7 +163,10 @@ public final class BakingLongLoopGameTests {
             check(MillService.requestPlacement(player,root.below()),"grist mill deed placement");mill=MillStructures.get(level).at(root);mill.contents.toggle();
             int index=-1;for(int i=0;i<36;i++) if(player.getInventory().getItem(i).is(ItemRegistry.MALTED_BARLEY.get())) {index=i;break;}
             check(index>=0,"no paid malt stack");player.setItemInHand(InteractionHand.MAIN_HAND,player.getInventory().removeItemNoUpdate(index));
-            MillService.interact(player,root,Vec3.atCenterOf(root));check(player.getMainHandItem().isEmpty(),"paid grist insertion");held=new HeldMillTestDriver(h,player,mill);
+            player.lookAt(EntityAnchorArgument.Anchor.EYES,MillGeometry.world(root,mill.facing,new Vec3(1,.51,.27)));player.setOldPosAndRot();
+            var inputHit=player.pick(player.blockInteractionRange(),1,false);check(inputHit instanceof BlockHitResult && inputHit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK,"Paid malt must physically hit the mill");
+            BowlEmptyingPressState.release(player);player.gameMode.useItemOn(player,level,player.getMainHandItem(),InteractionHand.MAIN_HAND,(BlockHitResult)inputHit);
+            check(player.getMainHandItem().isEmpty() && mill.contents.storedCount()==10,"Actual event dispatch of paid malt");held=new HeldMillTestDriver(h,player,mill);
             System.out.println("BAKING_LONG_LOOP malt_extracted=10 original_bowls=10 grist_started="+now());
         }
         void storeMain() {

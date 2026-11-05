@@ -1,6 +1,145 @@
 {
-  "parent": "minecraft:item/generated",
-  "textures": {
-    "layer0": "britannia_mod:item/baking/corn_flour"
-  }
+  "parent": "britannia_mod:item/flour_bag/closed",
+  "overrides": [
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 1
+      },
+      "model": "britannia_mod:item/flour_bag/opened_1"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 2
+      },
+      "model": "britannia_mod:item/flour_bag/opened_2"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 3
+      },
+      "model": "britannia_mod:item/flour_bag/opened_3"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 4
+      },
+      "model": "britannia_mod:item/flour_bag/opened_4"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 5
+      },
+      "model": "britannia_mod:item/flour_bag/opened_5"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 6
+      },
+      "model": "britannia_mod:item/flour_bag/opened_6"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 7
+      },
+      "model": "britannia_mod:item/flour_bag/opened_7"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 8
+      },
+      "model": "britannia_mod:item/flour_bag/opened_8"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 9
+      },
+      "model": "britannia_mod:item/flour_bag/opened_9"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 10
+      },
+      "model": "britannia_mod:item/flour_bag/opened_10"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 11
+      },
+      "model": "britannia_mod:item/flour_bag/opened_11"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 12
+      },
+      "model": "britannia_mod:item/flour_bag/opened_12"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 13
+      },
+      "model": "britannia_mod:item/flour_bag/opened_13"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 14
+      },
+      "model": "britannia_mod:item/flour_bag/opened_14"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 15
+      },
+      "model": "britannia_mod:item/flour_bag/opened_15"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 16
+      },
+      "model": "britannia_mod:item/flour_bag/opened_16"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 17
+      },
+      "model": "britannia_mod:item/flour_bag/opened_17"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 18
+      },
+      "model": "britannia_mod:item/flour_bag/opened_18"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 19
+      },
+      "model": "britannia_mod:item/flour_bag/opened_19"
+    },
+    {
+      "predicate": {
+        "britannia_mod:flour_open": 1,
+        "britannia_mod:flour_portions": 20
+      },
+      "model": "britannia_mod:item/flour_bag/opened_20"
+    }
+  ]
 }

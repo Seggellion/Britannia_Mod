@@ -1,0 +1,7 @@
+{
+  "notes": "Original dark woven cloth and cream flour pixels, guided by owner sack silhouettes. No reference bitmap is used as a model face or billboard. No labels or logos.",
+  "cloth": ["#553622", "#5c3b27", "#63432e", "#6b4b35", "#714f38"],
+  "fold": ["#352016", "#43291c", "#503321", "#5d3d28", "#76523a"],
+  "lining": ["#2c1b13", "#362217", "#412a1b", "#4e3322"],
+  "flour": ["#e2d4af", "#ebdfbe", "#f2e7cd", "#f8eed9", "#ded0ac"]
+}

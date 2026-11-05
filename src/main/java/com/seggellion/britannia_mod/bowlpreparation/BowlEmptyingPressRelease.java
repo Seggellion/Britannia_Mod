@@ -3,11 +3,11 @@ package com.seggellion.britannia_mod.bowlpreparation;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.Map;
-import java.util.WeakHashMap;
+import com.google.common.collect.MapMaker;
 
 /** Production key-sample behavior shared by the client tick listener and regression coverage. */
 public final class BowlEmptyingPressRelease {
-    private static final Map<Player, Boolean> USE_CLICKS = new WeakHashMap<>();
+    private static final Map<Player, Boolean> USE_CLICKS = new MapMaker().weakKeys().makeMap();
 
     private BowlEmptyingPressRelease() {
     }

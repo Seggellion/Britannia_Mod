@@ -45,7 +45,7 @@ public class GrabbyPlacedItemBlock extends HorizontalDirectionalBlock implements
     private static final VoxelShape SHAPE = Block.box(4.0, 0.0, 4.0, 12.0, 3.0, 12.0);
 
     public GrabbyPlacedItemBlock(Properties properties) {
-        super(properties);
+        super(properties.dynamicShape());
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
     }
 
@@ -67,6 +67,9 @@ public class GrabbyPlacedItemBlock extends HorizontalDirectionalBlock implements
 
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        var bag=com.seggellion.britannia_mod.baking.FlourBagService.bagAt(level,pos);
+        if(bag!=null)return com.seggellion.britannia_mod.baking.FlourBagGeometry.shape(
+                com.seggellion.britannia_mod.baking.BakingState.read(bag.grabbyPayload()).orElse(null),state.getValue(FACING));
         return SHAPE;
     }
 
@@ -78,7 +81,17 @@ public class GrabbyPlacedItemBlock extends HorizontalDirectionalBlock implements
      */
     @Override
     public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+        if(com.seggellion.britannia_mod.baking.FlourBagService.bagAt(level,pos)!=null)
+            return com.seggellion.britannia_mod.baking.FlourBagService.supported(level,pos);
         return Block.canSupportCenter(level, pos.below(), Direction.UP);
+    }
+
+    @Override protected void neighborChanged(BlockState state,Level level,BlockPos pos,Block source,BlockPos neighbor,boolean moved){
+        if(level instanceof net.minecraft.server.level.ServerLevel server
+                && com.seggellion.britannia_mod.baking.FlourBagService.bagAt(level,pos)!=null)server.scheduleTick(pos,this,1);
+    }
+    @Override protected void tick(BlockState state,net.minecraft.server.level.ServerLevel level,BlockPos pos,net.minecraft.util.RandomSource random){
+        com.seggellion.britannia_mod.baking.FlourBagService.supportChanged(level,pos);
     }
 
     /** The block entity renderer draws the stored item; there is no baked model to show. */
@@ -115,8 +128,12 @@ public class GrabbyPlacedItemBlock extends HorizontalDirectionalBlock implements
             // Something other than a Grabby transaction is destroying this. A Grabby pickup would have
             // detached the payload already, so reaching here with a payload means the item is about to
             // be lost unless it is dropped.
-            Block.popResource(level, pos, host.grabbyPayload().copy());
-            host.detachGrabbyPayload();
+            if(com.seggellion.britannia_mod.baking.FlourBagService.isBag(host.grabbyPayload())) {
+                if(!level.isClientSide)com.seggellion.britannia_mod.baking.FlourBagService.recover(host);
+            } else {
+                Block.popResource(level, pos, host.grabbyPayload().copy());
+                host.detachGrabbyPayload();
+            }
         }
         if(level instanceof net.minecraft.server.level.ServerLevel server && com.seggellion.britannia_mod.appliance.ApplianceService.mutating()) {
             var data=com.seggellion.britannia_mod.appliance.ApplianceStructures.get(server);var oven=data.ovenAtCavity(pos);if(oven==null)oven=data.ovenAtAccess(pos);

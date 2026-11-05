@@ -25,7 +25,7 @@ public final class BakingPreparationGameTests {
     public static void everyGrainBagPaysExactlyTwentyDoughWithEquivalentWaterAndContainers(GameTestHelper h) {
         long now=h.getLevel().getServer().overworld().getGameTime();
         for(var grain:Grain.values()) for(boolean pitcherRoute:new boolean[]{false,true}) {
-            var bag=new ItemStack(ItemRegistry.flourFor(grain));var data=bag.get(DataComponents.CUSTOM_DATA).copyTag();
+            var bag=new ItemStack(ItemRegistry.flourFor(grain));BakingState.openedBag(grain,20).write(bag);var data=bag.get(DataComponents.CUSTOM_DATA).copyTag();
             data.putInt("QualityScore",71);data.putString("FruitRegionName","Yew");bag.set(DataComponents.CUSTOM_DATA,CustomData.of(data));
             ItemStack pitcher=ItemStack.EMPTY;int waterVessels=0,doughCount=0,returnedBowls=0;
             for(int i=0;i<20;i++) {
@@ -62,10 +62,10 @@ public final class BakingPreparationGameTests {
     public static void sharedDispatcherReservesOnePressAndReturnsExactlyTheOriginalSoakingBowl(GameTestHelper h) {
         var level=h.getLevel();var p=ManagedResourceTestPlayers.survival(level,"BakingPress");
         try {
-            p.getInventory().clearContent();p.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ItemRegistry.FLOUR.get(),64));
+            p.getInventory().clearContent();var opened=new ItemStack(ItemRegistry.FLOUR.get());BakingState.openedBag(Grain.WHEAT,20).write(opened);p.setItemInHand(InteractionHand.MAIN_HAND,opened);
             p.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(ItemRegistry.EMPTY_BOWL.get(),64));
             HandRecipeInteraction.use(level,p,InteractionHand.OFF_HAND);
-            h.assertTrue(p.getMainHandItem().getCount()==64,"offhand paid");
+            h.assertTrue(BakingState.read(p.getMainHandItem()).orElseThrow().portions()==20,"offhand paid");
             HandRecipeInteraction.use(level,p,InteractionHand.MAIN_HAND);
             var after=BakingInventoryPlan.snapshot(p);
             HandRecipeInteraction.use(level,p,InteractionHand.MAIN_HAND);HandRecipeInteraction.use(level,p,InteractionHand.OFF_HAND);
