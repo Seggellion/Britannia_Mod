@@ -1,6 +1,6 @@
 # Flour sacks and Malted Barley Grits — Patch 19 / 0.1.9
 
-**In progress.** [Execution ledger](STATUS.md), [owner request](REQUEST.md), [native review](evidence/native/review.json). Clean packaging and local integration remain pending. All functional/native/world/restart/network gates pass. Earlier project deliveries remain historical.
+**Feature qualification complete.** [Execution ledger](STATUS.md), [owner request](REQUEST.md), [native review](evidence/native/review.json). All functional/native/world/restart/network and clean feature packaging gates pass. The final local integration and merged-HEAD artifact are verified separately in the target worktree's generated `build/reports/flour-bags-delivery.json`. Earlier project deliveries remain historical.
 
 ## Demonstrated defects and correction
 
@@ -48,7 +48,8 @@ Closed sacks are horizontally elongated with true16-pixel top/base contact, a cl
 |---|---|
 | Expected-red malt dispatch | Reproduced; preserved failure |
 | Focused units |74 tests /18 suites,0 failures/errors/skips |
-| Full units before identity-key correction |4,676 tests /582 suites,0 failures/errors,24 conditional skips |
+| Earlier full units before identity-key correction |4,676 tests /582 suites,0 failures/errors,24 conditional skips; historical run |
+| Clean feature full units |4,676 tests /582 suites,0 failures/errors,23 conditional skips |
 | Focused world v5 |14/14, including ordinary-ground opening and actual chest NBT |
 | Expanded broad world v1 |1,497/1,498; unsupported refund observation platform diagnosed and retained as a failed attempt |
 | Fresh broad world v2 |1,498/1,498; both physical recovery load orders and complete food loops pass |
@@ -60,9 +61,13 @@ Closed sacks are horizontally elongated with true16-pixel top/base contact, a cl
 | Production delta |17 changed classes,6 added,0 removed; all five existing flame classes unchanged |
 | Normal dedicated JVM restart | PASS: bag/player/chest/drop payloads and post-restart pickup/replacement/scoop; existing food/rest/water restart passes |
 | Two native clients | PASS27/27 stages, both client reports PASS;54 original frames, including native malt insertion/held milling/automatic grits |
-| Clean feature package / authorized local merge / final HEAD artifact | Pending |
+| Clean feature package | PASS at49aa502b: clean0.1.9, exact2,989 native classes/7,688 resources, dependencies bundled, QA excluded |
+| Authorized local merge / final HEAD artifact | Final result, ancestry, version, SHA256 and units in generated target `build/reports/flour-bags-delivery.json` |
 
 The frozen native manifest binds all2,989 production classes and7,688 shipped resources. JSON uses canonical content, text uses LF and images/binary use exact bytes. The package audit requires this binding,0.1.9, clean embedded current HEAD/branch, both bundled dependencies and no development fixtures. The real final JAR will be built from integrated local `patch-19`; its self-referential artifact hash is recorded outside tracked source in the final generated delivery receipt. Patch18 is never an integration target; no remote push or deployment is requested.
 
 
 The normal restart drop probe requires its entity section to be tracked/ticking, beyond loading its block chunk. The initial read could not see the hidden entity. Independent region NBT retained the exact UUID and opened19 payload; a temporary fixture-only ticket made that same live entity visible, then the complete read passed. The ticket was removed and queried absent. See `evidence/dedicated-restart/review.json` and `evidence/restart-entity-on-disk.json`. No production forcing was added.
+
+
+Clean feature source: `49aa502b29d85dbb9ccc0769a8df6f5b8bf01909`. [Feature package audit](evidence/feature-package.json), [clean units](evidence/feature-clean-units.json) and [complete clean build log](evidence/feature-clean-build.txt.gz) retain the actual result. The deployable feature JAR is38,352,284 bytes and carries clean source provenance. It is historical after final integration; the final delivery uses the real rebuilt `patch-19` HEAD artifact. Documentation/evidence commits after this source change no production bytes or resources.

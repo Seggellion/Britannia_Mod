@@ -2,6 +2,10 @@
 
 Based on verified clean local patch-19 af9205b3de7925457602fe0cd9ba1313b21578d5. Isolated feature codex/patch19-flour-bags-malted-grits. Patch18 remains92d2da37b059f6170cc6329333ffaaa4c7977f58 and its preexisting untracked files are preserved. Local merge authorized after gates; no push/deployment.
 
+## Current qualification
+
+Feature source49aa502b is clean-package qualified:4,676 units/582 suites,zero failures/errors,23 conditional skips;1498/1498 world cases;30 directly reviewed native model frames;27 two-client native stages and54 original frames;normal dedicated bag and food/water JVM restart;0 new scoped resource errors/warnings. All2,989 production class bytes and7,688 shipped resources match the frozen native runtime. The final target merge/artifact result is recorded in generated `build/reports/flour-bags-delivery.json` in the verified Patch19 checkout, avoiding a source-HEAD/hash self-reference. The ledger below retains earlier pending states and failed attempts as history.
+
 ## Owner scope
 
 [Request](REQUEST.md). Later visual direction overrides the request's label proposal: dark brown folded cloth, pale cream flour, no modern labels/logos; existing item names/tooltips identify all six flours. Two original reference images are preserved in evidence. They are silhouette/color guides, never billboard faces.
@@ -55,3 +59,6 @@ Resumed native protocol:attempt2 passed placement/open/scoop before a harness pr
 
 
 Native multiplayer v4:PASS27/27, both client reports PASS,54 original framebuffer hashes verified. All requested Adventure/opening/stack/race/grain cases and actual native survival-completion malt insertion, focused held milling and one automatic quality73 grits bag pass. Selected original frames directly reviewed; findings in evidence/native-multiplayer/review.json. Both clients and server normally stopped. No production changes followed the2,989-class/7,688-resource binding; final clean units/package and authorized local integration remain pending.
+
+
+Clean feature build at49aa502b:PASS `clean build verifyDeployableJar artifactIdentity`,12m44. Full units4,676/582,zero failures/errors,23 conditional skips. Independent binary audit PASS for0.1.9/current clean feature HEAD, both dependency JARs, every2,989 qualified class and7,688 qualified resources, and development-fixture exclusion. Final target recheck/local no-ff merge and final HEAD-bound build are the remaining integration steps; their actual final record belongs in the generated delivery receipt, not a guessed source hash.
