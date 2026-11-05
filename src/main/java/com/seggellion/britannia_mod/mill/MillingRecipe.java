@@ -67,7 +67,7 @@ public record MillingRecipe(String input,MillMode mode,int count,int duration,It
                     || job.escrow().stream().anyMatch(s->!MillContents.kind(s).orElse("").equals(kind))) return false;
             if(job.mode()==MillMode.FINE) {
                 var state=BakingState.read(actual);
-                if(state.isEmpty() || state.get().kind()!=BakingState.Kind.BAG || state.get().portions()!=20
+                if(state.isEmpty() || state.get().kind()!=BakingState.Kind.BAG || state.get().portions()!=20 || state.get().opened()
                         || state.get().grain()!=Grain.byId(kind).orElseThrow()) return false;
             } else if(actual.getOrDefault(DataComponents.CUSTOM_DATA,net.minecraft.world.item.component.CustomData.EMPTY).copyTag().contains(BakingState.KEY)) return false;
             var normalized=actual.copy();

@@ -23,6 +23,10 @@ public final class BakingClientEvents {
     private BakingClientEvents() {}
     private static ResourceLocation id(String name) {return ResourceLocation.fromNamespaceAndPath("britannia_mod",name);}
     @SubscribeEvent public static void setup(FMLClientSetupEvent event) {event.enqueueWork(()->{
+        for(var grain:Grain.values()){
+            ItemProperties.register(ItemRegistry.flourFor(grain),id("flour_open"),(stack,level,entity,seed)->BakingState.read(stack).map(s->s.opened()?1f:0f).orElse(0f));
+            ItemProperties.register(ItemRegistry.flourFor(grain),id("flour_portions"),(stack,level,entity,seed)->BakingState.read(stack).map(s->(float)s.portions()).orElse(0f));
+        }
         ItemProperties.register(ItemRegistry.STAGED_LOAF.get(),id("bread_stage"),(stack,level,entity,seed)->BakingState.read(stack).map(BakingState::breadStage).orElse(0));
         ItemProperties.register(ItemRegistry.PITCHER_EMPTY.get(),id("water_units"),(stack,level,entity,seed)->WaterPortions.read(stack).orElse(0));
         ItemProperties.register(ItemRegistry.SOAKING_BARLEY_BOWL.get(),id("barley_state"),(stack,level,entity,seed)->BakingState.read(stack).map(s->s.heatedTicks()>=1200?2:s.ready(level==null?0:level.getGameTime())?1:0).orElse(0));

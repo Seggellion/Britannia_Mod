@@ -1,0 +1,42 @@
+{
+  "generator": "tools/generate_flour_bag_assets.py",
+  "original_reference_pixels_used": false,
+  "closed_true_height": 16,
+  "closed_base_and_stack_surface": [
+    -2,
+    3,
+    18,
+    13
+  ],
+  "opened_bag_support": false,
+  "hash_policy": "PNG exact bytes; text UTF-8 with LF newlines",
+  "files": {
+    "content/flour-bags/geometry.json": "ddea554adb221ed41ff57d44340b173196b8d7bfe887c65c97ef7e4a8b857852",
+    "content/flour-bags/palette.json": "ca57ea3375178fa8c0ae3550437cdf1df782765a54eb60d4d879b7b946a7e0bf",
+    "content/flour-bags/textures/flour_bag.png": "89fdf9134f2e09f69f8ba5035fd1a172617f9ea643c820d7a1596946a64d0d1e",
+    "content/flour-bags/flour_bag_closed.bbmodel": "5a1c5f5472dc60ac9075c6b56443d36b45ec05eebc99a7bd273104ecd4d2f2c4",
+    "content/flour-bags/flour_bag_opened.bbmodel": "14b7ffd6039abd9a9b329adcb875e3d00e30fb991d77f0a79cba4cff164631c1",
+    "src/main/java/com/seggellion/britannia_mod/baking/FlourBagGeometry.java": "3e92b66f54419d5a03e0ecf81a0e86ee0ac5801d0d53dc3b39789b37fcd6954b",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/closed.json": "8ea0d365d85ed3bd88615d042c5b7d2b4fd62928cdfa9dab16d95c862fc16693",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_1.json": "b964b7f4197591c41dbbb39638365153dfc908265f45ab3e92a6ebdec180c63e",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_10.json": "e749d66e2402f6df5209070fcc28d1c125ac3a9a9f8b48d4a4f5c45d7662161c",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_11.json": "4259198e3edadddf9a7c510e404a2b4dc3bbfc50fc4ecb6df7f04eebc0c9ea33",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_12.json": "b1fb0bf3e10980243c60bc84771c61c2f4dff7160026382bcc153fe130478c65",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_13.json": "e02698b16b8995a759847b78f84cabe32de4028d0189b09656f94e0bcbe6170c",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_14.json": "a9b0d1fdb14a0b530530d2382aa949d070018596392a2f443479e65527ac0f20",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_15.json": "5470bf8dd1d8e172f7289b5c143c9fc6858733dd4ac8b41302bd81e3e7307ad6",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_16.json": "4250d0558acb2626862ec4b69465c72fca68c8c28ba243b263a6c7a6bbff3308",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_17.json": "8598b4d4a6892aa3b38e5efc8c58dc0bb6c1e5dbf3cee911eecb5c82503aa827",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_18.json": "190b6626a05693ed8be950cd63b36e28e16c88dc523fcb78ae350e90ddca4ec0",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_19.json": "accab5058d5562538187a9255cea61a3a5c5a305a68b89907638dc469f2950e7",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_2.json": "bb31b0def503290b9ee8e73e9b0a4aa001ff1df1255789b2625a6be976e1708f",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_20.json": "64069d59e97f7e51ddb23604112bc42be483851045969e298718f1b114e6d5d1",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_3.json": "932fc89727f1f8c709abc0e48e62b11bc3b34d7a20d39792c2dfb52ec2d6ea46",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_4.json": "73f9ef637d5fc3e6fe74e54bd07280a506a3aa6225eabfbc15f3b7ade501a10b",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_5.json": "893969211f3540d4597a1ff337d1410a0f8923fae2b6af13c9391bf0cd1a5fc4",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_6.json": "c5f9e80d502213adf9365da0512686f07c8dd18a9c3aff68775f4bf14a102e1f",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_7.json": "85c1c262929264b04b7cab064e5da69ccca6cd48307e90f17e3f49271275de86",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_8.json": "7b2049e5316f6eb6ffda60efa1fd28785d758e0128f6643df8b2ec86c275e2ee",
+    "src/main/resources/assets/britannia_mod/models/item/flour_bag/opened_9.json": "db9f54cc96a2ebfa31c7c69de81900d1f93e89902d94ea278fbcc3d607b95e37"
+  }
+}

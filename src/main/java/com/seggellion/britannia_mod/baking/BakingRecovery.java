@@ -22,7 +22,11 @@ public final class BakingRecovery extends SavedData {
     public static BakingRecovery get(ServerLevel level) {return level.getDataStorage().computeIfAbsent(new Factory<>(BakingRecovery::new,BakingRecovery::load),"britannia_baking_recovery");}
     public boolean enqueue(UUID id,BlockPos pos,UUID owner,List<ItemStack> items) {
         if(id==null || debts.containsKey(id) || items.isEmpty() || items.size()>2) return false;
-        var copies=new ArrayList<ItemStack>();for(var item:items) {if(item.isEmpty() || item.getCount()>item.getMaxStackSize()) return false;copies.add(item.copy());}
+        var copies=new ArrayList<ItemStack>();for(var item:items) {
+            // Corrupt legacy bag counters are recovery evidence, never freshly interpreted flour.
+            if(item.isEmpty() || item.getCount()>64 || item.getCount()>item.getMaxStackSize() && !(item.getItem() instanceof FlourBagItem))return false;
+            copies.add(item.copy());
+        }
         debts.put(id,new Debt(pos.immutable(),owner,copies));setDirty();return true;
     }
     public int owedCount() {return debts.values().stream().flatMap(d->d.items.stream()).mapToInt(ItemStack::getCount).sum();}
@@ -37,7 +41,8 @@ public final class BakingRecovery extends SavedData {
             while(!debt.items.isEmpty()) {
                 var paid=debt.items.removeFirst();
                 var item=new ItemEntity(level,debt.pos.getX()+.5,debt.pos.getY()+.2,debt.pos.getZ()+.5,paid.copy());
-                item.setDefaultPickUpDelay();item.setTarget(debt.owner);
+                item.setDefaultPickUpDelay();
+                if(!(paid.getItem() instanceof FlourBagItem))item.setTarget(debt.owner);
                 setDirty();
                 if(!level.addFreshEntity(item)) {debt.items.addFirst(paid);setDirty();break;}
             }

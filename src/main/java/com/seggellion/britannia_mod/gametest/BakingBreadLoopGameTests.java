@@ -98,7 +98,9 @@ public final class BakingBreadLoopGameTests {
         void use() {BowlEmptyingPressState.release(player);player.gameMode.useItem(player,level,player.getMainHandItem(),InteractionHand.MAIN_HAND);BowlEmptyingPressState.release(player);}
         void mix() {
             held.close();var drops=level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(mill.root).inflate(4),d->d.getItem().is(ItemRegistry.FLOUR.get()));check(drops.size()==1,"one automatically dispensed flour bag missing");var delivered=drops.getFirst();delivered.setPickUpDelay(0);delivered.playerTouch(player);check(delivered.isRemoved(),"delivered bag pickup");
-            var bag=take(ItemRegistry.FLOUR.get());check(bag.getCount()==1 && BakingState.read(bag).orElseThrow().portions()==20 && mill.contents.empty(),"full paid bag accounting");chest(0).setItem(20,bag);
+            var bag=take(ItemRegistry.FLOUR.get());check(bag.getCount()==1 && BakingState.read(bag).orElseThrow().portions()==20 && mill.contents.empty(),"full paid bag accounting");
+            player.setItemInHand(InteractionHand.MAIN_HAND,bag);check(FlourBagService.openHeld(player,InteractionHand.MAIN_HAND),"Explicitly open paid mill bag");
+            bag=take(ItemRegistry.FLOUR.get());check(BakingState.read(bag).orElseThrow().opened()&&BakingState.read(bag).orElseThrow().portions()==20,"Opening consumed flour");chest(0).setItem(20,bag);
             for(int i=0;i<20;i++) {
                 player.setItemInHand(InteractionHand.MAIN_HAND,chest(0).removeItemNoUpdate(20));player.setItemInHand(InteractionHand.OFF_HAND,chest(0).removeItem(21,1));use();
                 var flour=take(ItemRegistry.FLOUR_BOWL.get());check(flour.getCount()==1,"scoop did not pay one flour bowl");chest(0).setItem(i,flour);bag=take(ItemRegistry.FLOUR.get());chest(0).setItem(20,bag);

@@ -1,12 +1,11 @@
 package com.seggellion.britannia_mod.baking;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
-/** A full bag stack is split before assigning the partial counter to its single paid bag. */
+/** Only an explicitly opened single bag can supply a portion; opening is a separate transaction. */
 public final class FlourScoop {
     private FlourScoop() {}
 
@@ -18,22 +17,10 @@ public final class FlourScoop {
         if (bagInMain == bagInOff) return Optional.empty();
         var bag = (bagInMain ? main : off).copy();
         var bowls = (bagInMain ? off : main).copy();
-        var state = BakingState.read(bag);
-        if (state.isEmpty()) return Optional.empty();
-        var paid = state.orElseThrow();
-        var outputs = new ArrayList<ItemStack>();
-        var portion = new ItemStack(flourBowl);
-        // Preserve quality/provenance independently of the new portion's schema.
-        portion.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA,
-                bag.getOrDefault(net.minecraft.core.component.DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.EMPTY));
-        BakingState.flourBowl(paid.grain()).write(portion);
-        if (bag.getCount() > 1) {
-            var partial = bag.copyWithCount(1);
-            BakingState.bag(paid.grain(), BakingState.BAG_PORTIONS-1).write(partial);
-            bag.shrink(1); outputs.add(partial);
-        } else if (paid.portions() == 1) bag = ItemStack.EMPTY;
-        else BakingState.bag(paid.grain(), paid.portions()-1).write(bag);
-        bowls.shrink(1); outputs.add(portion);
-        return BakingInventoryPlan.plan(slots, selected, bagInMain ? bag : bowls, bagInMain ? bowls : bag, outputs);
+        var scoop = FlourPortion.scoop(bag, flourBowl);
+        if (scoop.isEmpty()) return Optional.empty();
+        bag = scoop.get().remainingBag(); bowls.shrink(1);
+        return BakingInventoryPlan.plan(slots, selected, bagInMain ? bag : bowls, bagInMain ? bowls : bag,
+                List.of(scoop.get().flourBowl()));
     }
 }
