@@ -7,6 +7,7 @@ import com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationEve
 import com.seggellion.britannia_mod.quest.authority.QuestAuthorityAttestationService;
 import com.seggellion.britannia_mod.quest.authority.QuestAuthorityCapabilities;
 import com.seggellion.britannia_mod.quest.authority.QuestAuthorityEvidence;
+import com.seggellion.britannia_mod.quest.authority.QuestAuthorityFingerprint;
 import com.seggellion.britannia_mod.quest.authority.QuestAuthorityJson;
 import com.seggellion.britannia_mod.quest.authority.QuestAuthoritySnapshot;
 import com.seggellion.britannia_mod.quest.authority.QuestLocationManifest;
@@ -113,12 +114,15 @@ public final class QuestAuthorityAttestationGameTests {
             if (captured.path().equals("/api/server_heartbeat")) {
                 heartbeatRequests.incrementAndGet();
                 JsonObject report = QuestAuthorityJson.parseObject(body);
+                // D-0152 item 2, as Rails applies it: an attested session's heartbeat is consistent only when
+                // it also carries the Minecraft version and build that session's fingerprint binds.
+                boolean metadataMatches = heartbeatMetadataMatchesLatestEnvelope(report, requests);
                 heartbeatFieldsValid.set(report.has("attestation_session_id")
                         && report.has("attestation_sequence") && report.has("attestation_status")
-                        && report.has("attestation_content_digest"));
+                        && report.has("attestation_content_digest") && metadataMatches);
                 long latestSequence = report.has("attestation_sequence")
                         ? report.get("attestation_sequence").getAsLong() : 0L;
-                boolean consistent = !inconsistentHeartbeat.compareAndSet(true, false);
+                boolean consistent = metadataMatches && !inconsistentHeartbeat.compareAndSet(true, false);
                 response = ("{\"status\":\"accepted\",\"attestation_consistent\":" + consistent
                         + ",\"attestation_latest_sequence\":" + latestSequence + "}")
                         .getBytes(StandardCharsets.UTF_8);
@@ -481,7 +485,8 @@ public final class QuestAuthorityAttestationGameTests {
         check(java.util.Arrays.equals(retained.body(), replay.body()),
                 "heartbeat recovery did not replay the exact retained gzip bytes");
         check(heartbeatRequests.get() == 1, "production heartbeat path did not trigger exactly one recovery");
-        check(heartbeatFieldsValid.get(), "production heartbeat omitted acknowledged attestation fields");
+        check(heartbeatFieldsValid.get(), "production heartbeat omitted acknowledged attestation fields, or did not "
+                + "carry the Minecraft version and build its attested fingerprint binds");
 
         CompletableFuture<Boolean> fence = QuestAuthorityAttestationService.beforeDatapackReload(
                 helper.getLevel().getServer());
@@ -558,6 +563,40 @@ public final class QuestAuthorityAttestationGameTests {
         check(!QuestAuthorityAttestationService.admissionsAllowed(helper.getLevel().getServer()),
                 "new-run admission remained open while stopping");
         cleanup(helper, endpoint);
+        helper.succeed();
+    }
+
+    /** The heartbeat's minecraft_version and build against the latest envelope's fingerprint, when attested. */
+    private static boolean heartbeatMetadataMatchesLatestEnvelope(JsonObject report, List<Captured> requests) {
+        JsonObject latest = null;
+        for (Captured request : requests) {
+            JsonObject envelope = envelopeOrNull(request);
+            if (envelope != null) latest = envelope;
+        }
+        if (latest == null || !"attested".equals(latest.get("status").getAsString())) return true;
+        JsonObject fingerprint = latest.getAsJsonObject("fingerprint");
+        return report.has("minecraft_version") && report.has("build")
+                && fingerprint.get("minecraft_version").getAsString().equals(report.get("minecraft_version").getAsString())
+                && fingerprint.getAsJsonObject("uc_mod").get("build").getAsString()
+                        .equals(report.get("build").getAsString());
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_authority_attestation", timeoutTicks = 200)
+    public static void heartbeatCarriesTheMinecraftVersionAndBuildItsFingerprintBinds(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        JsonObject fingerprint = QuestAuthorityFingerprint.capture(server).document();
+        JsonObject report = QuestAuthorityJson.parseObject(
+                com.seggellion.britannia_mod.server.health.ServerHeartbeatPayload.encode(
+                        com.seggellion.britannia_mod.server.health.ServerHeartbeatService.runtimeIdentity(),
+                        new com.seggellion.britannia_mod.server.health.ServerHeartbeatPayload.Sample(0, 20, 5)));
+        JsonObject ucMod = fingerprint.getAsJsonObject("uc_mod");
+        check(report.has("minecraft_version") && fingerprint.get("minecraft_version").getAsString()
+                .equals(report.get("minecraft_version").getAsString()),
+                "heartbeat minecraft_version differs from the fingerprint's minecraft_version");
+        check(report.has("build") && ucMod.get("build").getAsString().equals(report.get("build").getAsString()),
+                "heartbeat build differs from the fingerprint's uc_mod.build");
+        check(report.has("version") && ucMod.get("version").getAsString().equals(report.get("version").getAsString()),
+                "heartbeat contract v1 version must stay the Britannia mod version");
         helper.succeed();
     }
 

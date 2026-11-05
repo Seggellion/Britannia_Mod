@@ -1,6 +1,7 @@
 package com.seggellion.britannia_mod.quest.authority;
 
 import com.seggellion.britannia_mod.BritanniaMod;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
@@ -52,7 +53,13 @@ public final class QuestAuthorityAttestationEvents {
         QuestAuthorityAttestationService.tick(event.getServer());
     }
 
-    @SubscribeEvent
+    /**
+     * HIGHEST, so the r3 section 9.3 stopping envelope is submitted, and its bounded acknowledgement awaited, before
+     * BritanniaMod's NORMAL-priority teardown stops the heartbeat, shuts the shared HTTP executor down and clears
+     * the server credentials. At equal priority the order was undefined, and a teardown that ran first left
+     * nothing to send the envelope with.
+     */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onServerStopping(ServerStoppingEvent event) {
         stopWithBoundedAcknowledgement(event.getServer());
     }

@@ -17,6 +17,12 @@ import java.util.Optional;
  * fires a report (players, capacity, uptime). {@link #encode} turns both into the exact immutable
  * bytes that are signed and sent, so nothing mutable ever crosses to the HTTP thread.
  *
+ * <p>Field mapping across repositories (questv2-m17-213, D-0164). {@code version} is the Britannia mod version,
+ * exactly as heartbeat contract v1 defines it, and is not repurposed. The attestation fingerprint (r3 section 6) binds
+ * the Minecraft version and the build, and this body carries those same two values, read from the same sources, as
+ * {@code minecraft_version} (contract v1.1) and {@code build}. D-0152 item 2's heartbeat drift rule compares exactly
+ * those two fields with the fingerprint's {@code minecraft_version} and {@code uc_mod.build}.
+ *
  * <p>Every field is optional. A value that would break Rails' bounds is omitted rather than sent:
  * an out-of-contract value would make every report fail with 422, while an omitted one shows
  * "Not reported" and keeps health working.

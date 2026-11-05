@@ -233,7 +233,13 @@ public final class ServerHeartbeatService {
         return INERT_REASONS.get(server);
     }
 
-    static ServerHeartbeatPayload.RuntimeIdentity runtimeIdentity() {
+    /**
+     * The runtime identity the heartbeat reports. Its Minecraft version and build come from the same sources the
+     * attestation fingerprint reads ({@code FMLLoader.versionInfo().mcVersion()} and
+     * {@link ServerBuildIdentity#fromClasspath()}), so the heartbeat's {@code minecraft_version} and {@code build}
+     * equal the fingerprint's {@code minecraft_version} and {@code uc_mod.build}. Public for the GameTest that proves it.
+     */
+    public static ServerHeartbeatPayload.RuntimeIdentity runtimeIdentity() {
         String version = null;
         String minecraft = null;
         String neoforge = null;

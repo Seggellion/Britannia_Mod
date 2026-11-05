@@ -364,7 +364,10 @@ public void onServerStopping(ServerStoppingEvent event) {
     com.seggellion.britannia_mod.resource.materialization.ResourceDepositMaterializationPoller.stop(server);
     com.seggellion.britannia_mod.resource.removal.ResourceDepositRemovalPoller.stop(server);
     // Server heartbeat: stopped before WorldBootstrapHandler shuts the shared HTTP executor down and
-    // before credentials are cleared. No shutdown report is sent; Rails marks the server stale.
+    // before credentials are cleared. The heartbeat itself sends no shutdown report. The quest-authority
+    // stopping envelope (r3 section 9.3) has already been sent and its acknowledgement awaited by
+    // QuestAuthorityAttestationEvents, whose ServerStoppingEvent listener runs at HIGHEST priority, ahead
+    // of this NORMAL-priority teardown.
     com.seggellion.britannia_mod.server.health.ServerHeartbeatService.stop(server);
     WorldBootstrapHandler.onServerStopping(server);
     ServerAuthRegistry.clear(server);
