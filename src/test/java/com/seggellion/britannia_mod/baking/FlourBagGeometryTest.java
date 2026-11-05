@@ -9,14 +9,16 @@ import org.junit.jupiter.api.*;
 
 class FlourBagGeometryTest {
     @BeforeAll static void bootstrap(){SharedConstants.tryDetectVersion();Bootstrap.bootStrap();}
-    @Test void closedSacksContactExactlyAtTheNextBlockWithoutIntersecting(){
+    @Test void threeClosedSacksContactExactlyWithinOneBlockWithoutIntersecting(){
         for(var facing:new Direction[]{Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST}){
             var shape=FlourBagGeometry.shape(BakingState.bag(Grain.WHEAT,20),facing);
-            assertEquals(0,shape.min(Direction.Axis.Y));assertEquals(1,shape.max(Direction.Axis.Y));
-            assertFalse(Shapes.joinIsNotEmpty(shape,shape.move(0,1,0),BooleanOp.AND));
-            assertTrue(shape.toAabbs().stream().anyMatch(b->b.maxY==1&&b.minX<=.5&&b.maxX>=.5&&b.minZ<=.5&&b.maxZ>=.5));
+            assertEquals(0,shape.min(Direction.Axis.Y));assertEquals(1.0/3,shape.max(Direction.Axis.Y),1e-12);
+            assertFalse(Shapes.joinIsNotEmpty(shape,shape.move(0,1.0/3,0),BooleanOp.AND));
+            assertTrue(shape.toAabbs().stream().anyMatch(b->Math.abs(b.maxY-1.0/3)<1e-12&&b.minX<=.5&&b.maxX>=.5&&b.minZ<=.5&&b.maxZ>=.5));
             assertTrue(shape.toAabbs().stream().anyMatch(b->b.minY==0&&b.minX<=.5&&b.maxX>=.5&&b.minZ<=.5&&b.maxZ>=.5));
             assertTrue(Shapes.joinIsNotEmpty(Shapes.block(),shape,BooleanOp.ONLY_FIRST),"Must not disguise a sack as a full cube");
+            var triple=Shapes.or(shape,shape.move(0,1.0/3,0),shape.move(0,2.0/3,0));
+            assertEquals(1,triple.max(Direction.Axis.Y),1e-12);
         }
     }
     @Test void openBagHasAHollowMouthAndAnAuthoritativeDecreasingFlourSurface(){

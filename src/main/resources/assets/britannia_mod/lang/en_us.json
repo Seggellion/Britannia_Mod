@@ -1996,7 +1996,7 @@
   "message.britannia_mod.flour_bag_invalid": "This bag has invalid saved contents; it cannot be opened or used.",
   "message.britannia_mod.flour_bag_space": "The sack needs clear, loaded space, including its bulging sides.",
   "message.britannia_mod.flour_bag_support": "Place the sack on a supported surface.",
-  "message.britannia_mod.flour_bag_open_support": "Opened sacks cannot support another flour bag.",
+  "message.britannia_mod.flour_bag_open_support": "Only three closed bags together can support another closed bag above. Opened bags must stand separately.",
   "message.britannia_mod.flour_bag_refused": "Bag placement was refused. Your bag was kept.",
   "message.britannia_mod.flour_bag_placed": "Placed one flour bag.",
   "message.britannia_mod.flour_bag_inspect": "Opened flour bag: %s / 20 portions remain.",
@@ -2006,5 +2006,6 @@
   "message.britannia_mod.flour_bag_picked_up": "Picked up the flour bag with its saved contents.",
   "message.britannia_mod.flour_bag_closed": "Open it first: empty-hand use when placed, or sneak-use the held bag in the air.",
   "message.britannia_mod.flour_bag_scooped": "Scooped one flour portion; %s remain.",
-  "message.britannia_mod.flour_bag_controls": "Empty hand: open/inspect. Sneak + empty hand: pick up. Bowl: scoop."
+  "message.britannia_mod.flour_bag_controls": "Empty hand: open/inspect. Sneak + empty hand: pick up. Bowl: scoop.",
+  "message.britannia_mod.flour_bag_separate": "Pick up the top bag and place it separately before opening."
 }

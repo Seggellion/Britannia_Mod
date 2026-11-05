@@ -4,12 +4,16 @@ import com.seggellion.britannia_mod.appliance.ApplianceCorrectedGeometry;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.shapes.*;
+import net.minecraft.world.item.ItemStack;
+import java.util.List;
 
 /** Generated from content/flour-bags/geometry.json; same boxes as the actual native models. */
 public final class FlourBagGeometry {
+    public static final double CLOSED_HEIGHT=1.0/3.0;
     private static final VoxelShape[][] SHAPES=new VoxelShape[21][4];
+    private static final VoxelShape[][] CLOSED_STACKS=new VoxelShape[3][4];
     static {
-        build(0,new double[][]{new double[]{-2,0,3,18,1.5,13},new double[]{-3,1.5,2,19,4,14},new double[]{-4,4,1.5,19,11,14.5},new double[]{-3,11,2,18.5,14,14},new double[]{-2,14,3,18,16,13},new double[]{18,5,4,20,11.5,12},new double[]{20,6,5,21,10.5,11},new double[]{20.98,7.9,5.5,21.2,8.3,10.5},new double[]{-3.25,2,3,-2.5,5.5,12},new double[]{-4.15,5,4,-3.9,9,11},new double[]{1,4,1.25,2.25,11,1.75},new double[]{8,2,1.75,9,6,2.25},new double[]{10.5,8,14.25,11.5,13,14.6}});
+        build(0,new double[][]{new double[]{1,0,4,15,0.55,12},new double[]{0,0.55,2.75,16,1.4,13.25},new double[]{-1,1.4,2,16,3.8,14},new double[]{0,3.8,2.75,15.5,4.7,13.25},new double[]{1,4.7,4,15,5.333333333333333,12},new double[]{15.5,1.7,5,17,3.7,11},new double[]{17,2.0,5.8,17.75,3.35,10.2},new double[]{17.73,2.6,6.2,17.9,2.85,9.8},new double[]{-1.12,1.6,4.5,-0.97,3.3,5.0},new double[]{4,0.62,2.64,9,1.28,2.78},new double[]{2,4.68,3.4,5,4.92,4.15},new double[]{10,4.68,11.85,13.5,4.98,12.6}});
         build(1,new double[][]{new double[]{3,0,3,13,1,13},new double[]{2.5,1,2.5,13.5,1.5,13.5},new double[]{2,1.5,2.5,14,4,4.75},new double[]{2,1.5,11.25,14,4,13.5},new double[]{2,1.5,4.75,4.75,4,11.25},new double[]{11.25,1.5,4.75,14,4,11.25},new double[]{1.5,4,1.75,14.25,8,4.75},new double[]{1.5,4,11.25,14.25,8,14.25},new double[]{1.5,4,4.75,4.75,8,11.25},new double[]{11.25,4,4.75,14.25,8,11.25},new double[]{2,8,2,13.75,11,4.75},new double[]{2,8,11.25,13.75,11,14},new double[]{2,8,4.75,4.75,11,11.25},new double[]{11.25,8,4.75,13.75,11,11.25},new double[]{3,11,2.75,13,12.5,4.75},new double[]{3,11,11.25,13,12.5,13.25},new double[]{3,11,4.75,4.75,12.5,11.25},new double[]{11.25,11,4.75,13,12.5,11.25},new double[]{3,12,2.75,12.75,13.5,4.75},new double[]{3.25,12.5,11.25,13,14.5,13.5},new double[]{2.5,12,4.25,4.75,14,11.75},new double[]{11.25,12,4.5,13.25,13.75,11.5},new double[]{4.75,10,4.5,11.25,12.75,4.75},new double[]{4.75,10,11.25,11.25,13.5,11.5},new double[]{4.5,10,4.75,4.75,13,11.25},new double[]{11.25,10,4.75,11.5,12.75,11.25},new double[]{4,3,1.5,5,9.5,2.5},new double[]{13.5,2,5,14.5,6,11},new double[]{4.75,1,4.75,11.25,2.145,11.25}});
         build(2,new double[][]{new double[]{3,0,3,13,1,13},new double[]{2.5,1,2.5,13.5,1.5,13.5},new double[]{2,1.5,2.5,14,4,4.75},new double[]{2,1.5,11.25,14,4,13.5},new double[]{2,1.5,4.75,4.75,4,11.25},new double[]{11.25,1.5,4.75,14,4,11.25},new double[]{1.5,4,1.75,14.25,8,4.75},new double[]{1.5,4,11.25,14.25,8,14.25},new double[]{1.5,4,4.75,4.75,8,11.25},new double[]{11.25,4,4.75,14.25,8,11.25},new double[]{2,8,2,13.75,11,4.75},new double[]{2,8,11.25,13.75,11,14},new double[]{2,8,4.75,4.75,11,11.25},new double[]{11.25,8,4.75,13.75,11,11.25},new double[]{3,11,2.75,13,12.5,4.75},new double[]{3,11,11.25,13,12.5,13.25},new double[]{3,11,4.75,4.75,12.5,11.25},new double[]{11.25,11,4.75,13,12.5,11.25},new double[]{3,12,2.75,12.75,13.5,4.75},new double[]{3.25,12.5,11.25,13,14.5,13.5},new double[]{2.5,12,4.25,4.75,14,11.75},new double[]{11.25,12,4.5,13.25,13.75,11.5},new double[]{4.75,10,4.5,11.25,12.75,4.75},new double[]{4.75,10,11.25,11.25,13.5,11.5},new double[]{4.5,10,4.75,4.75,13,11.25},new double[]{11.25,10,4.75,11.5,12.75,11.25},new double[]{4,3,1.5,5,9.5,2.5},new double[]{13.5,2,5,14.5,6,11},new double[]{4.75,1,4.75,11.25,2.69,11.25}});
         build(3,new double[][]{new double[]{3,0,3,13,1,13},new double[]{2.5,1,2.5,13.5,1.5,13.5},new double[]{2,1.5,2.5,14,4,4.75},new double[]{2,1.5,11.25,14,4,13.5},new double[]{2,1.5,4.75,4.75,4,11.25},new double[]{11.25,1.5,4.75,14,4,11.25},new double[]{1.5,4,1.75,14.25,8,4.75},new double[]{1.5,4,11.25,14.25,8,14.25},new double[]{1.5,4,4.75,4.75,8,11.25},new double[]{11.25,4,4.75,14.25,8,11.25},new double[]{2,8,2,13.75,11,4.75},new double[]{2,8,11.25,13.75,11,14},new double[]{2,8,4.75,4.75,11,11.25},new double[]{11.25,8,4.75,13.75,11,11.25},new double[]{3,11,2.75,13,12.5,4.75},new double[]{3,11,11.25,13,12.5,13.25},new double[]{3,11,4.75,4.75,12.5,11.25},new double[]{11.25,11,4.75,13,12.5,11.25},new double[]{3,12,2.75,12.75,13.5,4.75},new double[]{3.25,12.5,11.25,13,14.5,13.5},new double[]{2.5,12,4.25,4.75,14,11.75},new double[]{11.25,12,4.5,13.25,13.75,11.5},new double[]{4.75,10,4.5,11.25,12.75,4.75},new double[]{4.75,10,11.25,11.25,13.5,11.5},new double[]{4.5,10,4.75,4.75,13,11.25},new double[]{11.25,10,4.75,11.5,12.75,11.25},new double[]{4,3,1.5,5,9.5,2.5},new double[]{13.5,2,5,14.5,6,11},new double[]{4.75,1,4.75,11.25,3.235,11.25}});
@@ -37,11 +41,22 @@ public final class FlourBagGeometry {
             for(var b:boxes)shape=Shapes.or(shape,Shapes.create(ApplianceCorrectedGeometry.rotate(
                     Block.box(b[0],b[1],b[2],b[3],b[4],b[5]).bounds(),facing)));
             SHAPES[index][facing.get2DDataValue()]=shape.optimize();
+            if(index==0){
+                var stack=Shapes.empty();
+                for(int n=0;n<3;n++){
+                    stack=Shapes.or(stack,shape.move(0,n*CLOSED_HEIGHT,0));
+                    CLOSED_STACKS[n][facing.get2DDataValue()]=stack.optimize();
+                }
+            }
         }
     }
     public static VoxelShape shape(BakingState state,Direction facing){
         int index=state!=null && state.opened()?state.portions():0;
         return SHAPES[index][facing.get2DDataValue()];
+    }
+    public static VoxelShape stackShape(List<ItemStack> bags,Direction facing){
+        if(bags.size()>1)return CLOSED_STACKS[Math.min(3,bags.size())-1][facing.get2DDataValue()];
+        return shape(bags.isEmpty()?null:BakingState.read(bags.getFirst()).orElse(null),facing);
     }
     private FlourBagGeometry(){}
 }

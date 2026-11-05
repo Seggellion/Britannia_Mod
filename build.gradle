@@ -69,7 +69,7 @@ runs {
         systemProperty "neoforge.enabledGameTestNamespaces", providers.gradleProperty('gameTestNamespaces').getOrElse(mod_id)
         arguments "--username", providers.gradleProperty('applianceClientUsername').getOrElse("Dev")
         def flourBagNativePhase = providers.gradleProperty('flourBagNativePhase').getOrElse('')
-        if (!(flourBagNativePhase in ['', 'preview', 'probe', 'multi'])) throw new GradleException('Unknown flour bag native phase')
+        if (!(flourBagNativePhase in ['', 'preview', 'probe', 'multi', 'shallow'])) throw new GradleException('Unknown flour bag native phase')
         systemProperty 'britannia.flourBagNativePhase', flourBagNativePhase
         if (!flourBagNativePhase.isEmpty()) arguments '--width', '1280', '--height', '800'
         if (flourBagNativePhase == 'multi') {
@@ -229,7 +229,7 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
             'generated/gametest/data/britannia_grain/structure/service_npc_spawn_test_empty.nbt')
     def grainLifecycleStructure = layout.buildDirectory.file(
             'generated/gametest/data/britannia_grain_lifecycle/structure/service_npc_spawn_test_empty.nbt')
-    def applianceChecks = ['britannia_flour_bags', 'britannia_appliance_lifecycle', 'britannia_appliance_performance', 'britannia_baking', 'britannia_baking_bread', 'britannia_baking_chunks', 'britannia_grain_performance', 'britannia_native_baseline', 'britannia_native_fixes', 'britannia_appliance_three_baseline', 'britannia_appliance_three_fixes'].collect {
+    def applianceChecks = ['britannia_flour_bags', 'britannia_flour_stacks', 'britannia_appliance_lifecycle', 'britannia_appliance_performance', 'britannia_baking', 'britannia_baking_bread', 'britannia_baking_chunks', 'britannia_grain_performance', 'britannia_native_baseline', 'britannia_native_fixes', 'britannia_appliance_three_baseline', 'britannia_appliance_three_fixes'].collect {
         layout.buildDirectory.file("generated/gametest/data/${it}/structure/appliance_empty.nbt")
     }
     inputs.file encodedStructure
@@ -392,6 +392,7 @@ tasks.withType(Jar).configureEach {
     exclude 'data/britannia_appliance_three_baseline/**'
     exclude 'data/britannia_appliance_three_fixes/**'
     exclude 'data/britannia_flour_bags/**'
+    exclude 'data/britannia_flour_stacks/**'
     exclude 'data/britannia_appliances/**'
     exclude 'data/britannia_appliance_lifecycle/**'
     exclude 'data/britannia_appliance_performance/**'

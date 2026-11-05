@@ -1,5 +1,7 @@
 # Flour bags and Malted Barley Grits — Patch 19 / 0.1.9
 
+Current closed-sack geometry and stacking: [shallow three-layer correction](shallow-stacks/QUALIFICATION.md). That contract supersedes the full-height closed models qualified below; those earlier results remain historical.
+
 Based on verified clean local patch-19 af9205b3de7925457602fe0cd9ba1313b21578d5. Isolated feature codex/patch19-flour-bags-malted-grits. Patch18 remains92d2da37b059f6170cc6329333ffaaa4c7977f58 and its preexisting untracked files are preserved. Local merge authorized after gates; no push/deployment.
 
 ## Current qualification

@@ -21,7 +21,8 @@ public final class BakingRecovery extends SavedData {
     private final ListTag rejected=new ListTag();private CompoundTag unknown;private boolean delivering;
     public static BakingRecovery get(ServerLevel level) {return level.getDataStorage().computeIfAbsent(new Factory<>(BakingRecovery::new,BakingRecovery::load),"britannia_baking_recovery");}
     public boolean enqueue(UUID id,BlockPos pos,UUID owner,List<ItemStack> items) {
-        if(id==null || debts.containsKey(id) || items.isEmpty() || items.size()>2) return false;
+        if(id==null || debts.containsKey(id) || items.isEmpty() || items.size()>3
+                || items.size()==3 && items.stream().anyMatch(s->!(s.getItem() instanceof FlourBagItem) || s.getCount()!=1)) return false;
         var copies=new ArrayList<ItemStack>();for(var item:items) {
             // Corrupt legacy bag counters are recovery evidence, never freshly interpreted flour.
             if(item.isEmpty() || item.getCount()>64 || item.getCount()>item.getMaxStackSize() && !(item.getItem() instanceof FlourBagItem))return false;

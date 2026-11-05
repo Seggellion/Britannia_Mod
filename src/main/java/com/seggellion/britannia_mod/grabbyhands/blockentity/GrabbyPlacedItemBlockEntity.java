@@ -15,16 +15,21 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.Objects;
+import java.util.List;
+import java.util.ArrayList;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 
 /**
- * Holds one complete {@link ItemStack} as a physical world object.
+ * Holds a complete {@link ItemStack} as a physical world object. Flour hosts may additionally
+ * carry two independent, ordered sack payloads; ordinary Grabby items retain the single-payload path.
  *
  * <p>The payload is stored and restored <em>opaquely</em>. This class never inspects what the item
  * is, never enumerates its components, and never rebuilds it from a registry ID. That is the whole
  * point: a future item property cannot become a data-loss bug here, because nothing here knows what
  * properties exist.
  *
- * <p>The stack is synced to clients because the renderer needs it. Provenance is synced in its
+ * <p>Every payload is synced to clients because the renderer needs it. Provenance is synced in its
  * redacted form, so the placer's UUID stays server-side.
  */
 public class GrabbyPlacedItemBlockEntity extends BlockEntity
@@ -33,10 +38,19 @@ public class GrabbyPlacedItemBlockEntity extends BlockEntity
     private static final String TAG_PAYLOAD = "Payload";
 
     private ItemStack payload = ItemStack.EMPTY;
+    // Bottom-to-top opaque extra sacks. Missing in old saves means exactly one Payload, never three.
+    private final List<ItemStack> additionalBags = new ArrayList<>();
     private GrabbyInstanceState grabbyState = GrabbyInstanceState.worldPlaced();
 
     public GrabbyPlacedItemBlockEntity(BlockPos pos, BlockState state) {
         super(GrabbyRegistry.PLACED_ITEM_BLOCK_ENTITY.get(), pos, state);
+    }
+
+    @Override public void onLoad() {
+        super.onLoad();
+        if (level instanceof net.minecraft.server.level.ServerLevel server
+                && payload.getItem() instanceof com.seggellion.britannia_mod.baking.FlourBagItem)
+            server.scheduleTick(worldPosition,getBlockState().getBlock(),1);
     }
 
     // ------------------------------------------------------------------
@@ -51,19 +65,37 @@ public class GrabbyPlacedItemBlockEntity extends BlockEntity
     @Override
     public void setGrabbyPayload(ItemStack payload) {
         this.payload = Objects.requireNonNull(payload, "payload").copy();
+        additionalBags.clear();
+        synchronise();
+    }
+
+    /** Defensive complete snapshots; individual components and flour identities are never merged. */
+    public List<ItemStack> flourBags() {
+        var result = new ArrayList<ItemStack>();
+        if (!payload.isEmpty()) result.add(payload.copy());
+        additionalBags.forEach(item -> result.add(item.copy()));
+        return List.copyOf(result);
+    }
+
+    public void setFlourBags(List<ItemStack> bags) {
+        if (bags.isEmpty() || bags.size()>3 || bags.stream().anyMatch(ItemStack::isEmpty))
+            throw new IllegalArgumentException("One to three complete bag payloads required");
+        payload = bags.getFirst().copy();
+        additionalBags.clear();
+        bags.stream().skip(1).forEach(item -> additionalBags.add(item.copy()));
         synchronise();
     }
 
     @Override
     public void detachGrabbyPayload() {
         this.payload = ItemStack.EMPTY;
+        additionalBags.clear();
         setChanged();
     }
 
     public net.minecraft.world.phys.AABB getRenderBoundingBox(){
         if(payload.getItem() instanceof com.seggellion.britannia_mod.baking.FlourBagItem)
-            return com.seggellion.britannia_mod.baking.FlourBagGeometry.shape(
-                    com.seggellion.britannia_mod.baking.BakingState.read(payload).orElse(null),
+            return com.seggellion.britannia_mod.baking.FlourBagGeometry.stackShape(flourBags(),
                     getBlockState().getValue(com.seggellion.britannia_mod.grabbyhands.block.GrabbyPlacedItemBlock.FACING)).bounds().move(worldPosition);
         return new net.minecraft.world.phys.AABB(worldPosition);
     }
@@ -133,11 +165,20 @@ public class GrabbyPlacedItemBlockEntity extends BlockEntity
         if (!payload.isEmpty()) {
             tag.put(TAG_PAYLOAD, payload.save(registries));
         }
+        if (!additionalBags.isEmpty()) {
+            var list = new ListTag();
+            additionalBags.forEach(item -> list.add(item.save(registries)));
+            tag.put("AdditionalFlourBags", list);
+        }
     }
 
     private void readPayload(CompoundTag tag, HolderLookup.Provider registries) {
         this.payload = tag.contains(TAG_PAYLOAD)
                 ? ItemStack.parse(registries, tag.getCompound(TAG_PAYLOAD)).orElse(ItemStack.EMPTY)
                 : ItemStack.EMPTY;
+        additionalBags.clear();
+        var list = tag.getList("AdditionalFlourBags", Tag.TAG_COMPOUND);
+        for (int i=0;i<list.size();i++)
+            ItemStack.parse(registries,list.getCompound(i)).filter(item -> !item.isEmpty()).ifPresent(additionalBags::add);
     }
 }

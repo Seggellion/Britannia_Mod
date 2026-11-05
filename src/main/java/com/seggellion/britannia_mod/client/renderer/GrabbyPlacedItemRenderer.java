@@ -50,12 +50,15 @@ public class GrabbyPlacedItemRenderer implements BlockEntityRenderer<GrabbyPlace
         }
 
         if(payload.getItem() instanceof com.seggellion.britannia_mod.baking.FlourBagItem){
-            poseStack.pushPose();try{
-                poseStack.translate(.5,.5,.5);
+            var bags=blockEntity.flourBags();
+            for(int i=0;i<bags.size();i++){
+                poseStack.pushPose();try{
+                poseStack.translate(.5,.5+i/3.0,.5);
                 poseStack.mulPose(Axis.YP.rotationDegrees(180-facingDegrees(blockEntity)));
-                itemRenderer.renderStatic(payload,ItemDisplayContext.NONE,packedLight,packedOverlay,poseStack,bufferSource,
+                itemRenderer.renderStatic(bags.get(i),ItemDisplayContext.NONE,packedLight,packedOverlay,poseStack,bufferSource,
                         blockEntity.getLevel(),(int)blockEntity.getBlockPos().asLong());
-            }finally{poseStack.popPose();}
+                }finally{poseStack.popPose();}
+            }
             return;
         }
 

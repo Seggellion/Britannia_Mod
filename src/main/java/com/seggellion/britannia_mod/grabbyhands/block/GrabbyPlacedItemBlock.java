@@ -68,8 +68,7 @@ public class GrabbyPlacedItemBlock extends HorizontalDirectionalBlock implements
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         var bag=com.seggellion.britannia_mod.baking.FlourBagService.bagAt(level,pos);
-        if(bag!=null)return com.seggellion.britannia_mod.baking.FlourBagGeometry.shape(
-                com.seggellion.britannia_mod.baking.BakingState.read(bag.grabbyPayload()).orElse(null),state.getValue(FACING));
+        if(bag!=null)return com.seggellion.britannia_mod.baking.FlourBagGeometry.stackShape(bag.flourBags(),state.getValue(FACING));
         return SHAPE;
     }
 

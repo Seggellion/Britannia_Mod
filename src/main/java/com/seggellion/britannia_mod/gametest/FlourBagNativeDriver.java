@@ -40,7 +40,7 @@ public final class FlourBagNativeDriver {
         com.mojang.logging.LogUtils.getLogger().info("FLOUR_NATIVE_EVENT client={} hand={} held={} canceled={} result={} claimed={}",event.getLevel().isClientSide,event.getHand(),event.getItemStack(),event.isCanceled(),event.getCancellationResult(),BowlEmptyingPressState.holdStartedThisPress(event.getEntity()));
     }
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
-        phase=System.getProperty("britannia.flourBagNativePhase","");if(phase.isEmpty()||phase.equals("multi")||done)return;
+        phase=System.getProperty("britannia.flourBagNativePhase","");if(phase.isEmpty()||phase.equals("multi")||phase.equals("shallow")||done)return;
         var mc=Minecraft.getInstance();if(mc.player==null||mc.level==null||mc.screen!=null||mc.getSingleplayerServer()==null)return;
         try{
             if(!started){
