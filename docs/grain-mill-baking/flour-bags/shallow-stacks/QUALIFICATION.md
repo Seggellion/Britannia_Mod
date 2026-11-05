@@ -2,6 +2,8 @@
 
 The correction is based on clean local patch-19 `6a5df99e1298baac8d636aba4b10d9c084d45a2a` in verified `tmp/medallion-patch19-port`. Isolated feature: `codex/patch19-shallow-flour-stacks` in the reused clean `tmp/flour-bags-malted-grits` worktree. Patch18 remains `92d2da37b059f6170cc6329333ffaaa4c7977f58` with13 preexisting untracked entries. Local Patch19 merge is authorized after the gates. No remote operation or deployment.
 
+**Feature qualified.** Final local merge and the real merged-HEAD artifact are verified separately in target `build/reports/flour-shallow-delivery.json`. The preceding artifact and failed attempts remain historical evidence.
+
 ## Geometry and world interactions
 
 Closed horizontal brown cloth sacks are exactly16/3 (5⅓) voxels high,19.02 long and12 deep, including modest checked horizontal overhang. The weighted flat base, bulging belly, narrower shoulders, matching top contact, gathered closed mouth and restrained folds are newly authored at this height. Closed UVs preserve consistent texel density. The brown atlas, editable opened model and all20 opened meshes are unchanged from the prior integrated tree. There are no labels, flour spills or reference-image billboards. [Editable sources](../../../../content/flour-bags/README.md), [independent mesh bounds and27 export hashes](evidence/assets.json).
@@ -42,11 +44,13 @@ Every2,989 production class and7,688 shipped resource is frozen in [the runtime 
 |Final native v3|PASS14 checks /6 directly reviewed originals; normal exit;3m46|
 |Final expanded world v4|PASS89/89, zero failures; final guard and both complete food loops;7m20|
 |Normal dedicated two-JVM restart|PASS both write/read probes, exact seven states plus packed mixed stack/player/drop, subsequent pickup/replacement/scoop, paused food/rest/water|
-|Final full units / clean feature package|Pending|
-|Authorized local integration / final HEAD package|Pending; final result belongs in generated target `build/reports/flour-shallow-delivery.json`|
+|Full units / clean feature package|PASS4,676 tests /582 suites, zero failures/errors,23 conditional skips; build/verifyDeployableJar/artifactIdentity3m20; all2,989 native classes and7,688 resources match|
+|Authorized local integration / final HEAD package|Final generated target `build/reports/flour-shallow-delivery.json` records actual merge, ancestry, final clean build and SHA256|
 
 The focused world checks cover mixed components,1/2/3/4 heights, side/top placement, one-top pickup, multi-open refusal, opened exclusions, actual host/update serialization, old singleton/partial migration, four-bag support cascade, canceled recovery, append veto/reentrant removal, equal-ID logical actors and concurrent/replayed use. The normal restart fixture additionally checks seven exact world/chest states including a legacy closed singleton and legacy partial, a packed mixed four-bag tower, actual playerdata and an actual saved ItemEntity, then pickup/replacement and one paid scoop after reboot.
 
 Earlier attempts remain evidence: world v1 lacked the new generated test structure; v2 had six side-face/old-fixture failures, corrected by bag-targeted append and explicit count assertions. Native v1 acquired all four height images but its pickup input/eye-height fixture failed. Native v2 did not qualify first placement. The final driver lets live crouch/aim and ordinary look packets settle before vanilla use, with dispatch ray diagnostics; all14 checks then pass. No failed attempt is represented as passing.
 
-[Final world report](evidence/world-v4.json) and [normal dedicated restart review](evidence/dedicated-restart/review.json) retain the actual results. The temporary drop-only entity tracking ticket was removed and queried absent. All QA clients/servers are normally stopped. Full units and clean source packaging execute on the upcoming feature commit before authorized local integration.
+[Final world report](evidence/world-v4.json) and [normal dedicated restart review](evidence/dedicated-restart/review.json) retain the actual results. The temporary drop-only entity tracking ticket was removed and queried absent. All QA clients/servers are normally stopped. Full units and clean source packaging now pass at the clean feature source below. The authorized integration and rebuilt final artifact are sealed in the target delivery receipt.
+
+Clean feature source: `af4661c3bd5a58b2bbc14f417fe45d7fb4ab4dbe`. [Package audit](evidence/feature-package.json), [full units and all conditional skips](evidence/feature-units.json), [complete build log](evidence/feature-build.txt.gz). Historical feature JAR:38,356,649 bytes, SHA256 `141a99acd18319c97f746da9414e081efac325649928b1155ba3ff0ebd29d177`; this is superseded by the real final merged-HEAD artifact. This qualification-record commit changes only documentation/evidence, not production bytes or assets.
