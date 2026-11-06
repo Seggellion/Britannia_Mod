@@ -208,16 +208,155 @@ public final class QuestAuthorityAttestationGameTests {
         awaitSupersededRecovery(helper, endpoint, requests, sessions, client, dropStopping, 0);
     }
 
-    @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_deferred_superseded", timeoutTicks = 1200)
-    public static void supersededSessionClearsDeferredReloadLifecycle(GameTestHelper helper) {
+    private static final String OLD_EPOCH = "11111111-2222-4333-8444-555555555555";
+    private static final String NEW_EPOCH = "22222222-3333-4444-8555-666666666666";
+
+    /**
+     * Review P2 798338db99ae (D-0169): the caller asks for ONE reload. Its fence response is lost, so the wait times out
+     * and the reload is deferred (r3 section 9.2 policy P1). The fence's retry then meets session_superseded. The
+     * replacement epoch must fence that same reload first, resume it by itself exactly once, and only then attest, with
+     * no fence failure carried over. The replacement fence's first response is also lost and a heartbeat then forces a
+     * duplicate acknowledgement, and neither may resume the reload again. The test never calls beforeDatapackReload a
+     * second time.
+     */
+    @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_deferred_superseded", timeoutTicks = 1600)
+    public static void supersededSessionResumesTheTimedOutReloadExactlyOnce(GameTestHelper helper) {
         List<Captured> requests = new CopyOnWriteArrayList<>();
         AtomicInteger sessions = new AtomicInteger();
-        AtomicInteger reloadAttempts = new AtomicInteger();
+        AtomicInteger oldFences = new AtomicInteger();
+        AtomicInteger newFences = new AtomicInteger();
+        HttpServer endpoint = supersessionEndpoint(requests, sessions, (session, attempt) -> {
+            if (session == 1) return attempt == 1 ? DROP : SUPERSEDED;   // lost, then the epoch is dead
+            return attempt == 1 ? DROP : ACK;                            // lost once in the new epoch too
+        }, oldFences, newFences);
+        var server = helper.getLevel().getServer();
+        QuestAuthorityAttestationService.startForGameTesting(server, supersessionClient(endpoint));
+        awaitCondition(helper, endpoint, "initial attestation missing", 400,
+                () -> QuestAuthorityAttestationService.admissionsAllowed(server), () -> {
+            CompletableFuture<Boolean> fence = QuestAuthorityAttestationService.beforeDatapackReload(server);
+            awaitCondition(helper, endpoint, "the lost fence never timed out", 400, fence::isDone, () -> {
+                check(!Boolean.TRUE.equals(fence.join()), "an unacknowledged fence opened");
+                awaitCondition(helper, endpoint, "the replacement fence was never acknowledged", 800,
+                        () -> QuestAuthorityAttestationService.reloadCountsForTest(server).resumedReloads() >= 1, () -> {
+                    // A late heartbeat reports Rails one envelope ahead of nothing new: an immediate retry of the
+                    // latest envelope, i.e. a duplicate acknowledgement of the replacement fence.
+                    QuestAuthorityAttestationService.heartbeatResponse(server, false, 1L);
+                    awaitCondition(helper, endpoint, "the resumed reload did not re-attest the new epoch", 800,
+                            () -> QuestAuthorityAttestationService.admissionsAllowed(server)
+                                    && epochEnvelopes(requests, NEW_EPOCH, "attested") > 0, () ->
+                            helper.runAfterDelay(40, () -> {
+                                var counts = QuestAuthorityAttestationService.reloadCountsForTest(server);
+                                check(counts.fenceRequests() == 1, "the caller's reload was requested more than once: "
+                                        + counts);
+                                check(counts.resumedReloads() == 1, "the owed reload was not resumed exactly once: "
+                                        + counts);
+                                check(counts.fencedReloadsApplied() == 1, "the reload was not applied exactly once "
+                                        + "under an acknowledged fence: " + counts);
+                                assertReplacementEpoch(requests, sessions, oldFences, newFences, 2);
+                                check(replacementDuplicates(requests) >= 1, "the heartbeat did not force a duplicate "
+                                        + "acknowledgement of the replacement epoch's latest envelope");
+                                cleanup(helper, endpoint);
+                                helper.succeed();
+                            }));
+                });
+            });
+        });
+    }
+
+    /**
+     * The same supersession while the caller is still inside its fence wait: the replacement epoch's acknowledged
+     * fence answers that wait with true, so the caller performs its own reload once and the service resumes none.
+     */
+    @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_waiting_superseded", timeoutTicks = 1200)
+    public static void supersededSessionAnswersAWaitingReloadUnderTheNewEpoch(GameTestHelper helper) {
+        List<Captured> requests = new CopyOnWriteArrayList<>();
+        AtomicInteger sessions = new AtomicInteger();
+        AtomicInteger oldFences = new AtomicInteger();
+        AtomicInteger newFences = new AtomicInteger();
+        HttpServer endpoint = supersessionEndpoint(requests, sessions,
+                (session, attempt) -> session == 1 ? SUPERSEDED : ACK, oldFences, newFences);
+        var server = helper.getLevel().getServer();
+        QuestAuthorityAttestationService.startForGameTesting(server, supersessionClient(endpoint), 10_000L);
+        awaitCondition(helper, endpoint, "initial attestation missing", 400,
+                () -> QuestAuthorityAttestationService.admissionsAllowed(server), () -> {
+            CompletableFuture<Boolean> fence = QuestAuthorityAttestationService.beforeDatapackReload(server);
+            awaitCondition(helper, endpoint, "the waiting fence was never answered", 400, fence::isDone, () -> {
+                check(Boolean.TRUE.equals(fence.join()), "the replacement epoch did not open the waiting caller's fence");
+                check(sessions.get() == 2, "the waiting fence was answered before the replacement epoch existed");
+                // The caller now performs its reload, as the reload listener does after the barrier.
+                QuestAuthorityAttestationService.datapacksReloaded(server);
+                awaitCondition(helper, endpoint, "the waiting caller's reload did not re-attest", 800,
+                        () -> QuestAuthorityAttestationService.admissionsAllowed(server)
+                                && epochEnvelopes(requests, NEW_EPOCH, "attested") > 0, () ->
+                        helper.runAfterDelay(40, () -> {
+                            var counts = QuestAuthorityAttestationService.reloadCountsForTest(server);
+                            check(counts.fenceRequests() == 1, "the caller's reload was requested more than once: "
+                                    + counts);
+                            check(counts.resumedReloads() == 0, "a reload was resumed for a caller that performed "
+                                    + "its own: " + counts);
+                            check(counts.fencedReloadsApplied() == 1, "the reload was not applied exactly once: "
+                                    + counts);
+                            assertReplacementEpoch(requests, sessions, oldFences, newFences, 1);
+                            cleanup(helper, endpoint);
+                            helper.succeed();
+                        }));
+            });
+        });
+    }
+
+    /**
+     * The caller is still waiting when the epoch is superseded, and its wait then times out under the replacement
+     * epoch, before the replacement fence is acknowledged. That timeout is the dead epoch's fence wait: it defers the
+     * reload, which the replacement fence then resumes once, and it is never reported as fence_unacknowledged.
+     */
+    @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_late_timeout_superseded", timeoutTicks = 1600)
+    public static void aFenceWaitThatTimesOutAfterSupersessionIsResumedOnceWithoutAFailure(GameTestHelper helper) {
+        List<Captured> requests = new CopyOnWriteArrayList<>();
+        AtomicInteger sessions = new AtomicInteger();
+        AtomicInteger oldFences = new AtomicInteger();
+        AtomicInteger newFences = new AtomicInteger();
+        HttpServer endpoint = supersessionEndpoint(requests, sessions,
+                (session, attempt) -> session == 1 ? SUPERSEDED : attempt <= 3 ? DROP : ACK, oldFences, newFences);
+        var server = helper.getLevel().getServer();
+        QuestAuthorityAttestationService.startForGameTesting(server, supersessionClient(endpoint), 1_500L);
+        awaitCondition(helper, endpoint, "initial attestation missing", 400,
+                () -> QuestAuthorityAttestationService.admissionsAllowed(server), () -> {
+            CompletableFuture<Boolean> fence = QuestAuthorityAttestationService.beforeDatapackReload(server);
+            awaitCondition(helper, endpoint, "the fence wait never ended", 400, fence::isDone, () -> {
+                check(!Boolean.TRUE.equals(fence.join()), "an unacknowledged fence opened");
+                check(sessions.get() == 2 && newFences.get() < 4,
+                        "the wait did not time out under the replacement epoch before its fence was acknowledged");
+                awaitCondition(helper, endpoint, "the deferred reload did not re-attest the new epoch", 1000,
+                        () -> QuestAuthorityAttestationService.admissionsAllowed(server)
+                                && epochEnvelopes(requests, NEW_EPOCH, "attested") > 0, () ->
+                        helper.runAfterDelay(40, () -> {
+                            var counts = QuestAuthorityAttestationService.reloadCountsForTest(server);
+                            check(counts.fenceRequests() == 1 && counts.resumedReloads() == 1
+                                    && counts.fencedReloadsApplied() == 1, "expected one request, one resumed and "
+                                    + "one applied reload: " + counts);
+                            assertReplacementEpoch(requests, sessions, oldFences, newFences, 4);
+                            cleanup(helper, endpoint);
+                            helper.succeed();
+                        }));
+            });
+        });
+    }
+
+    private static final int DROP = 0;
+    private static final int SUPERSEDED = 1;
+    private static final int ACK = 2;
+
+    private interface FenceReply {
+        int reply(int session, int attempt);
+    }
+
+    private static HttpServer supersessionEndpoint(List<Captured> requests, AtomicInteger sessions, FenceReply fences,
+                                                   AtomicInteger oldFences, AtomicInteger newFences) {
         HttpServer endpoint;
         try {
             endpoint = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         } catch (java.io.IOException failure) {
-            throw new GameTestAssertException("deferred supersession endpoint: " + failure.getMessage());
+            throw new GameTestAssertException("supersession endpoint: " + failure.getMessage());
         }
         endpoint.createContext("/", exchange -> {
             Map<String, String> headers = new java.util.HashMap<>();
@@ -226,138 +365,100 @@ public final class QuestAuthorityAttestationGameTests {
                     headers, exchange.getRequestBody().readAllBytes());
             requests.add(captured);
             int status = 200;
-            byte[] response;
+            byte[] response = "{\"latest\":true}".getBytes(StandardCharsets.UTF_8);
             if (captured.path().endsWith("/sessions")) {
                 int epoch = sessions.incrementAndGet();
-                String id = epoch == 1 ? "11111111-2222-4333-8444-555555555555"
-                        : "22222222-3333-4444-8555-666666666666";
-                response = ("{\"session_id\":\"" + id + "\",\"epoch\":" + epoch + "}")
+                response = ("{\"session_id\":\"" + (epoch == 1 ? OLD_EPOCH : NEW_EPOCH) + "\",\"epoch\":" + epoch + "}")
                         .getBytes(StandardCharsets.UTF_8);
             } else if (captured.method().equals("GET")) {
                 response = LOCATION_MANIFEST;
             } else if ("reloading".equals(envelopeStatus(captured))) {
-                int attempt = reloadAttempts.incrementAndGet();
-                if (attempt == 1) {
-                    exchange.close();
+                boolean old = OLD_EPOCH.equals(envelope(captured).get("session_id").getAsString());
+                int attempt = (old ? oldFences : newFences).incrementAndGet();
+                int reply = fences.reply(old ? 1 : 2, attempt);
+                if (reply == DROP) {
+                    exchange.close(); // Rails committed, but the acknowledgement is lost.
                     return;
                 }
-                if (attempt == 2) {
+                if (reply == SUPERSEDED) {
                     status = 409;
                     response = "{\"error\":\"session_superseded\"}".getBytes(StandardCharsets.UTF_8);
-                } else {
-                    response = "{\"latest\":true}".getBytes(StandardCharsets.UTF_8);
                 }
-            } else {
-                response = "{\"latest\":true}".getBytes(StandardCharsets.UTF_8);
             }
             exchange.sendResponseHeaders(status, response.length);
             exchange.getResponseBody().write(response);
             exchange.close();
         });
         endpoint.start();
-        var server = helper.getLevel().getServer();
+        return endpoint;
+    }
+
+    private static QuestAuthorityAttestationClient supersessionClient(HttpServer endpoint) {
         ServerCredentials credentials = ServerCredentials.forGameTesting(
                 URI.create("http://127.0.0.1:" + endpoint.getAddress().getPort()), UUID.randomUUID(),
-                "Authority Deferred Supersession GameTest Shard");
-        QuestAuthorityAttestationClient client = new QuestAuthorityAttestationClient(
-                ignored -> Optional.of(credentials),
+                "Authority Supersession Reload GameTest Shard");
+        return new QuestAuthorityAttestationClient(ignored -> Optional.of(credentials),
                 com.seggellion.britannia_mod.server.http.ServerHttpExecutor::submit,
                 com.seggellion.britannia_mod.server.http.CancellableHttpRequest::new);
-        QuestAuthorityAttestationService.startForGameTesting(server, client);
-        awaitInitialAttestationForDeferredSupersession(helper, endpoint, requests, sessions, reloadAttempts, 0);
     }
 
-    private static void awaitInitialAttestationForDeferredSupersession(
-            GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
-            AtomicInteger sessions, AtomicInteger reloadAttempts, int attempts) {
-        if (attempts > 400) failLifecycle(helper, endpoint, "initial deferred-supersession attestation missing");
-        var server = helper.getLevel().getServer();
-        if (!QuestAuthorityAttestationService.admissionsAllowed(server)) {
-            helper.runAfterDelay(1, () -> awaitInitialAttestationForDeferredSupersession(
-                    helper, endpoint, requests, sessions, reloadAttempts, attempts + 1));
-            return;
-        }
-        CompletableFuture<Boolean> fence = QuestAuthorityAttestationService.beforeDatapackReload(server);
-        awaitDeferredFenceSupersession(helper, endpoint, requests, sessions, reloadAttempts, fence, 0);
+    private static void awaitCondition(GameTestHelper helper, HttpServer endpoint, String failure, int limit,
+                                       java.util.function.BooleanSupplier ready, Runnable then) {
+        awaitCondition(helper, endpoint, failure, limit, ready, then, 0);
     }
 
-    private static void awaitDeferredFenceSupersession(
-            GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
-            AtomicInteger sessions, AtomicInteger reloadAttempts, CompletableFuture<Boolean> fence, int attempts) {
-        if (attempts > 400) failLifecycle(helper, endpoint, "reload fence did not defer before supersession");
-        if (!fence.isDone()) {
-            helper.runAfterDelay(1, () -> awaitDeferredFenceSupersession(
-                    helper, endpoint, requests, sessions, reloadAttempts, fence, attempts + 1));
-            return;
-        }
-        check(!Boolean.TRUE.equals(fence.join()), "lost reload fence unexpectedly opened");
+    private static void awaitCondition(GameTestHelper helper, HttpServer endpoint, String failure, int limit,
+                                       java.util.function.BooleanSupplier ready, Runnable then, int attempts) {
         QuestAuthorityAttestationService.tick(helper.getLevel().getServer());
-        awaitCleanReplacementEpoch(helper, endpoint, requests, sessions, reloadAttempts, 0);
-    }
-
-    private static void awaitCleanReplacementEpoch(
-            GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
-            AtomicInteger sessions, AtomicInteger reloadAttempts, int attempts) {
-        if (attempts > 400) failLifecycle(helper, endpoint, "deferred supersession did not open a clean epoch");
-        var server = helper.getLevel().getServer();
-        QuestAuthorityAttestationService.tick(server);
-        if (sessions.get() < 2 || !QuestAuthorityAttestationService.admissionsAllowed(server)) {
-            helper.runAfterDelay(1, () -> awaitCleanReplacementEpoch(
-                    helper, endpoint, requests, sessions, reloadAttempts, attempts + 1));
+        if (ready.getAsBoolean()) {
+            then.run();
             return;
         }
-        check(sessions.get() == 2, "deferred supersession opened more than one replacement epoch");
-        check(reloadAttempts.get() == 2, "old reload envelope was not retried exactly once before supersession");
+        if (attempts > limit) failLifecycle(helper, endpoint, failure);
+        helper.runAfterDelay(1, () -> awaitCondition(helper, endpoint, failure, limit, ready, then, attempts + 1));
+    }
+
+    /** Replacement-epoch envelope submissions beyond one per (status, sequence): retried or re-acknowledged bytes. */
+    private static long replacementDuplicates(List<Captured> requests) {
+        List<JsonObject> replacement = requests.stream().map(QuestAuthorityAttestationGameTests::envelopeOrNull)
+                .filter(java.util.Objects::nonNull)
+                .filter(envelope -> NEW_EPOCH.equals(envelope.get("session_id").getAsString())).toList();
+        long distinct = replacement.stream().map(envelope -> envelope.get("status").getAsString() + "/"
+                + envelope.get("sequence").getAsLong()).distinct().count();
+        // The lost first fence submission is one expected retry; anything beyond it is the forced duplicate.
+        return replacement.size() - distinct - 1;
+    }
+
+    private static long epochEnvelopes(List<Captured> requests, String session, String status) {
+        return requests.stream().map(QuestAuthorityAttestationGameTests::envelopeOrNull)
+                .filter(java.util.Objects::nonNull)
+                .filter(envelope -> session.equals(envelope.get("session_id").getAsString()))
+                .filter(envelope -> status.equals(envelope.get("status").getAsString())).count();
+    }
+
+    /** One replacement epoch whose first envelope is the reloading fence, then attested; no fence failure anywhere. */
+    private static void assertReplacementEpoch(List<Captured> requests, AtomicInteger sessions,
+                                               AtomicInteger oldFences, AtomicInteger newFences, int newFenceMinimum) {
+        check(sessions.get() == 2, "expected exactly one replacement epoch, saw " + sessions.get() + " sessions");
         List<JsonObject> envelopes = requests.stream().map(QuestAuthorityAttestationGameTests::envelopeOrNull)
                 .filter(java.util.Objects::nonNull).toList();
         check(envelopes.stream().noneMatch(envelope -> "failed".equals(envelope.get("status").getAsString())),
-                "replacement epoch inherited a stale fence failure");
-        check(envelopes.stream().filter(envelope -> "reloading".equals(envelope.get("status").getAsString()))
-                        .allMatch(envelope -> "11111111-2222-4333-8444-555555555555".equals(
-                                envelope.get("session_id").getAsString())),
-                "replacement epoch inherited the old deferred reload");
-        CompletableFuture<Boolean> replacementFence = QuestAuthorityAttestationService.beforeDatapackReload(server);
-        awaitReplacementFence(helper, endpoint, requests, sessions, reloadAttempts, replacementFence, 0);
-    }
-
-    private static void awaitReplacementFence(
-            GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
-            AtomicInteger sessions, AtomicInteger reloadAttempts,
-            CompletableFuture<Boolean> replacementFence, int attempts) {
-        if (attempts > 400) failLifecycle(helper, endpoint, "replacement epoch reload fence was not acknowledged");
-        if (!replacementFence.isDone()) {
-            helper.runAfterDelay(1, () -> awaitReplacementFence(
-                    helper, endpoint, requests, sessions, reloadAttempts, replacementFence, attempts + 1));
-            return;
-        }
-        check(Boolean.TRUE.equals(replacementFence.join()), "replacement epoch reload fence was rejected");
-        check(reloadAttempts.get() == 3, "replacement epoch did not send exactly one fresh reload fence");
-        check(requests.stream().map(QuestAuthorityAttestationGameTests::envelopeOrNull)
-                        .filter(java.util.Objects::nonNull)
-                        .noneMatch(envelope -> "failed".equals(envelope.get("status").getAsString())),
-                "replacement fence emitted the old epoch's fence_unacknowledged failure");
-        QuestAuthorityAttestationService.datapacksReloaded(helper.getLevel().getServer());
-        awaitReplacementReattestation(helper, endpoint, requests, sessions, 0);
-    }
-
-    private static void awaitReplacementReattestation(
-            GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
-            AtomicInteger sessions, int attempts) {
-        if (attempts > 400) failLifecycle(helper, endpoint, "replacement epoch did not re-attest after reload");
-        long replacementAttestations = requests.stream().map(QuestAuthorityAttestationGameTests::envelopeOrNull)
-                .filter(java.util.Objects::nonNull)
-                .filter(envelope -> "attested".equals(envelope.get("status").getAsString()))
-                .filter(envelope -> "22222222-3333-4444-8555-666666666666".equals(
-                        envelope.get("session_id").getAsString())).count();
-        if (replacementAttestations < 2 || !QuestAuthorityAttestationService.admissionsAllowed(
-                helper.getLevel().getServer())) {
-            helper.runAfterDelay(1, () -> awaitReplacementReattestation(
-                    helper, endpoint, requests, sessions, attempts + 1));
-            return;
-        }
-        check(sessions.get() == 2, "replacement reload unexpectedly opened another session");
-        cleanup(helper, endpoint);
-        helper.succeed();
+                "a fence failure was reported (the dead epoch's timeout leaked into the new epoch)");
+        List<JsonObject> replacement = envelopes.stream()
+                .filter(envelope -> NEW_EPOCH.equals(envelope.get("session_id").getAsString())).toList();
+        check(!replacement.isEmpty() && "reloading".equals(replacement.getFirst().get("status").getAsString())
+                        && replacement.getFirst().get("sequence").getAsLong() == 1L,
+                "the replacement epoch did not fence the owed reload first");
+        check(replacement.stream().filter(envelope -> "reloading".equals(envelope.get("status").getAsString()))
+                        .allMatch(envelope -> envelope.get("sequence").getAsLong() == 1L),
+                "the replacement epoch fenced more than one reload");
+        check(newFences.get() >= newFenceMinimum, "the replacement fence was not exercised as planned: "
+                + newFences.get() + " submissions");
+        check(oldFences.get() >= 1, "the original epoch never fenced the caller's reload");
+        long firstAttested = replacement.stream().filter(envelope -> "attested".equals(envelope.get("status").getAsString()))
+                .mapToLong(envelope -> envelope.get("sequence").getAsLong()).min().orElse(0L);
+        check(firstAttested == 2L, "the replacement epoch did not attest immediately after its fence, sequence "
+                + firstAttested);
     }
 
     private static void awaitSupersededRecovery(GameTestHelper helper, HttpServer endpoint, List<Captured> requests,

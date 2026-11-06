@@ -52,6 +52,33 @@ class QuestAuthorityLifecycleTest {
     }
 
     @Test
+    void aReplacementEpochCarriesOnlyTheOwedReload() {
+        var timedOut = new QuestAuthorityAttestationService.ReloadLifecycle();
+        timedOut.deferred = true;
+        timedOut.fenceFailurePending = true;
+        timedOut.resumeAfterFailure = true;
+        timedOut.permit = true;
+        timedOut.authorized = true;
+        timedOut.captureAfterAcknowledgement = true;
+        assertTrue(timedOut.carryIntoReplacementSession(false), "a deferred reload is owed to the new epoch");
+        assertTrue(timedOut.deferred, "it stays deferred so the new fence's acknowledgement resumes it once");
+        assertFalse(timedOut.fenceFailurePending, "the old fence timeout is never reported in the new epoch");
+        assertFalse(timedOut.resumeAfterFailure);
+        assertFalse(timedOut.permit);
+        assertFalse(timedOut.authorized);
+        assertFalse(timedOut.captureAfterAcknowledgement);
+
+        var waiting = new QuestAuthorityAttestationService.ReloadLifecycle();
+        assertTrue(waiting.carryIntoReplacementSession(true), "a caller still waiting is answered by the new fence");
+        assertFalse(waiting.deferred, "a waiting caller performs its own reload; nothing is resumed for it");
+
+        var idle = new QuestAuthorityAttestationService.ReloadLifecycle();
+        idle.captureAfterAcknowledgement = true;
+        assertFalse(idle.carryIntoReplacementSession(false), "no reload is invented when none was requested");
+        assertFalse(idle.captureAfterAcknowledgement);
+    }
+
+    @Test
     void replacementEpochClearsEveryReloadLifecycleFlag() {
         var reload = new QuestAuthorityAttestationService.ReloadLifecycle();
         reload.deferred = true;

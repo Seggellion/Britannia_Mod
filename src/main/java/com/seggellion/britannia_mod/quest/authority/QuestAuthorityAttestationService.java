@@ -47,8 +47,15 @@ public final class QuestAuthorityAttestationService {
     /** GameTest seam: production still obtains credentials only from ServerAuthRegistry. */
     public static synchronized void startForGameTesting(MinecraftServer server,
                                                         QuestAuthorityAttestationClient client) {
+        startForGameTesting(server, client, 100L);
+    }
+
+    /** GameTest seam with an explicit fence wait; production always uses {@link #RELOAD_FENCE_TIMEOUT_SECONDS}. */
+    public static synchronized void startForGameTesting(MinecraftServer server,
+                                                        QuestAuthorityAttestationClient client,
+                                                        long reloadFenceTimeoutMillis) {
         stop(server);
-        State state = new State(server, Objects.requireNonNull(client), 100L);
+        State state = new State(server, Objects.requireNonNull(client), reloadFenceTimeoutMillis);
         STATES.put(server, state);
         state.openSession();
     }
@@ -131,6 +138,18 @@ public final class QuestAuthorityAttestationService {
         return STATES.containsKey(server);
     }
 
+    /**
+     * How many reloads callers asked to fence, how many deferred reloads the service itself resumed, and how many
+     * reloads were applied under an acknowledged fence. Read by GameTests to prove exactly-once recovery.
+     */
+    public record ReloadCounts(int fenceRequests, int resumedReloads, int fencedReloadsApplied) {}
+
+    public static synchronized ReloadCounts reloadCountsForTest(MinecraftServer server) {
+        State state = STATES.get(server);
+        return state == null ? new ReloadCounts(0, 0, 0)
+                : new ReloadCounts(state.fenceRequests, state.resumedReloads, state.fencedReloadsApplied);
+    }
+
     private static final class State {
         private final MinecraftServer server;
         private final QuestAuthorityAttestationClient client;
@@ -157,6 +176,13 @@ public final class QuestAuthorityAttestationService {
         private String acknowledgedStatus;
         private String acknowledgedContentDigest;
         private boolean heartbeatRecoveryPending;
+        /** Incremented when a superseded session is replaced; a fence wait belongs to the epoch it started in. */
+        private long epoch;
+        /** The replacement epoch owes a caller's reload, so its first envelope is the reloading fence. */
+        private boolean replacementFenceOwed;
+        private int fenceRequests;
+        private int resumedReloads;
+        private int fencedReloadsApplied;
 
         private State(MinecraftServer server, QuestAuthorityAttestationClient client,
                       long reloadFenceTimeoutMillis) {
@@ -188,6 +214,17 @@ public final class QuestAuthorityAttestationService {
                             latestCanonical = null;
                             latestCompressed = null;
                             acknowledgedSequence = 0L;
+                            if (replacementFenceOwed) {
+                                // r3 section 9.2 policy P1: the owed reload keeps the local fence until a re-sent
+                                // reloading is acknowledged, now in this epoch; the reload follows, then attested.
+                                replacementFenceOwed = false;
+                                if (reloadAcknowledgement == null || reloadAcknowledgement.isDone()) {
+                                    reloadAcknowledgement = new CompletableFuture<>();
+                                }
+                                sendNew(QuestAuthorityEvidence.status(sessionId, ++sequence, "reloading"),
+                                        "reloading", null);
+                                return;
+                            }
                             captureAndAttest();
                             return;
                         } catch (RuntimeException malformed) {
@@ -247,6 +284,7 @@ public final class QuestAuthorityAttestationService {
                 reload.authorized = true;
                 return CompletableFuture.completedFuture(true);
             }
+            fenceRequests++;
             if (sessionId == null) return CompletableFuture.completedFuture(false);
             if (reloadAcknowledgement == null || reloadAcknowledgement.isDone()) {
                 reloadAcknowledgement = new CompletableFuture<>();
@@ -254,11 +292,13 @@ public final class QuestAuthorityAttestationService {
                 sendNew(envelope, "reloading", null);
             }
             CompletableFuture<Boolean> waiting = reloadAcknowledgement;
+            long fencedEpoch = epoch;
             CompletableFuture<Boolean> timeout = CompletableFuture.supplyAsync(() -> {
                 synchronized (QuestAuthorityAttestationService.class) {
                     if (!waiting.isDone()) {
                         reload.deferred = true;
-                        reload.fenceFailurePending = true;
+                        // A fence that timed out in an epoch since superseded is not this epoch's failure.
+                        if (fencedEpoch == epoch) reload.fenceFailurePending = true;
                         retryAtNanos = System.nanoTime();
                         return false;
                     }
@@ -273,6 +313,7 @@ public final class QuestAuthorityAttestationService {
             acceptedManifest = null;
             if (reload.authorized) {
                 reload.authorized = false;
+                fencedReloadsApplied++;
                 captureAndAttest();
                 return;
             }
@@ -361,12 +402,16 @@ public final class QuestAuthorityAttestationService {
             acknowledgedSequence = 0L;
             acknowledgedStatus = null;
             acknowledgedContentDigest = null;
-            reload.resetForReplacementSession();
+            // A caller still waiting on the dead epoch's fence keeps waiting: the replacement epoch's fence answers
+            // it. A caller whose wait already timed out left the reload deferred, and that is resumed after the
+            // replacement fence. Either way the reload is owed, and nothing else of the dead epoch's lifecycle is kept.
+            boolean callerWaiting = reloadAcknowledgement != null && !reloadAcknowledgement.isDone();
+            epoch++;
+            replacementFenceOwed = reload.carryIntoReplacementSession(callerWaiting);
             heartbeatRecoveryPending = false;
             retryAtNanos = Long.MAX_VALUE;
-            if (reloadAcknowledgement != null) reloadAcknowledgement.complete(false);
+            if (!callerWaiting) reloadAcknowledgement = null;
             if (stopAcknowledgement != null) stopAcknowledgement.complete(false);
-            reloadAcknowledgement = null;
             stopAcknowledgement = null;
             openSession();
         }
@@ -395,6 +440,7 @@ public final class QuestAuthorityAttestationService {
                     reload.deferred = false;
                     reload.permit = true;
                     reload.authorized = false;
+                    resumedReloads++;
                     var packs = server.getPackRepository().getSelectedPacks().stream().map(pack -> pack.getId()).toList();
                     server.execute(() -> server.reloadResources(packs));
                 }
@@ -499,7 +545,10 @@ public final class QuestAuthorityAttestationService {
         }
     }
 
-    /** Reload state belongs to one attestation epoch and is discarded when that epoch is superseded. */
+    /**
+     * Reload state belongs to one attestation epoch. When that epoch is superseded only one fact survives it: that a
+     * caller's reload is still owed (r3 section 9.2 policy P1). Everything else is discarded.
+     */
     static final class ReloadLifecycle {
         boolean deferred;
         boolean fenceFailurePending;
@@ -515,6 +564,19 @@ public final class QuestAuthorityAttestationService {
             permit = false;
             authorized = false;
             captureAfterAcknowledgement = false;
+        }
+
+        /**
+         * Clears the superseded epoch's fence state and reports whether the replacement epoch owes a reload: one
+         * deferred after its fence timed out (kept deferred, so it is resumed once the new fence is acknowledged), or
+         * one whose caller is still waiting (its wait is answered by the new fence). The old fence failure, the
+         * resume-after-failure step, an unconsumed permit and an authorization never cross epochs.
+         */
+        boolean carryIntoReplacementSession(boolean callerWaiting) {
+            boolean deferredReload = deferred;
+            resetForReplacementSession();
+            deferred = deferredReload;
+            return deferredReload || callerWaiting;
         }
     }
 }
