@@ -106,22 +106,30 @@ public final class QuestAuthoritySnapshot {
         var serializerKey = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
         if (serializerKey == null) throw new IllegalStateException("unregistered recipe serializer");
         String serializer = requireNamespacedId(serializerKey.toString(), "recipe serializer");
-        JsonObject entry = new JsonObject();
-        entry.addProperty("id", id);
-        entry.addProperty("serializer", serializer);
         try {
             if (recipe.isSpecial() || serializer.equals("minecraft:smithing_trim")
                     || serializer.equals("minecraft:crafting_decorated_pot")) {
                 throw new UnsupportedRecipe("special_serializer");
             }
             if (!SUPPORTED_SERIALIZERS.contains(serializer)) throw new UnsupportedRecipe("unknown_serializer");
-            entry.addProperty("support", "supported");
-            addShape(entry, serializer, recipe, registries);
-            entry.add("output", output(recipe, registries));
+            // Built whole or not at all: a behavior field written before a later field fails must never reach an
+            // unsupported entry (contract v1 r3 section 4.3; Rails' parser rejects the envelope for any extra key).
+            JsonObject supported = recipeHeader(id, serializer, "supported");
+            addShape(supported, serializer, recipe, registries);
+            supported.add("output", output(recipe, registries));
+            return supported;
         } catch (UnsupportedRecipe unsupported) {
-            entry.addProperty("support", "unsupported");
+            JsonObject entry = recipeHeader(id, serializer, "unsupported");
             entry.addProperty("unsupported_reason", unsupported.safeCode);
+            return entry;
         }
+    }
+
+    private static JsonObject recipeHeader(String id, String serializer, String support) {
+        JsonObject entry = new JsonObject();
+        entry.addProperty("id", id);
+        entry.addProperty("serializer", serializer);
+        entry.addProperty("support", support);
         return entry;
     }
 
@@ -164,6 +172,9 @@ public final class QuestAuthoritySnapshot {
             }
             case "minecraft:smithing_transform" -> {
                 if (!(recipe instanceof SmithingTransformRecipe)) throw new UnsupportedRecipe("unknown_serializer");
+                // The recipe codec cannot encode an empty result, which would misreport empty_output as
+                // custom_ingredient. Settle the output's own reason first.
+                output(recipe, registries);
                 RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, registries);
                 JsonObject encoded = Recipe.CODEC.encodeStart(ops, recipe).result()
                         .orElseThrow(() -> new UnsupportedRecipe("custom_ingredient")).getAsJsonObject();

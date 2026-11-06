@@ -782,6 +782,13 @@ public final class QuestAuthorityAttestationGameTests {
             check(recipe.getAsJsonArray("entries").asList().stream()
                             .map(value -> value.getAsJsonObject()).allMatch(QuestAuthorityAttestationGameTests::validRecipeEntry),
                     "a live recipe violated the closed recipe contract");
+            check(!validRecipeEntry(com.google.gson.JsonParser.parseString("{\"id\":\"minecraft:probe\","
+                            + "\"serializer\":\"minecraft:crafting_shaped\",\"support\":\"unsupported\","
+                            + "\"unsupported_reason\":\"output_components\",\"shape\":{}}").getAsJsonObject())
+                            && !validRecipeEntry(com.google.gson.JsonParser.parseString("{\"id\":\"minecraft:probe\","
+                            + "\"serializer\":\"minecraft:crafting_shapeless\",\"support\":\"supported\","
+                            + "\"output\":{},\"inputs\":[],\"shape\":{}}").getAsJsonObject()),
+                    "the recipe validator accepted a field outside the closed contract");
             check(hasUnsupported(recipe, "britannia_mod:plaster_from_limestone")
                             && hasUnsupported(recipe, "britannia_mod:stone_from_cobblestone"),
                     "graded-stone dynamic recipes were asserted as ordinary fixed behavior");
@@ -829,12 +836,23 @@ public final class QuestAuthorityAttestationGameTests {
                         && entry.get("support").getAsString().equals("unsupported"));
     }
 
+    /** The closed key sets of contract v1 r3 section 4.3, as Rails' QuestAuthority::Envelope enforces them. */
+    private static final java.util.Map<String, String> RECIPE_BEHAVIOR_FIELD = java.util.Map.of(
+            "minecraft:crafting_shaped", "shape", "minecraft:crafting_shapeless", "inputs",
+            "minecraft:smelting", "inputs", "minecraft:blasting", "inputs", "minecraft:smoking", "inputs",
+            "minecraft:campfire_cooking", "inputs", "minecraft:stonecutting", "inputs",
+            "minecraft:smithing_transform", "roles");
+
     private static boolean validRecipeEntry(JsonObject entry) {
         if (!entry.has("id") || !entry.has("serializer") || !entry.has("support")) return false;
-        if (entry.get("support").getAsString().equals("supported")) {
-            return entry.has("output") && (entry.has("shape") || entry.has("inputs") || entry.has("roles"));
+        String support = entry.get("support").getAsString();
+        if (support.equals("supported")) {
+            String behavior = RECIPE_BEHAVIOR_FIELD.get(entry.get("serializer").getAsString());
+            return behavior != null
+                    && entry.keySet().equals(java.util.Set.of("id", "serializer", "support", "output", behavior));
         }
-        return entry.get("support").getAsString().equals("unsupported") && entry.has("unsupported_reason")
+        return support.equals("unsupported")
+                && entry.keySet().equals(java.util.Set.of("id", "serializer", "support", "unsupported_reason"))
                 && java.util.Set.of("special_serializer", "unknown_serializer", "custom_ingredient",
                         "output_components", "empty_output", "empty_ingredient")
                 .contains(entry.get("unsupported_reason").getAsString());
