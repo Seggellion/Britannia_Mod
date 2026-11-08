@@ -350,7 +350,7 @@ class QuestV2LoaderTest {
     }
 
     @Test
-    void prerequisiteOfferOmissionAndExistingRefusalStayServerAuthoritative() throws Exception {
+    void prerequisiteOfferOmissionAndGenericNotFoundRefusalStayServerAuthoritative() throws Exception {
         UUID player = UUID.randomUUID();
         UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
 
@@ -371,13 +371,15 @@ class QuestV2LoaderTest {
         refusedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
         refusedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 404,
                 "{\"contract_version\":2,\"result\":\"refused\",\"reason\":\"not_found\"}");
-        QuestV2Loader refused = new QuestV2Loader(temp.resolve("prerequisite-race"),
+        QuestV2Loader refused = new QuestV2Loader(temp.resolve("generic-not-found-race"),
                 new QuestV2Client(refusedHttp), refusedSink);
         assertEquals(1, refused.offers(null, player).join().size());
         assertTrue(refused.accept(null, player, definition));
-        assertTrue(refused.queue().all().isEmpty(), "the terminal prerequisite refusal must retire durably");
+        assertTrue(refused.queue().all().isEmpty(), "the terminal generic refusal must retire durably");
         assertTrue(refusedSink.messages.contains(
-                "That quest is not available. Complete its prerequisite quests and try again."));
+                "That quest is not available. You may need to complete prerequisite quests, "
+                        + "or the offer may have changed. Try again."),
+                "not_found must cover prerequisites without claiming the undisclosed refusal cause");
         JsonObject request = JsonParser.parseString(
                 new String(refusedHttp.bodies.getLast(), StandardCharsets.UTF_8)).getAsJsonObject();
         assertEquals(Set.of("contract_version", "player_uuid", "quest_definition_public_id",

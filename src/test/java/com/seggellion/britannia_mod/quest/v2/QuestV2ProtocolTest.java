@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class QuestV2ProtocolTest {
     @Test
-    void unmetPrerequisiteUsesTheExistingNotFoundAcceptanceRefusalAndRejectsClientClaims() {
+    void genericNotFoundAcceptanceRefusalCoversUnmetPrerequisiteWithoutClientClaims() {
         JsonObject request = new JsonObject();
         request.addProperty("contract_version", 2);
         request.addProperty("player_uuid", "11111111-1111-4111-8111-111111111111");

@@ -1897,8 +1897,9 @@ public final class QuestV2ConsumerGameTests {
 
         private void readSatisfiedOffer() {
             check(sink.messages.contains(
-                            "That quest is not available. Complete its prerequisite quests and try again."),
-                    "the unmet prerequisite refusal was not shown clearly to the player: " + sink.messages);
+                            "That quest is not available. You may need to complete prerequisite quests, "
+                                    + "or the offer may have changed. Try again."),
+                    "the generic refusal did not give conditional prerequisite guidance: " + sink.messages);
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200,
                     ignored -> OfferAcceptanceScenario.offersJson());
             interact(player, giver, 33L);

@@ -940,10 +940,10 @@ public final class QuestV2Loader {
     private static String acceptanceMessage(QuestV2Protocol.TerminalAnswer answer) {
         if (answer.success()) return "Quest accepted.";
         return switch (answer.reason()) {
-            // questv2-m17-215 keeps an unmet prerequisite inside the existing non-disclosing
-            // acceptance refusal vocabulary. Give that refusal an actionable player message
-            // without inventing a client-authoritative prerequisite claim.
-            case "not_found" -> "That quest is not available. Complete its prerequisite quests and try again.";
+            // not_found is deliberately non-disclosing: an unmet prerequisite is one possible
+            // cause, but the offer may also have been withdrawn or changed during the race.
+            case "not_found" -> "That quest is not available. You may need to complete prerequisite quests, "
+                    + "or the offer may have changed. Try again.";
             case "already_active" -> "You already have that quest active.";
             case "already_completed" -> "You have already completed that quest.";
             case "unsupported_capability" -> "This server does not support that quest.";
