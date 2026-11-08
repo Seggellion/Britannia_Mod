@@ -163,6 +163,16 @@ class QuestV2CapabilityMatrixTest {
         assertEquals("QuestV2ConsumerGameTests#prerequisiteCapabilityOmitsRefusesAndAcceptsWithoutClientClaims",
                 requiredString(row, "gametest"));
         assertEquals("unrun, blocking", requiredString(row, "live"));
+        JsonObject producer = row.getAsJsonObject("producer_source");
+        assertNotNull(producer, "prerequisite row has no M17 producer provenance");
+        assertEquals("dfae8825bf06418bd64589a5e711fb1cfbabfa5b", requiredString(producer, "commit"));
+        assertEquals("questv2-m17-215", requiredString(producer, "task"));
+        assertEquals("D-0140", requiredString(producer, "decision"));
+        assertEquals("test/fixtures/quest_platform_contract/v2-r4/capability_matrix.json",
+                requiredString(producer, "path"));
+        assertTrue(requiredString(matrix.getAsJsonObject("exact_artifact"), "scope")
+                        .contains("does not contain prerequisite:success:1"),
+                "historical M16 artifact must not be attributed to the M17 prerequisite row");
         assertTrue(QuestAuthorityCapabilities.QUEST_V2_TOKENS
                 .contains(QuestAuthorityCapabilities.PREREQUISITE_SUCCESS));
     }
