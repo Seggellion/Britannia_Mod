@@ -53,7 +53,7 @@ Counts (supported-v2 / blocked / unsupported):
 
 | Matrix | Supported-v2 | Blocked | Unsupported |
 | --- | --- | --- | --- |
-| Tokens | 27 | 0 | 1 |
+| Tokens | 28 | 0 | 1 |
 | Families | 4 | 0 | 4 |
 | Combinations | 5 | 0 | 22 |
 
@@ -85,6 +85,9 @@ Counts (supported-v2 / blocked / unsupported):
 | `objective:deliver:1` | supported-v2 | supported-v2 | U9 | G3 | unrun, blocking |
 | `reference:item:1` | supported-v2 | supported-v2 | U9 | G3 | unrun, blocking |
 | `reference:npc:1` | supported-v2 | supported-v2 | U11 | G4 | unrun, blocking |
+| `prerequisite:success:1` | supported-v2 | supported-v2 | `QuestAuthorityCapabilitiesTest#prerequisiteSuccessIsDeclaredByTheSupportingServerBuild` | `QuestV2ConsumerGameTests#prerequisiteCapabilityOmitsRefusesAndAcceptsWithoutClientClaims` | unrun, blocking |
+
+`prerequisite:success:1` is emitted by `QuestAuthorityCapabilities` inside the revision-3 server attestation; it is not a client request field. The cited GameTest exercises all three consumer boundaries: an unmet prerequisite is omitted from offers and cannot be recreated by a client token/index intent, a raced acceptance receives the existing non-disclosing `not_found` refusal and shows an actionable message, and the released fixture offer is accepted after the prerequisite is satisfied. `QuestAuthorityAttestationGameTests#serverBuildsAllAuthorityEvidenceAfterDatapacksLoad` separately checks that the token is present in the submitted attested envelope. Live evidence remains owner-only and `unrun, blocking`.
 
 ## Attested authority capabilities
 

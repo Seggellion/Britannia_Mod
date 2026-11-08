@@ -350,6 +350,42 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void prerequisiteOfferOmissionAndExistingRefusalStayServerAuthoritative() throws Exception {
+        UUID player = UUID.randomUUID();
+        UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
+
+        FakeExchange omittedHttp = new FakeExchange();
+        RecordingSink omittedSink = new RecordingSink();
+        omittedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200,
+                "{\"contract_version\":2,\"offers\":[]}");
+        QuestV2Loader omitted = new QuestV2Loader(temp.resolve("prerequisite-omitted"),
+                new QuestV2Client(omittedHttp), omittedSink);
+        assertTrue(omitted.offers(null, player).join().isEmpty(),
+                "an unmet prerequisite is omitted by the authoritative offers response");
+        assertFalse(omitted.accept(null, player, definition),
+                "a definition absent from authoritative offers must not be accepted");
+        assertEquals(0, omittedHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+
+        FakeExchange refusedHttp = new FakeExchange();
+        RecordingSink refusedSink = new RecordingSink();
+        refusedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        refusedHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 404,
+                "{\"contract_version\":2,\"result\":\"refused\",\"reason\":\"not_found\"}");
+        QuestV2Loader refused = new QuestV2Loader(temp.resolve("prerequisite-race"),
+                new QuestV2Client(refusedHttp), refusedSink);
+        assertEquals(1, refused.offers(null, player).join().size());
+        assertTrue(refused.accept(null, player, definition));
+        assertTrue(refused.queue().all().isEmpty(), "the terminal prerequisite refusal must retire durably");
+        assertTrue(refusedSink.messages.contains(
+                "That quest is not available. Complete its prerequisite quests and try again."));
+        JsonObject request = JsonParser.parseString(
+                new String(refusedHttp.bodies.getLast(), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals(Set.of("contract_version", "player_uuid", "quest_definition_public_id",
+                "acceptance_replay_identity"), request.keySet(),
+                "the server-authenticated acceptance request must contain no client capability claim");
+    }
+
+    @Test
     void suspendedProductionSessionSendsOnlyModeAndNeverTouchesRailsOrDisk() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         Path durable = temp.resolve("absent");

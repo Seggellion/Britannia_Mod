@@ -23,6 +23,7 @@ import com.seggellion.britannia_mod.quest.QuestProxyService;
 import com.seggellion.britannia_mod.quest.ServerQuestService;
 import com.seggellion.britannia_mod.quest.ServerQuestTable;
 import com.seggellion.britannia_mod.quest.events.QuestEventHandlers;
+import com.seggellion.britannia_mod.quest.authority.QuestAuthorityCapabilities;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Client;
 import com.seggellion.britannia_mod.quest.v2.QuestV2ClientJournal;
 import com.seggellion.britannia_mod.quest.v2.QuestV2ClientOffers;
@@ -1011,6 +1012,14 @@ public final class QuestV2ConsumerGameTests {
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 entry setup failed: " + failure.getMessage()); }
     }
 
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_prerequisite", timeoutTicks = 600)
+    public static void prerequisiteCapabilityOmitsRefusesAndAcceptsWithoutClientClaims(GameTestHelper helper) {
+        try { new PrerequisiteAcceptanceScenario(helper).start(); }
+        catch (Throwable failure) {
+            throw new GameTestAssertException("quest v2 prerequisite setup failed: " + failure.getMessage());
+        }
+    }
+
     @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_d0119_routing", timeoutTicks = 300)
     public static void legacyAndCompatibilityStatesRouteThroughProductionEntryPoints(GameTestHelper helper) {
         try { new CompatibilityRoutingScenario(helper).start(); }
@@ -1810,6 +1819,140 @@ public final class QuestV2ConsumerGameTests {
             response.addProperty("quest_publication_public_id", "50000000-0000-4000-8000-000000000001");
             response.addProperty("acceptance_replay_identity", request.get("acceptance_replay_identity").getAsString());
             return response.toString();
+        }
+    }
+
+    private static final class PrerequisiteAcceptanceScenario {
+        private final GameTestHelper helper;
+        private final MinecraftServer server;
+        private final ServerPlayer player;
+        private final QuestGiverEntity giver;
+        private final LoopbackRails rails;
+        private final RecordingSink sink;
+        private final QuestV2Loader loader;
+        private final Optional<ServerCredentials> priorCredentials;
+
+        private PrerequisiteAcceptanceScenario(GameTestHelper helper) throws Exception {
+            this.helper = helper;
+            this.server = helper.getLevel().getServer();
+            this.player = helper.makeMockServerPlayerInLevel();
+            this.giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
+            giver.setQuestGiverApiId("");
+            giver.setPersonalName("");
+            player.teleportTo(giver.getX() + 1.0D, giver.getY(), giver.getZ());
+            this.rails = new LoopbackRails();
+            this.sink = new RecordingSink(server, Map.of(player.getUUID(), player));
+            this.loader = QuestV2Loader.forGameTesting(Files.createTempDirectory("quest-v2-prerequisite-"),
+                    new QuestV2Client(rails), sink, (pending, status, reason) -> {}, Set.of(player.getUUID()),
+                    QuestV2Feature.ServerState.ENABLED);
+            sink.loader = loader;
+            QuestV2Runtime.installForGameTesting(server, loader);
+            QuestV2Runtime.setChannelSupportForGameTesting(server, player.getUUID(), true);
+            this.priorCredentials = ServerAuthRegistry.credentials(server);
+            ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                    rails.origin(), UUID.randomUUID(), "quest_v2_prerequisite", true, Set.of(player.getUUID())));
+        }
+
+        private void start() {
+            check(QuestAuthorityCapabilities.capabilities().getAsJsonArray("tokens").asList().stream()
+                            .anyMatch(value -> QuestAuthorityCapabilities.PREREQUISITE_SUCCESS
+                                    .equals(value.getAsString())),
+                    "the supporting build did not declare prerequisite:success:1");
+            List<String> clientFields = java.util.Arrays.stream(
+                            ServerboundQuestV2AcceptPayload.class.getRecordComponents())
+                    .map(java.lang.reflect.RecordComponent::getName).toList();
+            check(clientFields.equals(List.of("token", "index")),
+                    "the client acceptance intent gained a capability claim: " + clientFields);
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, ignored -> emptyJournal());
+            productionLogin(player);
+            await(() -> loader.journal(player.getUUID()) != null, this::readOmittedOffers, 100);
+        }
+
+        private void readOmittedOffers() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200,
+                    ignored -> "{\"contract_version\":2,\"offers\":[]}");
+            interact(player, giver, 31L);
+            await(() -> sink.offerTokens.size() == 1, this::rejectClaimAgainstOmission, 100);
+        }
+
+        private void rejectClaimAgainstOmission() {
+            NetworkHandler.handleQuestV2Accept(player,
+                    new ServerboundQuestV2AcceptPayload(sink.offerTokens.getLast(), 0));
+            check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES) == 0,
+                    "a client intent manufactured an acceptance for an omitted prerequisite offer");
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200,
+                    ignored -> OfferAcceptanceScenario.offersJson());
+            interact(player, giver, 32L);
+            await(() -> sink.offerTokens.size() == 2, this::refuseUnmetRace, 100);
+        }
+
+        private void refuseUnmetRace() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 404,
+                    ignored -> "{\"contract_version\":2,\"result\":\"refused\",\"reason\":\"not_found\"}");
+            NetworkHandler.handleQuestV2Accept(player,
+                    new ServerboundQuestV2AcceptPayload(sink.offerTokens.getLast(), 0));
+            await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES) == 1
+                    && loader.queue().all().isEmpty(), this::readSatisfiedOffer, 100);
+        }
+
+        private void readSatisfiedOffer() {
+            check(sink.messages.contains(
+                            "That quest is not available. Complete its prerequisite quests and try again."),
+                    "the unmet prerequisite refusal was not shown clearly to the player: " + sink.messages);
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200,
+                    ignored -> OfferAcceptanceScenario.offersJson());
+            interact(player, giver, 33L);
+            // The refused acceptance closed its consumed session with an empty OFFERS frame;
+            // wait for the following interaction's newly minted session, not that closure.
+            await(() -> sink.offerTokens.size() == 4 && sink.offerCounts.getLast() == 2,
+                    this::acceptSatisfiedOffer, 100);
+        }
+
+        private void acceptSatisfiedOffer() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 200,
+                    OfferAcceptanceScenario::acceptedJson);
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200,
+                    ignored -> fixture("requirements.json").getAsJsonObject("open").toString());
+            journalCycle(rails, false);
+            NetworkHandler.handleQuestV2Accept(player,
+                    new ServerboundQuestV2AcceptPayload(sink.offerTokens.getLast(), 0));
+            await(() -> loader.isV2Player(player.getUUID()) && loader.queue().all().isEmpty()
+                            && sink.messages.contains("Quest accepted.")
+                            && !loader.activeRequirements(player.getUUID()).isEmpty()
+                            && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) == 3,
+                    this::finish, 200);
+        }
+
+        private void finish() {
+            check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS) == 3,
+                    "prerequisite scenario did not perform omitted, refused and satisfied offer reads");
+            check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES) == 2,
+                    "only the raced refusal and satisfied offer may reach acceptance");
+            check(sink.offThreadCalls == 0, "prerequisite completion escaped the server thread");
+            cleanup();
+            helper.succeed();
+        }
+
+        private void await(Supplier<Boolean> ready, Runnable next, int attempts) {
+            helper.runAfterDelay(1, () -> {
+                if (ready.get()) next.run();
+                else if (attempts == 0) {
+                    cleanup();
+                    helper.fail("timed out waiting for prerequisite scenario; offers="
+                            + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS) + " acceptances="
+                            + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES)
+                            + " messages=" + sink.messages);
+                } else await(ready, next, attempts - 1);
+            });
+        }
+
+        private void cleanup() {
+            rails.close();
+            removePlayers(server, player);
+            QuestV2Runtime.remove(server);
+            QuestV2ClientOffers.clear();
+            if (priorCredentials.isPresent()) ServerAuthRegistry.installForGameTesting(server, priorCredentials.get());
+            else ServerAuthRegistry.clear(server);
         }
     }
 

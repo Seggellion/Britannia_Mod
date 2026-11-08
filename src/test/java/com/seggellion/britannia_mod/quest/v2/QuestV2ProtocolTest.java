@@ -12,6 +12,35 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class QuestV2ProtocolTest {
     @Test
+    void unmetPrerequisiteUsesTheExistingNotFoundAcceptanceRefusalAndRejectsClientClaims() {
+        JsonObject request = new JsonObject();
+        request.addProperty("contract_version", 2);
+        request.addProperty("player_uuid", "11111111-1111-4111-8111-111111111111");
+        request.addProperty("quest_definition_public_id", "20000000-0000-4000-8000-000000000001");
+        request.addProperty("acceptance_replay_identity", "80000000-0000-4000-8000-000000000001");
+        JsonObject refusal = new JsonObject();
+        refusal.addProperty("contract_version", 2);
+        refusal.addProperty("result", "refused");
+        refusal.addProperty("reason", "not_found");
+
+        QuestV2Protocol.TerminalAnswer answer = QuestV2Protocol.terminalAnswer(
+                QuestV2QueueStore.Kind.ACCEPTANCE, bytes(request), 404, bytes(refusal));
+        assertFalse(answer.success());
+        assertEquals("not_found", answer.reason());
+
+        JsonObject claimed = request.deepCopy();
+        claimed.addProperty("prerequisite:success:1", true);
+        assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.terminalAnswer(
+                QuestV2QueueStore.Kind.ACCEPTANCE, bytes(claimed), 404, bytes(refusal)),
+                "a client-supplied prerequisite claim must not enter the server acceptance contract");
+
+        QuestV2Protocol.TerminalAnswer accepted = QuestV2Protocol.terminalAnswer(
+                QuestV2QueueStore.Kind.ACCEPTANCE, bytes(request), 200,
+                QuestV2TestJson.accepted(bytes(request)).getBytes(StandardCharsets.UTF_8));
+        assertTrue(accepted.success(), "the same fixture offer remains acceptable after its prerequisite is met");
+    }
+
+    @Test
     void projectionSerializerCarriesOnlyTheReleasedAllowlistedPaths() {
         QuestV2Models.Projection projection = QuestV2TestJson.projection(false);
         JsonObject root = JsonParser.parseString(text(QuestV2Protocol.clientJournal(List.of(projection)))).getAsJsonObject();

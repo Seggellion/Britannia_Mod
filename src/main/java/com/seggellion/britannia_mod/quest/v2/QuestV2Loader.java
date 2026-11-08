@@ -910,8 +910,7 @@ public final class QuestV2Loader {
             sink.mode(pending.playerUuid(), false);
         }
         if (pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE && applySession) {
-            sink.message(pending.playerUuid(), answer.success()
-                    ? "Quest accepted." : "The quest could not be accepted (" + reason + ").");
+            sink.message(pending.playerUuid(), acceptanceMessage(answer));
         }
         if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && !answer.success() && applySession) {
             if (Set.of("unauthorized", "server_not_authorized").contains(reason)) {
@@ -936,6 +935,22 @@ public final class QuestV2Loader {
                 if (requirementsRead) refresh(server, pending.playerUuid());
             }, completionExecutor(server));
         }
+    }
+
+    private static String acceptanceMessage(QuestV2Protocol.TerminalAnswer answer) {
+        if (answer.success()) return "Quest accepted.";
+        return switch (answer.reason()) {
+            // questv2-m17-215 keeps an unmet prerequisite inside the existing non-disclosing
+            // acceptance refusal vocabulary. Give that refusal an actionable player message
+            // without inventing a client-authoritative prerequisite claim.
+            case "not_found" -> "That quest is not available. Complete its prerequisite quests and try again.";
+            case "already_active" -> "You already have that quest active.";
+            case "already_completed" -> "You have already completed that quest.";
+            case "unsupported_capability" -> "This server does not support that quest.";
+            case "unauthorized", "server_not_authorized" ->
+                    "That quest could not be authorized (" + answer.reason() + ").";
+            default -> "The quest could not be accepted (" + answer.reason() + ").";
+        };
     }
 
     private synchronized void withdrawOffers(UUID playerUuid) {

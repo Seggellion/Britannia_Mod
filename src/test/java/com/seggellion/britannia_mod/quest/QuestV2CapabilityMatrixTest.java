@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.seggellion.britannia_mod.quest.authority.QuestAuthorityCapabilities;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -42,6 +43,7 @@ class QuestV2CapabilityMatrixTest {
             "progress:current_possession:1", "progress:consumption:1", "objective:action:1",
             "objective:skill_attainment:1", "reference:action:1", "reference:skill:1",
             "reward:item:1", "objective:deliver:1", "reference:item:1", "reference:npc:1",
+            "prerequisite:success:1",
             "authority:entity_snapshot:1", "authority:recipe_snapshot:1",
             "authority:location_manifest:1", "authority:dialogue_commands:1");
     private static final Set<String> FAMILIES = Set.of(
@@ -60,6 +62,7 @@ class QuestV2CapabilityMatrixTest {
             Map.entry("reference:action:1", "supported-v2"), Map.entry("reference:skill:1", "supported-v2"),
             Map.entry("reward:item:1", "supported-v2"), Map.entry("objective:deliver:1", "supported-v2"),
             Map.entry("reference:item:1", "supported-v2"), Map.entry("reference:npc:1", "supported-v2"),
+            Map.entry("prerequisite:success:1", "supported-v2"),
             Map.entry("authority:entity_snapshot:1", "supported-v2"),
             Map.entry("authority:recipe_snapshot:1", "supported-v2"),
             Map.entry("authority:location_manifest:1", "supported-v2"),
@@ -128,7 +131,7 @@ class QuestV2CapabilityMatrixTest {
         assertEquals(FAMILIES, families, "playbook-family coverage differs");
         assertEquals(COMBINATIONS.keySet(), combinations, "objective-combination coverage differs");
         assertStatusCounts(matrix.getAsJsonArray("capabilities"), Map.of(
-                "supported-v2", 27, "blocked", 0, "unsupported", 1));
+                "supported-v2", 28, "blocked", 0, "unsupported", 1));
         assertStatusCounts(matrix.getAsJsonArray("playbook_families"), Map.of(
                 "supported-v2", 4, "blocked", 0, "unsupported", 4));
         assertStatusCounts(matrix.getAsJsonArray("objective_combinations"), Map.of(
@@ -142,6 +145,26 @@ class QuestV2CapabilityMatrixTest {
         validateArtifactBinding(matrix, Files.readString(RUNBOOK));
         validateUnreachableScenarios(matrix, Files.readString(RUNBOOK));
         validateRevocationOrder(matrix, Files.readString(RUNBOOK));
+    }
+
+    @Test
+    void prerequisiteSuccessRowBindsServerAttestationRuntimeCoverageAndUnrunLiveEvidence() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        JsonObject row = matrix.getAsJsonArray("capabilities").asList().stream()
+                .map(JsonElement::getAsJsonObject)
+                .filter(candidate -> QuestAuthorityCapabilities.PREREQUISITE_SUCCESS
+                        .equals(requiredString(candidate, "token")))
+                .findFirst().orElseThrow();
+
+        assertEquals("supported-v2", requiredString(row, "rails_status"));
+        assertEquals("supported-v2", requiredString(row, "status"));
+        assertEquals("QuestAuthorityCapabilitiesTest#prerequisiteSuccessIsDeclaredByTheSupportingServerBuild",
+                requiredString(row, "unit_test"));
+        assertEquals("QuestV2ConsumerGameTests#prerequisiteCapabilityOmitsRefusesAndAcceptsWithoutClientClaims",
+                requiredString(row, "gametest"));
+        assertEquals("unrun, blocking", requiredString(row, "live"));
+        assertTrue(QuestAuthorityCapabilities.QUEST_V2_TOKENS
+                .contains(QuestAuthorityCapabilities.PREREQUISITE_SUCCESS));
     }
 
     @Test
@@ -1186,7 +1209,7 @@ class QuestV2CapabilityMatrixTest {
     private static void validateDocumentation(JsonObject matrix) throws IOException {
         String markdown = Files.readString(MATRIX_MARKDOWN);
         String runbook = Files.readString(RUNBOOK);
-        for (String counts : List.of("| Tokens | 27 | 0 | 1 |", "| Families | 4 | 0 | 4 |",
+        for (String counts : List.of("| Tokens | 28 | 0 | 1 |", "| Families | 4 | 0 | 4 |",
                 "| Combinations | 5 | 0 | 22 |")) {
             assertTrue(markdown.lines().anyMatch(counts::equals), "Markdown counts differ: " + counts);
         }

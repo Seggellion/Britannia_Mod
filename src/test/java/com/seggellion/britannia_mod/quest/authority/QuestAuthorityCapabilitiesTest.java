@@ -35,8 +35,19 @@ class QuestAuthorityCapabilitiesTest {
         Set<String> emitted = QuestAuthorityCapabilities.capabilities().getAsJsonArray("tokens").asList().stream()
                 .map(value -> value.getAsString()).collect(java.util.stream.Collectors.toSet());
         assertTrue(emitted.containsAll(QuestAuthorityCapabilities.QUEST_V2_TOKENS));
-        assertEquals(23, QuestAuthorityCapabilities.QUEST_V2_TOKENS.size());
+        assertEquals(24, QuestAuthorityCapabilities.QUEST_V2_TOKENS.size());
         assertTrue(emitted.containsAll(QuestAuthorityCapabilities.AUTHORITY_TOKENS));
-        assertEquals(27, emitted.size());
+        assertEquals(28, emitted.size());
+    }
+
+    @Test
+    void prerequisiteSuccessIsDeclaredByTheSupportingServerBuild() {
+        Set<String> emitted = QuestAuthorityCapabilities.capabilities().getAsJsonArray("tokens").asList().stream()
+                .map(value -> value.getAsString()).collect(java.util.stream.Collectors.toSet());
+        assertTrue(emitted.contains(QuestAuthorityCapabilities.PREREQUISITE_SUCCESS));
+        assertTrue(QuestAuthorityCapabilities.QUEST_V2_TOKENS
+                .contains(QuestAuthorityCapabilities.PREREQUISITE_SUCCESS));
+        assertFalse(QuestAuthorityCapabilities.dialogue().toString()
+                .contains(QuestAuthorityCapabilities.PREREQUISITE_SUCCESS));
     }
 }

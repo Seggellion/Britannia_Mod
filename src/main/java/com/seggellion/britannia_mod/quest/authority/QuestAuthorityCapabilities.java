@@ -14,6 +14,7 @@ public final class QuestAuthorityCapabilities {
     public static final String RECIPE = "authority:recipe_snapshot:1";
     public static final String LOCATION = "authority:location_manifest:1";
     public static final String DIALOGUE = "authority:dialogue_commands:1";
+    public static final String PREREQUISITE_SUCCESS = "prerequisite:success:1";
     public static final String DIALOGUE_SCHEMA = DIALOGUE_DOMAIN;
     public static final String DIALOGUE_COMMAND = DIALOGUE;
     public static final List<String> AUTHORITY_TOKENS = List.of(ENTITY, RECIPE, LOCATION, DIALOGUE);
@@ -25,7 +26,7 @@ public final class QuestAuthorityCapabilities {
             "comparator:exactly:1", "progress:event_count:1", "progress:current_possession:1",
             "progress:consumption:1", "objective:action:1", "objective:skill_attainment:1",
             "reference:action:1", "reference:skill:1", "reward:item:1", "objective:deliver:1",
-            "reference:item:1", "reference:npc:1");
+            "reference:item:1", "reference:npc:1", PREREQUISITE_SUCCESS);
 
     private QuestAuthorityCapabilities() {}
 

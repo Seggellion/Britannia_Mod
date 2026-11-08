@@ -808,6 +808,9 @@ public final class QuestAuthorityAttestationGameTests {
                     "dialogue schema missing");
             check(capabilities.getAsJsonArray("tokens").asList().stream().anyMatch(value -> value.getAsString()
                             .equals(QuestAuthorityCapabilities.DIALOGUE_COMMAND)), "dialogue command missing");
+            check(capabilities.getAsJsonArray("tokens").asList().stream().anyMatch(value -> value.getAsString()
+                            .equals(QuestAuthorityCapabilities.PREREQUISITE_SUCCESS)),
+                    "prerequisite success capability missing from the attested server envelope");
             JsonObject fingerprint = envelope.getAsJsonObject("fingerprint");
             check(fingerprint.getAsJsonArray("datapacks").asList().stream().map(value -> value.getAsJsonObject())
                     .allMatch(pack -> pack.has("file_count") && pack.has("files_sha256")),
