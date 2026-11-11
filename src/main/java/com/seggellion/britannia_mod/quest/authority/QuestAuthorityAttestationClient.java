@@ -27,6 +27,9 @@ import java.util.zip.GZIPOutputStream;
 /** Mandatory-HMAC, Minecraft-Server-Key transport for the approved revision-3 endpoints. */
 public final class QuestAuthorityAttestationClient {
     static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+    // The approved contract and Rails publisher impose no manifest byte/count limit. This is the
+    // largest safe value for BoundedHttp's limit + 1 read and therefore adds no smaller product cap.
+    static final int MAX_LOCATION_MANIFEST_RESPONSE_BYTES = Integer.MAX_VALUE - 1;
 
     public record Response(int status, byte[] body, String failure) {
         public Response { body = body == null ? new byte[0] : body.clone(); }
@@ -71,7 +74,7 @@ public final class QuestAuthorityAttestationClient {
         body.addProperty("schema", "uc-attest/session-open/v1");
         body.addProperty("boot_id", bootId);
         return exchange(server, RailsApiUrlResolver.Endpoint.SERVER_ATTESTATION_SESSIONS,
-                QuestAuthorityJson.canonicalBytes(body), false, "POST");
+                QuestAuthorityJson.canonicalBytes(body), false, "POST", MAX_RESPONSE_BYTES);
     }
 
     public static Session parseSession(Response response) {
@@ -100,7 +103,7 @@ public final class QuestAuthorityAttestationClient {
 
     public CompletableFuture<Response> fetchLocationManifest(MinecraftServer server) {
         return exchange(server, RailsApiUrlResolver.Endpoint.QUEST_AUTHORITY_LOCATION_MANIFEST,
-                null, false, "GET");
+                null, false, "GET", MAX_LOCATION_MANIFEST_RESPONSE_BYTES);
     }
 
     /** Compresses once per call; Java's gzip header is deterministic, so identical retries stay byte-identical. */
@@ -112,7 +115,7 @@ public final class QuestAuthorityAttestationClient {
     CompletableFuture<Response> submitCompressed(MinecraftServer server, byte[] compressedEnvelope) {
         Objects.requireNonNull(compressedEnvelope, "compressedEnvelope");
         return exchange(server, RailsApiUrlResolver.Endpoint.SERVER_ATTESTATIONS,
-                compressedEnvelope.clone(), true, "POST");
+                compressedEnvelope.clone(), true, "POST", MAX_RESPONSE_BYTES);
     }
 
     static byte[] gzip(byte[] canonicalEnvelope) {
@@ -128,7 +131,8 @@ public final class QuestAuthorityAttestationClient {
     }
 
     private CompletableFuture<Response> exchange(MinecraftServer server, RailsApiUrlResolver.Endpoint endpoint,
-                                                  byte[] requestBody, boolean gzip, String method) {
+                                                  byte[] requestBody, boolean gzip, String method,
+                                                  int maximumResponseBytes) {
         Optional<ServerCredentials> configured = credentialsProvider.credentials(server);
         if (configured.isEmpty()) return CompletableFuture.completedFuture(failure("credentials_unavailable"));
         ServerCredentials credentials = configured.get();
@@ -136,7 +140,8 @@ public final class QuestAuthorityAttestationClient {
         if (key.isEmpty()) {
             return CompletableFuture.completedFuture(failure(credentials.minecraftServerKeyUnavailableCode()));
         }
-        CancellableHttpRequest request = requestFactory.create(credentials.apiUrls().resolve(endpoint), MAX_RESPONSE_BYTES);
+        CancellableHttpRequest request = requestFactory.create(
+                credentials.apiUrls().resolve(endpoint), maximumResponseBytes);
         try {
             return submitter.submit(server, () -> execute(request, credentials, key.get(), requestBody, gzip, method))
                     .handle((response, error) -> error == null ? response : asyncFailure(request, error));
