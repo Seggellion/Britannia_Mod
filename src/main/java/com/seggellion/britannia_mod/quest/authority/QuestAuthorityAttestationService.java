@@ -11,6 +11,7 @@ import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -24,6 +25,8 @@ public final class QuestAuthorityAttestationService {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long RETRY_NANOS = TimeUnit.SECONDS.toNanos(60);
     private static final long FENCE_RETRY_NANOS = TimeUnit.SECONDS.toNanos(1);
+    private static final byte[] LOCATION_MANIFEST_UNPUBLISHED =
+            "{\"error\":\"location_manifest_unpublished\"}".getBytes(StandardCharsets.US_ASCII);
     static final long RELOAD_FENCE_TIMEOUT_SECONDS = 10L;
     private static final String BOOT_ID = UUID.randomUUID().toString().replace("-", "");
     private static final Map<MinecraftServer, State> STATES = new HashMap<>();
@@ -255,15 +258,20 @@ public final class QuestAuthorityAttestationService {
                         submitLatest();
                         return;
                     }
-                    if (failure != null || !manifestResponse.successful()) {
+                    if (failure != null || manifestResponse == null) {
                         retryAtNanos = System.nanoTime() + RETRY_NANOS;
                         return;
                     }
-                    QuestLocationManifest manifest;
-                    try {
-                        manifest = QuestLocationManifest.parse(manifestResponse.body());
-                    } catch (RuntimeException invalid) {
-                        sendFailure("manifest_unverified");
+                    QuestLocationManifest manifest = null;
+                    if (manifestResponse.successful()) {
+                        try {
+                            manifest = QuestLocationManifest.parse(manifestResponse.body());
+                        } catch (RuntimeException invalid) {
+                            sendFailure("manifest_unverified");
+                            return;
+                        }
+                    } else if (!isLocationManifestUnpublished(manifestResponse)) {
+                        retryAtNanos = System.nanoTime() + RETRY_NANOS;
                         return;
                     }
                     try {
@@ -578,5 +586,10 @@ public final class QuestAuthorityAttestationService {
             deferred = deferredReload;
             return deferredReload || callerWaiting;
         }
+    }
+
+    static boolean isLocationManifestUnpublished(QuestAuthorityAttestationClient.Response response) {
+        return response != null && response.failure() == null && response.status() == 404
+                && Arrays.equals(LOCATION_MANIFEST_UNPUBLISHED, response.body());
     }
 }

@@ -42,10 +42,13 @@ import java.util.zip.GZIPInputStream;
 @PrefixGameTestTemplate(false)
 public final class QuestAuthorityAttestationGameTests {
     private static final String TEMPLATE = "service_npc_spawn_test_empty";
-    private static final byte[] LOCATION_MANIFEST = ("{\"canonicalization\":\"uc-attest-json/v1\","
-            + "\"detector_schema_version\":1,\"domain\":\"uc-attest/location-manifest/v1\",\"entries\":["
-            + "{\"dimension\":\"minecraft:overworld\",\"public_id\":\"gametest_location\","
-            + "\"radius\":5,\"x\":0,\"y\":64,\"z\":0}]}").getBytes(StandardCharsets.UTF_8);
+    private static final String LOCATION_PUBLIC_ID = "11111111-1111-4111-8111-111111111111";
+    private static final byte[] LOCATION_MANIFEST = ("{\"definitions\":[{\"digest\":\""
+            + "a".repeat(64) + "\",\"entry\":{\"center\":{\"x\":0,\"y\":64,\"z\":0},"
+            + "\"dimension_key\":\"minecraft:overworld\",\"key\":\"gametest_location\",\"radius\":5},"
+            + "\"public_id\":\"" + LOCATION_PUBLIC_ID + "\",\"revision\":1}],"
+            + "\"detector_schema_version\":1,\"schema\":\"uc-attest/location-manifest/v1\"}")
+            .getBytes(StandardCharsets.UTF_8);
     private static final byte[] SESSION_RESPONSE = ("{\"session_id\":"
             + "\"11111111-2222-4333-8444-555555555555\",\"epoch\":1}").getBytes(StandardCharsets.UTF_8);
 
@@ -88,6 +91,51 @@ public final class QuestAuthorityAttestationGameTests {
                 com.seggellion.britannia_mod.server.http.CancellableHttpRequest::new);
         QuestAuthorityAttestationService.startForGameTesting(server, client);
         poll(helper, endpoint, requests, serverKey, 0);
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_unpublished", timeoutTicks = 1200)
+    public static void serverAttestsWithoutLocationWhenRailsHasNoPublishedManifest(GameTestHelper helper) {
+        List<Captured> requests = new CopyOnWriteArrayList<>();
+        HttpServer endpoint;
+        try {
+            endpoint = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        } catch (java.io.IOException failure) {
+            throw new GameTestAssertException("authority unpublished endpoint: " + failure.getMessage());
+        }
+        endpoint.createContext("/", exchange -> {
+            Map<String, String> headers = new java.util.HashMap<>();
+            exchange.getRequestHeaders().forEach((name, values) -> headers.put(name.toLowerCase(), values.getFirst()));
+            byte[] body = exchange.getRequestBody().readAllBytes();
+            Captured captured = new Captured(exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(),
+                    headers, body);
+            requests.add(captured);
+            int status = 200;
+            byte[] response;
+            if (captured.path().endsWith("/sessions")) {
+                response = SESSION_RESPONSE;
+            } else if (captured.method().equals("GET")) {
+                status = 404;
+                response = "{\"error\":\"location_manifest_unpublished\"}".getBytes(StandardCharsets.US_ASCII);
+            } else {
+                response = "{\"latest\":true}".getBytes(StandardCharsets.US_ASCII);
+            }
+            exchange.sendResponseHeaders(status, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        endpoint.start();
+
+        var server = helper.getLevel().getServer();
+        UUID serverKey = UUID.randomUUID();
+        ServerCredentials credentials = ServerCredentials.forGameTesting(
+                URI.create("http://127.0.0.1:" + endpoint.getAddress().getPort()), serverKey,
+                "Authority Unpublished GameTest Shard");
+        QuestAuthorityAttestationClient client = new QuestAuthorityAttestationClient(
+                ignored -> Optional.of(credentials),
+                com.seggellion.britannia_mod.server.http.ServerHttpExecutor::submit,
+                com.seggellion.britannia_mod.server.http.CancellableHttpRequest::new);
+        QuestAuthorityAttestationService.startForGameTesting(server, client);
+        pollUnpublished(helper, endpoint, requests, serverKey, 0);
     }
 
     @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_lifecycle", timeoutTicks = 1200)
@@ -729,6 +777,80 @@ public final class QuestAuthorityAttestationGameTests {
         throw new GameTestAssertException(message);
     }
 
+    private static void pollUnpublished(GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
+                                        UUID serverKey, int attempts) {
+        if (attempts > 1000) {
+            cleanup(helper, endpoint);
+            throw new GameTestAssertException("authority attestation without a manifest did not complete");
+        }
+        var server = helper.getLevel().getServer();
+        boolean envelopeSubmitted = requests.stream().anyMatch(request ->
+                request.path().equals("/api/v2/server_attestations") && envelopeStatus(request) != null);
+        if (!envelopeSubmitted || !QuestAuthorityAttestationService.admissionsAllowed(server)) {
+            helper.runAfterDelay(1, () -> pollUnpublished(helper, endpoint, requests, serverKey, attempts + 1));
+            return;
+        }
+        try {
+            check(requests.size() == 3, "expected session POST, unpublished manifest GET and evidence POST");
+            Captured session = requests.get(0);
+            Captured get = requests.get(1);
+            Captured post = requests.get(2);
+            check(session.method().equals("POST")
+                            && session.path().equals("/api/v2/server_attestations/sessions"),
+                    "unpublished path did not open the session first");
+            check(get.method().equals("GET")
+                            && get.path().equals("/api/v2/quest_authority/location_manifest"),
+                    "unpublished path did not read the approved location route");
+            check(post.method().equals("POST") && post.path().equals("/api/v2/server_attestations"),
+                    "unpublished path did not submit its envelope");
+            for (Captured request : requests) {
+                check(serverKey.toString().equals(request.headers().get("minecraft-server-key")),
+                        "unpublished path omitted the server key");
+                check(request.headers().get("x-signature") != null,
+                        "unpublished path omitted the mandatory HMAC signature");
+            }
+
+            JsonObject envelope = envelope(post);
+            check(envelope.get("status").getAsString().equals("attested"),
+                    "unpublished path did not attest");
+            check(envelope.get("sequence").getAsLong() == 1L
+                            && QuestAuthorityAttestationService.sequenceForTest(server) == 1L,
+                    "unpublished path changed the initial attestation sequence");
+            JsonObject sections = envelope.getAsJsonObject("sections");
+            JsonObject sectionDigests = envelope.getAsJsonObject("section_digests");
+            check(sections.keySet().equals(java.util.Set.of(
+                            "entity_snapshot", "recipe_snapshot", "dialogue", "capabilities")),
+                    "unpublished envelope did not retain exactly the required non-location sections");
+            check(sectionDigests.keySet().equals(sections.keySet()),
+                    "unpublished envelope section digests did not match its sections");
+            check(!sections.has("location_manifest") && !sectionDigests.has("location_manifest"),
+                    "unpublished envelope included a location manifest section");
+            JsonObject capabilities = sections.getAsJsonObject("capabilities");
+            check(capabilities.getAsJsonArray("tokens").asList().stream().noneMatch(value -> value.getAsString()
+                            .equals(QuestAuthorityCapabilities.LOCATION)),
+                    "unpublished session advertised location authority");
+            check(capabilities.getAsJsonArray("tokens").asList().stream().anyMatch(value -> value.getAsString()
+                            .equals(QuestAuthorityCapabilities.ENTITY))
+                            && capabilities.getAsJsonArray("tokens").asList().stream().anyMatch(value -> value.getAsString()
+                            .equals(QuestAuthorityCapabilities.RECIPE))
+                            && capabilities.getAsJsonArray("tokens").asList().stream().anyMatch(value -> value.getAsString()
+                            .equals(QuestAuthorityCapabilities.DIALOGUE)),
+                    "unpublished session dropped a non-location authority capability");
+            check(QuestAuthorityAttestationService.acceptedManifestDigest(server).isEmpty(),
+                    "unpublished session accepted a manifest digest");
+            check(!QuestAuthorityAttestationService.contains(server, LOCATION_PUBLIC_ID,
+                            helper.getLevel().dimension(), Vec3.ZERO),
+                    "unpublished session admitted a location-dependent match");
+        } catch (GameTestAssertException failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new GameTestAssertException("authority unpublished attestation: " + failure.getMessage());
+        } finally {
+            cleanup(helper, endpoint);
+        }
+        helper.succeed();
+    }
+
     private static void poll(GameTestHelper helper, HttpServer endpoint, List<Captured> requests,
                              UUID serverKey, int attempts) {
         if (attempts > 1000) {
@@ -795,11 +917,17 @@ public final class QuestAuthorityAttestationGameTests {
 
             JsonObject location = sections.getAsJsonObject("location_manifest");
             QuestLocationManifest parsed = QuestLocationManifest.parse(LOCATION_MANIFEST);
+            check(location.keySet().equals(java.util.Set.of(
+                            "schema", "manifest_digest", "detector_schema_version"))
+                            && location.get("schema").getAsString().equals(QuestLocationManifest.DOMAIN)
+                            && location.get("detector_schema_version").getAsInt()
+                            == QuestLocationManifest.DETECTOR_SCHEMA_VERSION,
+                    "location attestation section did not match contract v1 r3");
             check(location.get("manifest_digest").getAsString().equals(parsed.digest()),
                     "location attestation is not the exact Rails manifest digest");
-            check(QuestAuthorityAttestationService.contains(server, "gametest_location", helper.getLevel().dimension(),
+            check(QuestAuthorityAttestationService.contains(server, LOCATION_PUBLIC_ID, helper.getLevel().dimension(),
                             new Vec3(3, 1000, 4)), "detector v1 did not include its horizontal boundary");
-            check(!QuestAuthorityAttestationService.contains(server, "gametest_location",
+            check(!QuestAuthorityAttestationService.contains(server, LOCATION_PUBLIC_ID,
                             net.minecraft.world.level.Level.NETHER, Vec3.ZERO), "detector v1 crossed dimensions");
 
             JsonObject dialogue = sections.getAsJsonObject("dialogue");
@@ -811,6 +939,9 @@ public final class QuestAuthorityAttestationGameTests {
             check(capabilities.getAsJsonArray("tokens").asList().stream().anyMatch(value -> value.getAsString()
                             .equals(QuestAuthorityCapabilities.PREREQUISITE_SUCCESS)),
                     "prerequisite success capability missing from the attested server envelope");
+            check(capabilities.getAsJsonArray("tokens").asList().stream().anyMatch(value -> value.getAsString()
+                            .equals(QuestAuthorityCapabilities.LOCATION)),
+                    "published session omitted its location authority capability");
             JsonObject fingerprint = envelope.getAsJsonObject("fingerprint");
             check(fingerprint.getAsJsonArray("datapacks").asList().stream().map(value -> value.getAsJsonObject())
                     .allMatch(pack -> pack.has("file_count") && pack.has("files_sha256")),

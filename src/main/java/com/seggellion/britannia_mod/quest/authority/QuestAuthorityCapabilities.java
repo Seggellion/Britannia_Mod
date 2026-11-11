@@ -40,10 +40,16 @@ public final class QuestAuthorityCapabilities {
     }
 
     public static JsonObject capabilities() {
+        return capabilities(true);
+    }
+
+    /** A session advertises location authority only when it actually evaluated a published manifest. */
+    public static JsonObject capabilities(boolean locationManifestEvaluated) {
         JsonObject root = new JsonObject();
         root.addProperty("schema", CAPABILITIES_DOMAIN);
         JsonArray tokens = new JsonArray();
-        Stream.concat(QUEST_V2_TOKENS.stream(), AUTHORITY_TOKENS.stream())
+        Stream.concat(QUEST_V2_TOKENS.stream(), AUTHORITY_TOKENS.stream()
+                        .filter(token -> locationManifestEvaluated || !token.equals(LOCATION)))
                 .distinct().sorted().forEach(token -> {
                     QuestAuthorityLimits.requireString(token, QuestAuthorityLimits.MAX_CAPABILITY_TOKEN_BYTES,
                             "capability token");

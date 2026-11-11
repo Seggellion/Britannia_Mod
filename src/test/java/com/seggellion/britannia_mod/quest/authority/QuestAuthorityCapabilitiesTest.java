@@ -31,6 +31,18 @@ class QuestAuthorityCapabilitiesTest {
     }
 
     @Test
+    void unpublishedManifestRemovesOnlyTheSessionLocationCapability() {
+        Set<String> emitted = QuestAuthorityCapabilities.capabilities(false).getAsJsonArray("tokens").asList().stream()
+                .map(value -> value.getAsString()).collect(java.util.stream.Collectors.toSet());
+        assertFalse(emitted.contains(QuestAuthorityCapabilities.LOCATION));
+        assertTrue(emitted.contains(QuestAuthorityCapabilities.ENTITY));
+        assertTrue(emitted.contains(QuestAuthorityCapabilities.RECIPE));
+        assertTrue(emitted.contains(QuestAuthorityCapabilities.DIALOGUE));
+        assertTrue(emitted.containsAll(QuestAuthorityCapabilities.QUEST_V2_TOKENS));
+        assertEquals(27, emitted.size());
+    }
+
+    @Test
     void capabilityEvidencePreservesEveryEstablishedQuestV2Token() {
         Set<String> emitted = QuestAuthorityCapabilities.capabilities().getAsJsonArray("tokens").asList().stream()
                 .map(value -> value.getAsString()).collect(java.util.stream.Collectors.toSet());

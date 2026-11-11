@@ -12,7 +12,9 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QuestAuthorityEvidenceTest {
     private static final String FIXTURE = "/quest_authority/m8_104_full_envelope_v1.json";
@@ -87,5 +89,44 @@ class QuestAuthorityEvidenceTest {
                 UUID.fromString(envelope.get("session_id").getAsString()), envelope.get("sequence").getAsLong(),
                 fingerprint, sections);
         assertArrayEquals(canonicalBytes, rebuilt);
+    }
+
+    @Test
+    void attestedEnvelopeOmitsLocationSectionAndCapabilityWhenRailsHasNoManifest() throws Exception {
+        byte[] fixtureBytes;
+        try (InputStream input = getClass().getResourceAsStream(FIXTURE)) {
+            assertNotNull(input, FIXTURE);
+            fixtureBytes = input.readAllBytes();
+        }
+        JsonObject fixture = JsonParser.parseString(new String(fixtureBytes, StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        JsonObject sourceEnvelope = QuestAuthorityJson.parseObject(fixture.getAsJsonObject("envelope")
+                .get("canonical_bytes").getAsString().getBytes(StandardCharsets.US_ASCII));
+        JsonObject sourceSections = sourceEnvelope.getAsJsonObject("sections");
+        QuestAuthorityFingerprint fingerprint = new QuestAuthorityFingerprint(
+                sourceEnvelope.getAsJsonObject("fingerprint"), QuestAuthorityJson.digest(
+                        QuestAuthorityFingerprint.DOMAIN, sourceEnvelope.getAsJsonObject("fingerprint")));
+        QuestAuthorityEvidence.Capture capture = new QuestAuthorityEvidence.Capture(fingerprint,
+                snapshot(sourceSections.getAsJsonObject("entity_snapshot"), QuestAuthoritySnapshot.ENTITY_DOMAIN),
+                snapshot(sourceSections.getAsJsonObject("recipe_snapshot"), QuestAuthoritySnapshot.RECIPE_DOMAIN));
+
+        JsonObject envelope = QuestAuthorityEvidence.parseForTest(QuestAuthorityEvidence.attested(
+                UUID.fromString("11111111-2222-4333-8444-555555555555"), 1L, capture, null));
+        JsonObject sections = envelope.getAsJsonObject("sections");
+        JsonObject sectionDigests = envelope.getAsJsonObject("section_digests");
+        assertEquals(java.util.Set.of("entity_snapshot", "recipe_snapshot", "dialogue", "capabilities"),
+                sections.keySet());
+        assertEquals(sections.keySet(), sectionDigests.keySet());
+        assertFalse(sections.has("location_manifest"));
+        assertFalse(sectionDigests.has("location_manifest"));
+        assertFalse(sections.getAsJsonObject("capabilities").getAsJsonArray("tokens").asList().stream()
+                .anyMatch(value -> value.getAsString().equals(QuestAuthorityCapabilities.LOCATION)));
+        assertTrue(sections.has("entity_snapshot") && sections.has("recipe_snapshot")
+                && sections.has("dialogue") && sections.has("capabilities"));
+    }
+
+    private static QuestAuthoritySnapshot.Document snapshot(JsonObject json, String domain) {
+        byte[] canonical = QuestAuthorityJson.canonicalBytes(json);
+        return new QuestAuthoritySnapshot.Document(json, canonical, QuestAuthorityJson.digest(domain, canonical));
     }
 }

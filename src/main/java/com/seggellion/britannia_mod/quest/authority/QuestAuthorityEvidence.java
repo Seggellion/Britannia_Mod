@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /** Closed revision-3 attestation envelopes built only from server-captured evidence. */
@@ -17,6 +18,8 @@ public final class QuestAuthorityEvidence {
             "location_manifest", QuestLocationManifest.DOMAIN,
             "dialogue", QuestAuthorityCapabilities.DIALOGUE_DOMAIN,
             "capabilities", QuestAuthorityCapabilities.CAPABILITIES_DOMAIN);
+    private static final Set<String> REQUIRED_SECTIONS = Set.of(
+            "entity_snapshot", "recipe_snapshot", "dialogue", "capabilities");
 
     private QuestAuthorityEvidence() {}
 
@@ -49,7 +52,7 @@ public final class QuestAuthorityEvidence {
             sections.add("location_manifest", location);
         }
         sections.add("dialogue", QuestAuthorityCapabilities.dialogue());
-        sections.add("capabilities", QuestAuthorityCapabilities.capabilities());
+        sections.add("capabilities", QuestAuthorityCapabilities.capabilities(locationManifest != null));
 
         return attested(sessionId, sequence, capture.fingerprint(), sections);
     }
@@ -59,7 +62,8 @@ public final class QuestAuthorityEvidence {
                            JsonObject sections) {
         Objects.requireNonNull(fingerprint, "fingerprint");
         Objects.requireNonNull(sections, "sections");
-        if (!sections.keySet().equals(SECTION_DOMAINS.keySet())) {
+        if (!sections.keySet().equals(REQUIRED_SECTIONS)
+                && !sections.keySet().equals(SECTION_DOMAINS.keySet())) {
             throw new IllegalArgumentException("invalid attestation sections");
         }
         JsonObject sectionDigests = new JsonObject();

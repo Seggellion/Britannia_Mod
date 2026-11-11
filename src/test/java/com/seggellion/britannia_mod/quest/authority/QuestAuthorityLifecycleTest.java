@@ -7,6 +7,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -21,6 +22,23 @@ class QuestAuthorityLifecycleTest {
     void productionReloadAndStopAcknowledgementBoundsRemainTenSeconds() {
         assertEquals(10L, QuestAuthorityAttestationService.RELOAD_FENCE_TIMEOUT_SECONDS);
         assertEquals(10L, QuestAuthorityAttestationEvents.STOP_ACK_TIMEOUT_SECONDS);
+    }
+
+    @Test
+    void onlyTheExactRailsUnpublishedResponseOmitsTheManifest() {
+        byte[] exact = "{\"error\":\"location_manifest_unpublished\"}".getBytes(StandardCharsets.US_ASCII);
+        assertTrue(QuestAuthorityAttestationService.isLocationManifestUnpublished(
+                new QuestAuthorityAttestationClient.Response(404, exact, null)));
+        assertFalse(QuestAuthorityAttestationService.isLocationManifestUnpublished(
+                new QuestAuthorityAttestationClient.Response(404,
+                        "{\"error\":\"other\"}".getBytes(StandardCharsets.US_ASCII), null)));
+        assertFalse(QuestAuthorityAttestationService.isLocationManifestUnpublished(
+                new QuestAuthorityAttestationClient.Response(404,
+                        "{\"error\":\"location_manifest_unpublished\"}\n".getBytes(StandardCharsets.US_ASCII), null)));
+        assertFalse(QuestAuthorityAttestationService.isLocationManifestUnpublished(
+                new QuestAuthorityAttestationClient.Response(500, exact, null)));
+        assertFalse(QuestAuthorityAttestationService.isLocationManifestUnpublished(
+                new QuestAuthorityAttestationClient.Response(404, exact, "transport_error")));
     }
 
     @Test
