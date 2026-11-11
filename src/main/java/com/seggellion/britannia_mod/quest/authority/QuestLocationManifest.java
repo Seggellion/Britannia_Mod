@@ -3,19 +3,20 @@ package com.seggellion.britannia_mod.quest.authority;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** Exact Rails location manifest plus detector-schema-v1 membership evaluation. */
 public final class QuestLocationManifest {
@@ -24,17 +25,31 @@ public final class QuestLocationManifest {
     public static final int MAX_ENTRIES = 4_096;
 
     public static final int MAX_RADIUS = 30_000_000;
+    private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
+    private static final Pattern UUID_TEXT = Pattern.compile(
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
-    public record Location(String publicId, String dimension, long x, long y, long z, long radius) {
+    public record Location(String publicId, long revision, String definitionDigest, String key,
+                           String dimension, long x, long y, long z, long radius) {
         public Location {
-            if (publicId == null || publicId.isBlank()) {
+            if (publicId == null || !UUID_TEXT.matcher(publicId).matches()
+                    || !UUID.fromString(publicId).toString().equals(publicId)) {
                 throw new IllegalArgumentException("invalid location public_id");
             }
             QuestAuthorityLimits.requireString(publicId, QuestAuthorityLimits.MAX_STRING_BYTES,
                     "location public_id");
+            if (revision <= 0L) throw new IllegalArgumentException("invalid location revision");
+            if (definitionDigest == null || !DIGEST.matcher(definitionDigest).matches()) {
+                throw new IllegalArgumentException("invalid location digest");
+            }
+            if (key == null || key.isBlank()) throw new IllegalArgumentException("invalid location key");
+            QuestAuthorityLimits.requireString(key, QuestAuthorityLimits.MAX_STRING_BYTES, "location key");
             QuestAuthorityLimits.requireString(dimension, QuestAuthorityLimits.MAX_STRING_BYTES,
                     "location dimension");
-            ResourceLocation.parse(dimension);
+            if (dimension == null || dimension.indexOf(':') <= 0
+                    || !ResourceLocation.parse(dimension).toString().equals(dimension)) {
+                throw new IllegalArgumentException("invalid location dimension");
+            }
             if (radius <= 0L || radius > MAX_RADIUS) {
                 throw new IllegalArgumentException("invalid location geometry");
             }
@@ -46,9 +61,9 @@ public final class QuestLocationManifest {
     private final String digest;
     private final Map<String, Location> locations;
 
-    private QuestLocationManifest(JsonObject exactDocument, List<Location> locations) {
+    private QuestLocationManifest(JsonObject exactDocument, byte[] canonicalBytes, List<Location> locations) {
         this.exactDocument = exactDocument.deepCopy();
-        this.canonicalBytes = QuestAuthorityJson.canonicalBytes(exactDocument);
+        this.canonicalBytes = canonicalBytes.clone();
         this.digest = QuestAuthorityJson.digest(DOMAIN, canonicalBytes);
         Map<String, Location> indexed = new HashMap<>();
         for (Location location : locations) {
@@ -61,41 +76,59 @@ public final class QuestLocationManifest {
 
     public static QuestLocationManifest parse(byte[] bytes) {
         if (bytes == null || bytes.length == 0) throw new IllegalArgumentException("location manifest is empty");
-        JsonElement parsed;
+        JsonObject root;
         try {
-            parsed = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8));
+            root = QuestAuthorityJson.parseObject(bytes);
         } catch (RuntimeException malformed) {
             throw new IllegalArgumentException("location manifest is not JSON", malformed);
         }
-        if (!parsed.isJsonObject()) throw new IllegalArgumentException("location manifest must be an object");
-        JsonObject root = parsed.getAsJsonObject();
-        requireKeys(root, "canonicalization", "detector_schema_version", "domain", "entries");
-        requireString(root, "canonicalization", QuestAuthorityJson.CANONICALIZATION);
-        requireString(root, "domain", DOMAIN);
+        byte[] canonicalBytes = QuestAuthorityJson.canonicalBytes(root);
+        if (!Arrays.equals(bytes, canonicalBytes)) {
+            throw new IllegalArgumentException("location manifest bytes are not canonical");
+        }
+        requireKeys(root, "definitions", "detector_schema_version", "schema");
+        requireString(root, "schema", DOMAIN);
         if (requiredInteger(root, "detector_schema_version") != DETECTOR_SCHEMA_VERSION) {
             throw new IllegalArgumentException("unsupported location detector schema");
         }
-        JsonElement entriesValue = root.get("entries");
-        if (entriesValue == null || !entriesValue.isJsonArray()) {
-            throw new IllegalArgumentException("location entries must be an array");
+        JsonElement definitionsValue = root.get("definitions");
+        if (definitionsValue == null || !definitionsValue.isJsonArray()) {
+            throw new IllegalArgumentException("location definitions must be an array");
         }
-        JsonArray entries = entriesValue.getAsJsonArray();
-        if (entries.size() > MAX_ENTRIES) throw new IllegalArgumentException("too many location entries");
+        JsonArray definitions = definitionsValue.getAsJsonArray();
+        if (definitions.size() == 0 || definitions.size() > MAX_ENTRIES) {
+            throw new IllegalArgumentException("invalid location definition count");
+        }
         List<Location> locations = new ArrayList<>();
         String previous = null;
-        for (JsonElement element : entries) {
-            if (!element.isJsonObject()) throw new IllegalArgumentException("location entry must be an object");
-            JsonObject entry = element.getAsJsonObject();
-            requireKeys(entry, "dimension", "public_id", "radius", "x", "y", "z");
-            String publicId = requiredString(entry, "public_id");
+        for (JsonElement element : definitions) {
+            if (!element.isJsonObject()) throw new IllegalArgumentException("location definition must be an object");
+            JsonObject definition = element.getAsJsonObject();
+            requireKeys(definition, "digest", "entry", "public_id", "revision");
+            String publicId = requiredString(definition, "public_id");
             if (previous != null && previous.compareTo(publicId) >= 0) {
-                throw new IllegalArgumentException("location entries must be uniquely sorted by public_id");
+                throw new IllegalArgumentException("location definitions must be uniquely sorted by public_id");
             }
             previous = publicId;
-            locations.add(new Location(publicId, requiredString(entry, "dimension"), requiredInteger(entry, "x"),
-                    requiredInteger(entry, "y"), requiredInteger(entry, "z"), requiredInteger(entry, "radius")));
+            JsonElement entryValue = definition.get("entry");
+            if (entryValue == null || !entryValue.isJsonObject()) {
+                throw new IllegalArgumentException("location entry must be an object");
+            }
+            JsonObject entry = entryValue.getAsJsonObject();
+            requireKeys(entry, "center", "dimension_key", "key", "radius");
+            JsonElement centerValue = entry.get("center");
+            if (centerValue == null || !centerValue.isJsonObject()) {
+                throw new IllegalArgumentException("location center must be an object");
+            }
+            JsonObject center = centerValue.getAsJsonObject();
+            requireKeys(center, "x", "y", "z");
+            locations.add(new Location(publicId, requiredPositiveInteger(definition, "revision"),
+                    requiredString(definition, "digest"), requiredString(entry, "key"),
+                    requiredString(entry, "dimension_key"), requiredInteger(center, "x"),
+                    requiredInteger(center, "y"), requiredInteger(center, "z"),
+                    requiredInteger(entry, "radius")));
         }
-        return new QuestLocationManifest(root, locations);
+        return new QuestLocationManifest(root, canonicalBytes, locations);
     }
 
     /** Schema v1: same dimension, horizontal X/Z distance, inclusive radius. Y is deliberately ignored. */
@@ -151,5 +184,11 @@ public final class QuestLocationManifest {
         } catch (NumberFormatException invalid) {
             throw new IllegalArgumentException("invalid " + name, invalid);
         }
+    }
+
+    private static long requiredPositiveInteger(JsonObject object, String name) {
+        long value = requiredInteger(object, name);
+        if (value <= 0L) throw new IllegalArgumentException("invalid " + name);
+        return value;
     }
 }

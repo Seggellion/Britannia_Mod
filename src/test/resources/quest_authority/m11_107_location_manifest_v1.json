@@ -1,0 +1,31 @@
+{
+  "source": {
+    "rails_commit": "1d1826b4",
+    "test": "test/controllers/api/v2/quest_authority_location_manifests_controller_test.rb",
+    "case": "serves the published manifest as the exact canonical bytes whose digest Rails stored"
+  },
+  "document": {
+    "definitions": [
+      {
+        "digest": "34e94e0c088db017fc153eeb5d4df2e4ab8ede376f7826de4e4959c57eca18c1",
+        "entry": {
+          "center": {
+            "x": 100,
+            "y": 64,
+            "z": 200
+          },
+          "dimension_key": "minecraft:overworld",
+          "key": "britain",
+          "radius": 12
+        },
+        "public_id": "006ff315-59bf-4ae7-9976-a12cf2e5a3c4",
+        "revision": 1
+      }
+    ],
+    "detector_schema_version": 1,
+    "schema": "uc-attest/location-manifest/v1"
+  },
+  "canonical_bytes": "{\"definitions\":[{\"digest\":\"34e94e0c088db017fc153eeb5d4df2e4ab8ede376f7826de4e4959c57eca18c1\",\"entry\":{\"center\":{\"x\":100,\"y\":64,\"z\":200},\"dimension_key\":\"minecraft:overworld\",\"key\":\"britain\",\"radius\":12},\"public_id\":\"006ff315-59bf-4ae7-9976-a12cf2e5a3c4\",\"revision\":1}],\"detector_schema_version\":1,\"schema\":\"uc-attest/location-manifest/v1\"}",
+  "digest": "177ecc22a0a8443d98066621e728e01eef82e104bede7eef171dfb2eec07b30e",
+  "bytes_sha256": "92b9b67bb125839f4ae505a8db31b33b4144223ed0905700c4371e078cf133c2"
+}
