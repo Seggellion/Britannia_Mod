@@ -1,5 +1,6 @@
 package com.seggellion.britannia_mod.quest.authority;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.resources.ResourceKey;
@@ -126,6 +127,39 @@ class QuestLocationManifestTest {
         JsonObject empty = fixtureDocument();
         empty.add("definitions", new com.google.gson.JsonArray());
         assertRejects(empty);
+    }
+
+    @Test
+    void dimensionKeyUsesTheDataPathByteLimit() {
+        String maximumDimension = "test:" + "x".repeat(QuestAuthorityLimits.MAX_DATA_PATH_BYTES - 5);
+        assertEquals(QuestAuthorityLimits.MAX_DATA_PATH_BYTES,
+                maximumDimension.getBytes(StandardCharsets.US_ASCII).length);
+        JsonObject atLimit = fixtureDocument();
+        entry(atLimit).addProperty("dimension_key", maximumDimension);
+
+        QuestLocationManifest parsed = QuestLocationManifest.parse(QuestAuthorityJson.canonicalBytes(atLimit));
+        assertEquals(maximumDimension, parsed.locations().getFirst().dimension());
+
+        JsonObject overLimit = fixtureDocument();
+        entry(overLimit).addProperty("dimension_key", maximumDimension + "x");
+        assertThrows(IllegalStateException.class,
+                () -> QuestLocationManifest.parse(QuestAuthorityJson.canonicalBytes(overLimit)));
+    }
+
+    @Test
+    void acceptsMoreThanTheFormerUncontractedDefinitionCap() {
+        JsonObject document = fixtureDocument();
+        JsonObject template = definition(document);
+        JsonArray definitions = new JsonArray();
+        for (int index = 0; index < 4_097; index++) {
+            JsonObject current = template.deepCopy();
+            current.addProperty("public_id", String.format("00000000-0000-4000-8000-%012x", index));
+            definitions.add(current);
+        }
+        document.add("definitions", definitions);
+
+        QuestLocationManifest parsed = QuestLocationManifest.parse(QuestAuthorityJson.canonicalBytes(document));
+        assertEquals(4_097, parsed.locations().size());
     }
 
     @Test

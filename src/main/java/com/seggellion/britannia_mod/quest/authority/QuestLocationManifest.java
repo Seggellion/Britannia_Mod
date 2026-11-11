@@ -22,7 +22,6 @@ import java.util.regex.Pattern;
 public final class QuestLocationManifest {
     public static final String DOMAIN = "uc-attest/location-manifest/v1";
     public static final int DETECTOR_SCHEMA_VERSION = 1;
-    public static final int MAX_ENTRIES = 4_096;
 
     public static final int MAX_RADIUS = 30_000_000;
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
@@ -44,7 +43,7 @@ public final class QuestLocationManifest {
             }
             if (key == null || key.isBlank()) throw new IllegalArgumentException("invalid location key");
             QuestAuthorityLimits.requireString(key, QuestAuthorityLimits.MAX_STRING_BYTES, "location key");
-            QuestAuthorityLimits.requireString(dimension, QuestAuthorityLimits.MAX_STRING_BYTES,
+            QuestAuthorityLimits.requireString(dimension, QuestAuthorityLimits.MAX_DATA_PATH_BYTES,
                     "location dimension");
             if (dimension == null || dimension.indexOf(':') <= 0
                     || !ResourceLocation.parse(dimension).toString().equals(dimension)) {
@@ -96,7 +95,7 @@ public final class QuestLocationManifest {
             throw new IllegalArgumentException("location definitions must be an array");
         }
         JsonArray definitions = definitionsValue.getAsJsonArray();
-        if (definitions.size() == 0 || definitions.size() > MAX_ENTRIES) {
+        if (definitions.size() == 0) {
             throw new IllegalArgumentException("invalid location definition count");
         }
         List<Location> locations = new ArrayList<>();
