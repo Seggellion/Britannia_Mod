@@ -131,3 +131,7 @@ src/main/resources/data/britannia_mod/cannon/collision-source.json -text whitesp
 docs/cannon/evidence-c08/** -text whitespace=cr-at-eol
 # Original captured logs include trailing spaces/progress output; hash their raw bytes.
 docs/cannon/evidence-c08/**/*.log -whitespace
+
+# Additive GLFW diagnosis preserves original crash, launch and retail capture bytes.
+docs/cannon/evidence-c08-glfw/** -text whitespace=cr-at-eol
+docs/cannon/evidence-c08-glfw/**/*.log -whitespace
