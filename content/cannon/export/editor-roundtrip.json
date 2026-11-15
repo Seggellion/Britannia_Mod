@@ -1,0 +1,8 @@
+{
+  "status": "PASS",
+  "elements": 505,
+  "geometry_and_uv_tolerance": 1.1e-05,
+  "native_editor_source": "export/cannon-final.bbmodel",
+  "original_texture_pixels_preserved": true,
+  "native_export": "export/cannon-native.geo.json"
+}

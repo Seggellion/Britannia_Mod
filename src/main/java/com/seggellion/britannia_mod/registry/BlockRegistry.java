@@ -308,6 +308,10 @@ public static final DeferredHolder<Block, ManagedFlowerBlock> MANAGED_FLOWER = B
                 .pushReaction(PushReaction.DESTROY))
 );
 
+public static final DeferredHolder<Block, com.seggellion.britannia_mod.block.SaltpeterBlock> SALTPETER_PATCH = BLOCKS.register(
+        "saltpeter_patch", () -> new com.seggellion.britannia_mod.block.SaltpeterBlock(BlockBehaviour.Properties.of()
+                .strength(0.1F).sound(SoundType.SAND).noCollission().noOcclusion()));
+
 public static final DeferredHolder<Block, SulphurousAshBlock> SULPHUROUS_ASH_PATCH = BLOCKS.register(
         "sulphurous_ash_patch",
         () -> new SulphurousAshBlock(BlockBehaviour.Properties.of()

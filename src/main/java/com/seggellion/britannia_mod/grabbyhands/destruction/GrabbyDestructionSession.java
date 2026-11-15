@@ -26,8 +26,19 @@ public record GrabbyDestructionSession(
         long createdAtMillis,
         long expiresAtMillis,
         ApplianceTarget appliance,
-        ApplianceTarget mill
+        ApplianceTarget mill,
+        ApplianceTarget cannon,
+        boolean cannonUnload,
+        long cannonRevision
 ) {
+    public GrabbyDestructionSession(UUID id,UUID player,BlockPos position,BlockState state,ItemStack tool,
+            long created,long expires,ApplianceTarget appliance,ApplianceTarget mill,ApplianceTarget cannon) {
+        this(id,player,position,state,tool,created,expires,appliance,mill,cannon,false,-1);
+    }
+    public GrabbyDestructionSession(UUID id,UUID player,BlockPos position,BlockState state,ItemStack tool,
+            long created,long expires,ApplianceTarget appliance,ApplianceTarget mill) {
+        this(id,player,position,state,tool,created,expires,appliance,mill,null);
+    }
     public record ApplianceTarget(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension,
                                   UUID installationId, BlockPos root) {
         public ApplianceTarget {
@@ -49,16 +60,17 @@ public record GrabbyDestructionSession(
     }
 
     public GrabbyDestructionAction action() {
-        return mill != null ? GrabbyDestructionAction.MILL : appliance == null ? GrabbyDestructionAction.FURNITURE : GrabbyDestructionAction.APPLIANCE;
+        return cannonUnload?GrabbyDestructionAction.CANNON_UNLOAD:cannon != null ? GrabbyDestructionAction.CANNON : mill != null ? GrabbyDestructionAction.MILL : appliance == null ? GrabbyDestructionAction.FURNITURE : GrabbyDestructionAction.APPLIANCE;
     }
 
     public GrabbyDestructionSession {
         Objects.requireNonNull(sessionId, "sessionId");
-        if(appliance!=null && mill!=null) throw new IllegalArgumentException("One confirmation target");
+        if((appliance!=null?1:0)+(mill!=null?1:0)+(cannon!=null?1:0)>1) throw new IllegalArgumentException("One confirmation target");
         Objects.requireNonNull(playerId, "playerId");
         position = Objects.requireNonNull(position, "position").immutable();
         Objects.requireNonNull(expectedState, "expectedState");
         expectedTool = Objects.requireNonNull(expectedTool, "expectedTool").copy();
+        if(cannonUnload&&(cannon==null||cannonRevision<0||!expectedTool.isEmpty()))throw new IllegalArgumentException("Cannon unload intent");
         if (createdAtMillis < 0 || expiresAtMillis <= createdAtMillis) {
             throw new IllegalArgumentException("A confirmation must expire after it was issued");
         }

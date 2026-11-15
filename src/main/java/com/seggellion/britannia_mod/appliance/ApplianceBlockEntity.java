@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class ApplianceBlockEntity extends BlockEntity {
     public UUID installationId;
     public ApplianceFuel fuel=new ApplianceFuel();
+    public ApplianceCharcoal charcoal=new ApplianceCharcoal();
     public boolean invalidFuel;
     public int geometryVersion=2;
     public long fuelSyncGameTime;
@@ -61,7 +62,7 @@ public final class ApplianceBlockEntity extends BlockEntity {
             valid=ApplianceService.validateWithBudget(server,e);
             if(!valid)fuel.extinguish();
         }
-        if(fuel.tick(valid))setChanged();
+        if(charcoal.tickFuel(fuel,valid))setChanged();
         ApplianceRecovery.get(server).capture(server,e);
         int fire=ApplianceHeat.fireLevel(fuel);
         if(burning!=fuel.ignited()||wood!=fuel.hasWood()||lastFireLevel!=fire) {lastFireLevel=fire;setChanged();ApplianceService.refresh(server,e,fuel.ignited());synchronize();}
@@ -92,6 +93,7 @@ public final class ApplianceBlockEntity extends BlockEntity {
         if(geometryPiece!=null)t.putString("Piece",geometryPiece);
         t.putInt("Queued",fuel.queuedTinder());t.putInt("CurrentTicks",fuel.currentFuelTicks());t.putBoolean("Ignited",fuel.ignited());
         t.putInt("FuelSchema",ApplianceFuel.SCHEMA);t.putInt("PendingTinder",fuel.pendingTinder());
+        t.putInt("PendingCharcoal",charcoal.pending());
         if(recoveryFuel!=null)t.put("FuelRecovery",recoveryFuel.copy());
     }
     @Override protected void loadAdditional(CompoundTag t,HolderLookup.Provider p) {
@@ -104,6 +106,8 @@ public final class ApplianceBlockEntity extends BlockEntity {
         try{
             if(!t.contains("Queued",Tag.TAG_INT)||!t.contains("CurrentTicks",Tag.TAG_INT)||!t.contains("Ignited",Tag.TAG_BYTE)
                     ||t.contains("Installation")&&!t.hasUUID("Installation"))throw new IllegalArgumentException("Malformed appliance runtime fields");
+            if(t.contains("PendingCharcoal")&&!t.contains("PendingCharcoal",Tag.TAG_INT))throw new IllegalArgumentException("Malformed charcoal claim");
+            charcoal=new ApplianceCharcoal(t.getInt("PendingCharcoal"));
             if (!t.contains("FuelSchema")) {
                 if(t.contains("PendingTinder"))throw new IllegalArgumentException("Unversioned pending claim");
                 fuel=ApplianceFuel.migrateLegacy(t.getInt("Queued"),t.getInt("CurrentTicks"),t.getBoolean("Ignited"));

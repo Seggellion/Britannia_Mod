@@ -89,12 +89,19 @@ public class GrabbyDestructionScreen extends Screen {
     }
 
     private static String key(com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction action, String suffix) {
+        if(action==com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.CANNON_UNLOAD)
+            return "screen.britannia_mod.grabby.cannon_unload."+suffix;
+        if(action==com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.CANNON)
+            return "screen.britannia_mod.grabby.cannon."+suffix;
         if(action==com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.MILL)
             return "screen.britannia_mod.grabby.mill."+suffix;
         return "screen.britannia_mod.grabby." + (action == com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.APPLIANCE ? "redeed." : "destroy.") + suffix;
     }
 
     private Component body() {
+        if(action==com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.CANNON_UNLOAD)return Component.translatable(key(action,"body"));
+        if(action==com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.CANNON)
+            return Component.translatable(key(action,infiniteMaterials?"body_infinite":"body"));
         if(action==com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.MILL)
             return Component.translatable(key(action,"body"));
         if (action == com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.APPLIANCE)

@@ -645,6 +645,10 @@ public static final DeferredHolder<Item, Item> GOLD_EARRINGS = ITEMS.register("g
             () -> new Item(new Item.Properties()));
     public static final DeferredHolder<Item, Item> SULPHUROUS_ASH = ITEMS.register("sulphurous_ash",
             () -> new Item(new Item.Properties()));
+    public static final DeferredHolder<Item, Item> SALTPETER = ITEMS.register("saltpeter",
+            () -> new Item(new Item.Properties()));
+    public static final DeferredHolder<Item, com.seggellion.britannia_mod.cannon.PowderKegItem> POWDER_KEG = ITEMS.register("powder_keg",
+            () -> new com.seggellion.britannia_mod.cannon.PowderKegItem(new Item.Properties().stacksTo(1)));
     public static final DeferredHolder<Item, Item> NIGHTSHADE = ITEMS.register("nightshade",
             () -> new Item(new Item.Properties()));
     public static final DeferredHolder<Item, Item> BLOOD_MOSS = ITEMS.register("blood_moss",

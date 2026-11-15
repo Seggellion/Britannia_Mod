@@ -127,6 +127,7 @@ public class CreativeTabRegistry {
                 safeAccept(output, ItemRegistry.FERTILIZED_DIRT.get());
                 safeAccept(output, ItemRegistry.DIRT.get());
                 safeAccept(output, ItemRegistry.DUNG.get());
+                safeAccept(output, ItemRegistry.SALTPETER.get());
                 safeAccept(output, ItemRegistry.EMPTY_BOWL.get());
                 safeAccept(output, ItemRegistry.BOWL_OF_DIRT.get());
                 safeAccept(output, ItemRegistry.BOWL_OF_FERTILE_DIRT.get());

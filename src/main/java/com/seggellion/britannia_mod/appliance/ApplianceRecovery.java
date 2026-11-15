@@ -19,7 +19,7 @@ public final class ApplianceRecovery extends SavedData {
     private static final Map<ServerLevel,LinkedHashSet<UUID>> EXTINGUISH=new WeakHashMap<>();
     private static final Set<ServerLevel> STARTED=Collections.newSetFromMap(new WeakHashMap<>());
     private static final class Credit {
-        boolean deedKnown,paid,fuelKnown;int queued,pending;
+        boolean deedKnown,paid,fuelKnown;int queued,pending,charcoal;
     }
     private static final class Task {
         UUID beneficiary;final LinkedHashSet<BlockPos> remaining=new LinkedHashSet<>();
@@ -46,8 +46,8 @@ public final class ApplianceRecovery extends SavedData {
         var root=ApplianceService.controller(level,e);
         if(root==null || !e.id.equals(root.installationId) || root.invalidFuel)return;
         var c=credits.computeIfAbsent(e.id,k->new Credit());
-        int queued=root.fuel.queuedTinder(),pending=root.fuel.pendingTinder();
-        if(!c.fuelKnown || c.queued!=queued || c.pending!=pending) {c.fuelKnown=true;c.queued=queued;c.pending=pending;setDirty();}
+        int queued=root.fuel.queuedTinder(),pending=root.fuel.pendingTinder(),charcoal=root.charcoal.pending();
+        if(!c.fuelKnown || c.queued!=queued || c.pending!=pending || c.charcoal!=charcoal) {c.fuelKnown=true;c.queued=queued;c.pending=pending;c.charcoal=charcoal;setDirty();}
     }
     /** Called only after native axe confirmation, or after a loaded member mismatch is verified. */
     public boolean begin(ServerLevel level,ApplianceStructures.Installation e,ServerPlayer admin) {
@@ -71,6 +71,7 @@ public final class ApplianceRecovery extends SavedData {
         if(!creative && (c!=null&&c.deedKnown?c.paid:legacyManual))task.owed.add(new ItemStack(ApplianceRegistry.DEEDS.get(e.variant).get()));
         int whole=c!=null&&c.fuelKnown?(creative?c.pending:c.queued+c.pending):0;
         while(whole>0){int n=Math.min(64,whole);task.owed.add(new ItemStack(ApplianceRegistry.TINDER.get(),n));whole-=n;}
+        if(c!=null&&c.fuelKnown&&c.charcoal>0)task.owed.add(new ItemStack(net.minecraft.world.item.Items.CHARCOAL,c.charcoal));
         if(c==null || !c.deedKnown)task.original.putString("DeedReceipt","Legacy or missing: automatic/damaged recovery grants no guessed deed");
         if(c==null || !c.fuelKnown)task.original.putString("FuelReceipt","Missing: no guessed fuel");
         tasks.put(e.id,task);e.status=ApplianceStructures.Status.REMOVING;e.dirty=true;data.setDirty();setDirty();
@@ -167,7 +168,9 @@ public final class ApplianceRecovery extends SavedData {
         out.rejected.addAll(tag.getList("Rejected",Tag.TAG_COMPOUND).copy());
         for(var raw:cr)try {
             var row=(CompoundTag)raw;if(!row.hasUUID("Id")||!row.contains("DeedKnown",Tag.TAG_BYTE)||!row.contains("Paid",Tag.TAG_BYTE)||!row.contains("FuelKnown",Tag.TAG_BYTE)||!row.contains("Queued",Tag.TAG_INT)||!row.contains("Pending",Tag.TAG_INT))throw new IllegalArgumentException();var c=new Credit();c.deedKnown=row.getBoolean("DeedKnown");c.paid=row.getBoolean("Paid");c.fuelKnown=row.getBoolean("FuelKnown");c.queued=row.getInt("Queued");c.pending=row.getInt("Pending");
-            if(c.queued<0||c.queued>10||c.pending<0||c.pending>60||out.credits.putIfAbsent(row.getUUID("Id"),c)!=null)throw new IllegalArgumentException();
+            if(row.contains("Charcoal")&&!row.contains("Charcoal",Tag.TAG_INT))throw new IllegalArgumentException();
+            c.charcoal=row.getInt("Charcoal");
+            if(c.queued<0||c.queued>10||c.pending<0||c.pending>60||c.charcoal<0||c.charcoal>ApplianceCharcoal.CAPACITY||out.credits.putIfAbsent(row.getUUID("Id"),c)!=null)throw new IllegalArgumentException();
         }catch(RuntimeException ex){out.rejected.add(raw.copy());}
         for(var raw:ts)try {
             var row=(CompoundTag)raw;if(!row.hasUUID("Id")||!row.hasUUID("Beneficiary")||!(row.get("Remaining") instanceof ListTag rem)||rem.size()>1024||!(row.get("Owed") instanceof ListTag owed)||owed.size()>100)throw new IllegalArgumentException();
@@ -181,7 +184,7 @@ public final class ApplianceRecovery extends SavedData {
     }
     @Override public CompoundTag save(CompoundTag tag,HolderLookup.Provider provider) {
         if(unknown!=null)return unknown.copy();tag.putInt("Schema",1);tag.put("Rejected",rejected.copy());var cr=new ListTag();var ts=new ListTag();var ar=new ListTag();
-        credits.forEach((id,c)->{var row=new CompoundTag();row.putUUID("Id",id);row.putBoolean("DeedKnown",c.deedKnown);row.putBoolean("Paid",c.paid);row.putBoolean("FuelKnown",c.fuelKnown);row.putInt("Queued",c.queued);row.putInt("Pending",c.pending);cr.add(row);});
+        credits.forEach((id,c)->{var row=new CompoundTag();row.putUUID("Id",id);row.putBoolean("DeedKnown",c.deedKnown);row.putBoolean("Paid",c.paid);row.putBoolean("FuelKnown",c.fuelKnown);row.putInt("Queued",c.queued);row.putInt("Pending",c.pending);row.putInt("Charcoal",c.charcoal);cr.add(row);});
         tasks.forEach((id,t)->{var row=new CompoundTag();row.putUUID("Id",id);row.putUUID("Beneficiary",t.beneficiary);row.putBoolean("FoodDone",t.foodDone);row.put("Original",t.original.copy());var rem=new ListTag();t.remaining.forEach(p->rem.add(LongTag.valueOf(p.asLong())));row.put("Remaining",rem);var owed=new ListTag();t.owed.forEach(s->owed.add(s.save(provider)));row.put("Owed",owed);ts.add(row);});
         archive.forEach((id,original)->{var row=new CompoundTag();row.putUUID("Id",id);row.put("Original",original.copy());ar.add(row);});tag.put("Credits",cr);tag.put("Tasks",ts);tag.put("Archive",ar);return tag;
     }

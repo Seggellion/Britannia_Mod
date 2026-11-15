@@ -15,6 +15,8 @@ import java.util.UUID;
 public final class MenuRegistry {
     public static final DeferredRegister<MenuType<?>> MENUS =
             DeferredRegister.create(Registries.MENU, BritanniaMod.MODID);
+    public static final DeferredHolder<MenuType<?>,MenuType<com.seggellion.britannia_mod.cannon.CannonMenu>> CANNON=
+        MENUS.register("cannon",()->IMenuTypeExtension.create((id,inventory,b)->new com.seggellion.britannia_mod.cannon.CannonMenu(id,inventory,b.readBlockPos(),b.readUUID(),b.readBlockPos())));
     public static final DeferredHolder<MenuType<?>,MenuType<com.seggellion.britannia_mod.mill.MillMenu>> GRAIN_MILL=
         MENUS.register("grain_mill",()->IMenuTypeExtension.create((id,inventory,buffer)->new com.seggellion.britannia_mod.mill.MillMenu(id,inventory,buffer.readBlockPos(),buffer.readUUID(),buffer.readBlockPos())));
 

@@ -158,6 +158,15 @@ public class ClientNetworkHandler {
                 new com.seggellion.britannia_mod.client.screen.GrabbyDestructionScreen(payload.sessionId(),"",0,
                         com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.MILL,false)));
     }
+    public static void handleCannonUnloadPrompt(com.seggellion.britannia_mod.cannon.CannonUnloadPromptPayload payload,IPayloadContext context){
+        context.enqueueWork(()->Minecraft.getInstance().setScreen(new com.seggellion.britannia_mod.client.screen.GrabbyDestructionScreen(payload.sessionId(),"",0,
+            com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.CANNON_UNLOAD,false)));
+    }
+    public static void handleCannonPrompt(com.seggellion.britannia_mod.cannon.CannonPromptPayload payload,IPayloadContext context) {
+        context.enqueueWork(()->Minecraft.getInstance().setScreen(
+                new com.seggellion.britannia_mod.client.screen.GrabbyDestructionScreen(payload.sessionId(),"",0,
+                        com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.CANNON,!payload.paid())));
+    }
 
     /**
      * Records whether the server currently lends this player the right to build.

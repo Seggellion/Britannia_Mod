@@ -68,6 +68,22 @@ runs {
         }
         systemProperty "neoforge.enabledGameTestNamespaces", providers.gradleProperty('gameTestNamespaces').getOrElse(mod_id)
         arguments "--username", providers.gradleProperty('applianceClientUsername').getOrElse("Dev")
+        def cannonArtPreview = providers.gradleProperty('cannonArtPreview').getOrElse('false')
+        if (!(cannonArtPreview in ['false', 'true'])) throw new GradleException('cannonArtPreview must be true or false')
+        systemProperty 'britannia.cannonArtPreview', cannonArtPreview
+        if (cannonArtPreview == 'true') arguments '--width', '1280', '--height', '800'
+        def cannonEconomyPreview = providers.gradleProperty('cannonEconomyPreview').getOrElse('false')
+        if (!(cannonEconomyPreview in ['false', 'true'])) throw new GradleException('cannonEconomyPreview must be true or false')
+        systemProperty 'britannia.cannonEconomyPreview', cannonEconomyPreview
+        if (cannonEconomyPreview == 'true') arguments '--width', '1280', '--height', '800'
+        def cannonPlacementPreview = providers.gradleProperty('cannonPlacementPreview').getOrElse('false')
+        if (!(cannonPlacementPreview in ['false', 'true'])) throw new GradleException('cannonPlacementPreview must be true or false')
+        systemProperty 'britannia.cannonPlacementPreview', cannonPlacementPreview
+        if (cannonPlacementPreview == 'true') arguments '--width', '1280', '--height', '800'
+        def cannonLoadingPreview = providers.gradleProperty('cannonLoadingPreview').getOrElse('false')
+        if (!(cannonLoadingPreview in ['false', 'true'])) throw new GradleException('cannonLoadingPreview must be true or false')
+        systemProperty 'britannia.cannonLoadingPreview', cannonLoadingPreview
+        if (cannonLoadingPreview == 'true') arguments '--width', '1280', '--height', '800'
         def flourBagNativePhase = providers.gradleProperty('flourBagNativePhase').getOrElse('')
         if (!(flourBagNativePhase in ['', 'preview', 'probe', 'multi', 'shallow'])) throw new GradleException('Unknown flour bag native phase')
         systemProperty 'britannia.flourBagNativePhase', flourBagNativePhase
@@ -142,6 +158,7 @@ runs {
     }
 
     gameTestServer {
+        systemProperty 'britannia.cannonArtPreview', providers.gradleProperty('cannonArtPreview').getOrElse('false')
         workingDirectory = file(providers.gradleProperty('gameTestRunDirectory').getOrElse("run/gametest"))
         systemProperty "neoforge.enabledGameTestNamespaces", providers.gradleProperty('gameTestNamespaces').getOrElse("${mod_id},britannia_edge_fence,britannia_alligator,britannia_alligator_idle,britannia_alligator_performance,britannia_wall_pair")
         systemProperty "britannia.edgeFenceLifecyclePhase", providers.gradleProperty('edgeFenceLifecyclePhase').getOrElse('')
@@ -229,7 +246,7 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
             'generated/gametest/data/britannia_grain/structure/service_npc_spawn_test_empty.nbt')
     def grainLifecycleStructure = layout.buildDirectory.file(
             'generated/gametest/data/britannia_grain_lifecycle/structure/service_npc_spawn_test_empty.nbt')
-    def applianceChecks = ['britannia_flour_bags', 'britannia_flour_stacks', 'britannia_appliance_lifecycle', 'britannia_appliance_performance', 'britannia_baking', 'britannia_baking_bread', 'britannia_baking_chunks', 'britannia_grain_performance', 'britannia_native_baseline', 'britannia_native_fixes', 'britannia_appliance_three_baseline', 'britannia_appliance_three_fixes'].collect {
+    def applianceChecks = ['britannia_cannon_c04', 'britannia_cannon_c03', 'britannia_cannon_c02', 'britannia_cannon_art', 'britannia_flour_bags', 'britannia_flour_stacks', 'britannia_appliance_lifecycle', 'britannia_appliance_performance', 'britannia_baking', 'britannia_baking_bread', 'britannia_baking_chunks', 'britannia_grain_performance', 'britannia_native_baseline', 'britannia_native_fixes', 'britannia_appliance_three_baseline', 'britannia_appliance_three_fixes'].collect {
         layout.buildDirectory.file("generated/gametest/data/${it}/structure/appliance_empty.nbt")
     }
     inputs.file encodedStructure
@@ -381,6 +398,12 @@ tasks.named('jar', Jar) {
 }
 
 tasks.withType(Jar).configureEach {
+    exclude 'data/britannia_cannon_c02/**'
+    exclude 'data/britannia_cannon_c03/**'
+    exclude 'data/britannia_cannon_c04/**'
+    exclude 'data/britannia_cannon_art/**'
+    exclude 'assets/britannia_mod/blockstates/cannon_art_preview.json'
+    exclude 'assets/britannia_mod/models/block/cannon_art_preview.json'
     exclude 'data/britannia_grain/**'
     exclude 'data/britannia_grain_lifecycle/**'
     exclude 'data/britannia_baking/**'

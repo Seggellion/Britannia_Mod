@@ -84,6 +84,12 @@ public record CraftableDef(
 
     public boolean requiresLearnedRecipe() { return learnedRecipeKey != null; }
 
+    /** Cannon ammunition and its deed are iron recipes, unlike selectable-metal equipment. */
+    public boolean acceptsMetal(com.seggellion.britannia_mod.item.UOMetalToolMaterial metal) {
+        return metal != null && (!(id.equals("cannon_ball") || id.equals("cannon_deed"))
+                || metal == com.seggellion.britannia_mod.item.UOMetalToolMaterial.IRON);
+    }
+
     public static boolean isWeaponCategory(String category) {
         return switch (category.toLowerCase(java.util.Locale.ROOT)) {
             case "axes", "bashing", "bladed", "polearms", "throwing" -> true;

@@ -75,6 +75,10 @@ public final class BlacksmithCrafting {
             reject(player, "Hold one supported metal type in your offhand.");
             return;
         }
+        if (!def.acceptsMetal(material)) {
+            reject(player, "This recipe requires iron ingots in your offhand.");
+            return;
+        }
 
         // The material half of the requirement. The recipe above says how hard the shape is; this
         // says how hard the metal is, and the harder of the two decides. Asked here, on the server,
@@ -106,6 +110,15 @@ public final class BlacksmithCrafting {
 
         // Existing LocalRecipe failure convention loses the required resources.
         int batches = def.batchCrafting() ? maximumBatches(player, def, metalStack) : 1;
+        // The existing cannon-ball item may have a one-item stack limit (including
+        // old saves). Never charge for more balls than this single result can hold.
+        if (def.id().equals("cannon_ball")) {
+            batches = Math.min(batches, output.getDefaultInstance().getMaxStackSize() / def.outputCount());
+            if (batches == 0) {
+                reject(player, "That ammunition output cannot fit in one stack.");
+                return;
+            }
+        }
         consumeIngredients(player, def, metalStack, batches);
         double successChance = clamp(0.50 + ((current - minimum) / 100.0), 0.05, 1.0);
         boolean success = player.getRandom().nextDouble() < successChance;

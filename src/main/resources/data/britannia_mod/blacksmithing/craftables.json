@@ -40,6 +40,40 @@
                         "recyclable":  true
                     },
                     {
+                        "id": "cannon_deed",
+                        "category": "Cannons",
+                        "display_name": "Cannon Deed",
+                        "output": "britannia_mod:cannon_deed",
+                        "output_count": 1,
+                        "ingredients": [
+                            {
+                                "key": "ingot",
+                                "count": 64
+                            },
+                            {
+                                "key": "board",
+                                "count": 32
+                            }
+                        ],
+                        "skills": [
+                            {
+                                "key": "blacksmithy",
+                                "minimum": 65
+                            },
+                            {
+                                "key": "carpentry",
+                                "minimum": 65
+                            }
+                        ],
+                        "retains_color": false,
+                        "makers_mark": false,
+                        "learned_recipe": null,
+                        "race": null,
+                        "gender": null,
+                        "batch": false,
+                        "recyclable": false
+                    },
+                    {
                         "id":  "chainmail_coif",
                         "category":  "Armor",
                         "display_name":  "Chainmail Coif",

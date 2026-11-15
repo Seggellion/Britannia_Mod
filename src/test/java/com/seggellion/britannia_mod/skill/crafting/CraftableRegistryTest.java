@@ -10,16 +10,28 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CraftableRegistryTest {
+    @Test void cannonCostsAndIronRestrictionMatchApprovedC02Rules() {
+        var ball=CraftableRegistry.get("cannon_ball");
+        assertEquals(12,BlacksmithCrafting.primaryMaterialCount(ball));assertEquals(10,ball.minimumBlacksmithy());
+        assertEquals(1,ball.outputCount());assertFalse(ball.recyclable());
+        for(var material:com.seggellion.britannia_mod.item.UOMetalToolMaterial.values()) {
+            assertEquals(material==com.seggellion.britannia_mod.item.UOMetalToolMaterial.IRON,ball.acceptsMetal(material));
+            assertTrue(CraftableRegistry.get("dagger").acceptsMetal(material));
+        }
+        var deed=CraftableRegistry.get("cannon_deed");assertEquals(64,BlacksmithCrafting.primaryMaterialCount(deed));
+        assertTrue(deed.ingredients().stream().anyMatch(i->i.materialKey().equals("board")&&i.amount()==32));
+        assertTrue(deed.skillRequirements().stream().anyMatch(s->s.skillKey().equals("carpentry")&&s.minValue()==65));
+    }
     @Test
     void authoritativeCatalogueHasExpectedCoverage() {
         var all = CraftableRegistry.getAll();
-        assertEquals(204, all.size());
+        assertEquals(205, all.size());
         Map<String, Long> counts = all.stream().collect(Collectors.groupingBy(CraftableDef::category, Collectors.counting()));
         assertEquals(34, counts.get("Armor"));
         assertEquals(15, counts.get("Axes"));
         assertEquals(17, counts.get("Bashing"));
         assertEquals(70, counts.get("Bladed"));
-        assertEquals(4, counts.get("Cannons"));
+        assertEquals(5, counts.get("Cannons"));
         assertEquals(17, counts.get("Helmets"));
         assertEquals(12, counts.get("Miscellaneous"));
         assertEquals(16, counts.get("Polearms"));
@@ -50,10 +62,10 @@ class CraftableRegistryTest {
     }
 
     @Test
-    void screenExposesExactlyFiveOrderedWorkflows() {
+    void screenExposesExistingWorkflowsAndAmmunition() {
         assertEquals(java.util.List.of(BlacksmithyScreen.Workflow.REPAIR, BlacksmithyScreen.Workflow.SMELT,
                 BlacksmithyScreen.Workflow.SHIELDS, BlacksmithyScreen.Workflow.ARMOR,
-                BlacksmithyScreen.Workflow.WEAPONS), BlacksmithyScreen.WORKFLOWS);
+                BlacksmithyScreen.Workflow.WEAPONS, BlacksmithyScreen.Workflow.AMMUNITION), BlacksmithyScreen.WORKFLOWS);
     }
 
     @Test

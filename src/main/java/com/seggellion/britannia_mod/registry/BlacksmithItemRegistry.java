@@ -32,8 +32,9 @@ public final class BlacksmithItemRegistry {
         CraftableRegistry.getAll().stream()
                 .filter(def -> !EXISTING_OUTPUTS.contains(def.resultItem().getPath()))
                 .forEach(def -> ITEMS.register(def.resultItem().getPath(),
-                        () -> new BlacksmithEquipmentItem(def,
-                                outputProperties(def))));
+                        () -> def.id().equals("cannon_deed")
+                                ? new com.seggellion.britannia_mod.cannon.CannonDeedItem(def,outputProperties(def))
+                                : new BlacksmithEquipmentItem(def,outputProperties(def))));
         LEGACY_OUTPUTS.forEach(id -> ITEMS.register(id, () -> new Item(new Item.Properties())));
 
         INGREDIENT_IDS.put("board", ResourceLocation.withDefaultNamespace("oak_planks"));

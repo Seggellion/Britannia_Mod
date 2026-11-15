@@ -48,7 +48,7 @@ public record S2COpenGrabbyDestructionPromptPayload(
     public S2COpenGrabbyDestructionPromptPayload {
         Objects.requireNonNull(sessionId, "sessionId");
         Objects.requireNonNull(action, "action");
-        if(action==com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.MILL)
+        if(action!=com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.FURNITURE&&action!=com.seggellion.britannia_mod.grabbyhands.destruction.GrabbyDestructionAction.APPLIANCE)
             throw new IllegalArgumentException("Mill warnings use their negotiated channel, preserving the v2 wire enum");
         objectName = objectName == null ? "" : objectName;
         occupiedSlots = Math.max(0, occupiedSlots);

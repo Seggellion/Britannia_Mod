@@ -150,6 +150,7 @@ public class StructureProtectionHandler {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         if (com.seggellion.britannia_mod.appliance.AppliancePlacementAuthorization.permits(event, player)) return;
         if (com.seggellion.britannia_mod.mill.MillPlacementAuthorization.permits(event, player)) return;
+        if (com.seggellion.britannia_mod.cannon.CannonPlacementAuthorization.permits(event, player)) return;
         if (com.seggellion.britannia_mod.baking.FlourBagService.permits(event, player)) return;
         if (player.gameMode.getGameModeForPlayer() == GameType.CREATIVE) return;
 

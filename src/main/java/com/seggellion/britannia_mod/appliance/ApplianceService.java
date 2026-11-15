@@ -389,7 +389,7 @@ public final class ApplianceService {
                 tell(player,refusal.orElse("Target or axe changed. Request a new confirmation."));return false;
             }
             ApplianceBlockEntity root=controller(level,e);
-            ApplianceFuel.Snapshot fuel=root.fuel.snapshot();ApplianceStructures data=ApplianceStructures.get(level);
+            ApplianceFuel.Snapshot fuel=root.fuel.snapshot();int charcoal=root.charcoal.pending();ApplianceStructures data=ApplianceStructures.get(level);
             e.status=Status.REMOVING;data.setDirty();root.fuel.extinguish();refresh(level,e,false);
             List<BlockPos> reverse=new ArrayList<>(e.cells.keySet());reverse.remove(e.root);Collections.reverse(reverse);reverse.add(e.root);
             List<BlockPos> restored=new ArrayList<>();
@@ -401,8 +401,10 @@ public final class ApplianceService {
                     List<ItemStack> payout=new ArrayList<>();payout.add(new ItemStack(ApplianceRegistry.DEEDS.get(e.variant).get()));
                     int whole=fuel.queuedTinder()+fuel.pendingTinder();
                     if(whole>0)payout.add(new ItemStack(ApplianceRegistry.TINDER.get(),whole));
+                    if(charcoal>0)payout.add(new ItemStack(net.minecraft.world.item.Items.CHARCOAL,charcoal));
                     if(!giveBatch(player,payout))throw new IllegalStateException("deed/kindling delivery refused");
-                }else if(fuel.pendingTinder()>0&&!giveBatch(player,List.of(new ItemStack(ApplianceRegistry.TINDER.get(),fuel.pendingTinder())))){
+                }else if((fuel.pendingTinder()>0||charcoal>0)&&!giveBatch(player,java.util.stream.Stream.of(
+                        new ItemStack(ApplianceRegistry.TINDER.get(),fuel.pendingTinder()),new ItemStack(net.minecraft.world.item.Items.CHARCOAL,charcoal)).filter(s->!s.isEmpty()).toList())){
                     throw new IllegalStateException("persisted migration claim delivery refused");
                 }
                 data.remove(e);ApplianceRecovery.get(level).forget(e.id);
@@ -420,7 +422,7 @@ public final class ApplianceService {
                 }
                 ApplianceBlockEntity controller=controller(level,e);
                 if(controller!=null&&(controller.installationId==null||e.id.equals(controller.installationId))){
-                    controller.installationId=e.id;controller.geometryVersion=e.geometryVersion;controller.fuel=ApplianceFuel.restore(fuel);controller.fuel.extinguish();controller.synchronize();
+                    controller.installationId=e.id;controller.geometryVersion=e.geometryVersion;controller.fuel=ApplianceFuel.restore(fuel);controller.charcoal=new ApplianceCharcoal(charcoal);controller.fuel.extinguish();controller.synchronize();
                 }else rolled=false;
                 rolled&=matchesAll(level,e);
                 e.status=rolled?Status.COMMITTED:Status.DAMAGED;e.dirty=true;data.setDirty();refresh(level,e,false);
@@ -429,6 +431,14 @@ public final class ApplianceService {
         });
     }
     public static boolean give(ServerPlayer player,ItemStack stack){return giveBatch(player,List.of(stack));}
+    public static boolean claimCharcoal(ServerLevel level,ServerPlayer player,Installation entry,ApplianceBlockEntity root){
+        if(mutating()||root.invalidFuel||!canOperate(level,player,entry)||!entry.id.equals(root.installationId))return false;
+        int count=root.charcoal.pending();
+        boolean paid=mutation(()->root.charcoal.claim(n->giveBatch(player,List.of(new ItemStack(net.minecraft.world.item.Items.CHARCOAL,n)))));
+        root.synchronize();
+        tell(player,paid?"Collected "+count+" charcoal.":"Make room for the charcoal; it remains saved in this appliance.");
+        return paid;
+    }
     public static boolean claimPending(ServerLevel level,ServerPlayer player,Installation entry,ApplianceBlockEntity root){
         if(mutating()||root.invalidFuel||!canOperate(level,player,entry)||!entry.id.equals(root.installationId))return false;
         int count=root.fuel.pendingTinder();

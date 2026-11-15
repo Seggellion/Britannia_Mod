@@ -79,7 +79,7 @@ public final class CraftableRegistry {
     }
 
     public static void validate() {
-        if (CRAFTABLES.size() != 204) throw new IllegalStateException("Expected 204 recipes, found " + CRAFTABLES.size());
+        if (CRAFTABLES.size() != 205) throw new IllegalStateException("Expected 205 recipes, found " + CRAFTABLES.size());
         Map<ResourceLocation, String> outputs = new java.util.HashMap<>();
         for (CraftableDef def : CRAFTABLES.values()) {
             String duplicate = outputs.putIfAbsent(def.resultItem(), def.id());

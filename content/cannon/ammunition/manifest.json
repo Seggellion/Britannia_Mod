@@ -1,0 +1,23 @@
+{
+  "units_per_block": 16,
+  "ball_diameter_units": 3.2,
+  "maximum_ball_corner_radius_units": 1.7888542329287205,
+  "cubes": 112,
+  "max_quads": 672,
+  "texture": "Unmodified C01 iron tile; 256x256 atlas",
+  "c01_texture_sha256": "75ff2762473a7dcebcdb896d6de10b131f0cf3823363b923c0a7858c04ed9a93",
+  "outputs": {
+    "src/main/resources/assets/britannia_mod/models/item/cannon_ball.json": "023f3173afc48e9f3fd7384346c841efc1671cf1b123f96da098684614c553a0",
+    "content/cannon/ammunition/cannon_ball.bbmodel": "8a58e676d05b6b01d93ee6700225fe147259c21dffa6fc2e3df42b00a0cdef7f",
+    "content/cannon/ammunition/cannon_ball.model.json": "023f3173afc48e9f3fd7384346c841efc1671cf1b123f96da098684614c553a0",
+    "src/main/resources/assets/britannia_mod/models/item/metal_keg.json": "181b954d68ee78d1ef3e5e555853e0077677687e3904850a8d308e010da58b70",
+    "src/main/resources/assets/britannia_mod/models/item/powder_keg.json": "4ebd0404df85edbfbafb5f709fdba2edaab312e8a49b73ebb20df1c0c0002c99",
+    "content/cannon/ammunition/metal_keg.bbmodel": "e68fb9f2ca1461244760b3bb3a92b91a80d5bf129d08e8ac9e00926a8487af24",
+    "src/main/resources/assets/britannia_mod/models/item/cannon_deed.json": "553e8695a1881deb6d51a235bd96c2b09c86b2e2d1dd7b1d746f5fa36f110756",
+    "src/main/resources/assets/britannia_mod/models/item/saltpeter.json": "d4cc1ccc3ddff7b3f6ea5c53cc5339b84bed62ccdeac02d76a6d33d089d068b1",
+    "src/main/resources/assets/britannia_mod/textures/item/saltpeter.png": "1ff51b232309c05114b3ab2c448844212d51ef6697a2c0b247c14e1fc5e67d01",
+    "src/main/resources/assets/britannia_mod/models/block/saltpeter_patch.json": "6ab34fd00b9ac55984f53f454d74e48a4495bba03e09ee1797fcf69f4aba3859",
+    "src/main/resources/assets/britannia_mod/blockstates/saltpeter_patch.json": "9d8926e0b8307f0ccbc95bf9511f5ad8460e4c394a7e4e3d57421a71f728d1f2",
+    "src/main/resources/data/britannia_mod/loot_table/blocks/saltpeter_patch.json": "a7f4b647582820412b65a610f30e21cbd13af8bcc1aa98953a0918d410c4ad94"
+  }
+}

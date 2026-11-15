@@ -1,0 +1,26 @@
+[
+  {
+    "file": "front_view.png",
+    "source": "C:\\projects\\cannon\\front_view.png",
+    "sha256": "03a13539472cc4a97f9d68cdeef86addba2ca218b8c6d7d9ab05c298dbe4c540",
+    "authority": "Three blueprints approved as sufficient on 2026-11-14; modeling prompt subject to C01 scope"
+  },
+  {
+    "file": "side_view.png",
+    "source": "C:\\projects\\cannon\\side_view.png",
+    "sha256": "c3c877f1421e70641371efb91ffe90dab64ea61adde2ee423c23c6fabc8c52c7",
+    "authority": "Three blueprints approved as sufficient on 2026-11-14; modeling prompt subject to C01 scope"
+  },
+  {
+    "file": "top_vew.png",
+    "source": "C:\\projects\\cannon\\top_vew.png",
+    "sha256": "2c6818b13559e445d3646d56dbc091c981501cd5bfce75ee0712dd8cdf2944ca",
+    "authority": "Three blueprints approved as sufficient on 2026-11-14; modeling prompt subject to C01 scope"
+  },
+  {
+    "file": "modelling_prompt.md",
+    "source": "C:\\projects\\cannon\\modelling_prompt.md",
+    "sha256": "ddbe09567643a719c70125641d49192de099b8eb6987e49324fc4f32948ddd90",
+    "authority": "Three blueprints approved as sufficient on 2026-11-14; modeling prompt subject to C01 scope"
+  }
+]

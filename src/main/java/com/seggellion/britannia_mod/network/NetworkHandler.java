@@ -217,6 +217,18 @@ public static void register(final RegisterPayloadHandlersEvent event) {
             if(context.player() instanceof ServerPlayer player)
                 com.seggellion.britannia_mod.mill.MillService.requestPlacement(player,payload.support());
         }));
+    registrar.playToServer(com.seggellion.britannia_mod.cannon.CannonPlacePayload.TYPE,
+        com.seggellion.britannia_mod.cannon.CannonPlacePayload.STREAM_CODEC,
+        (payload,context)->context.enqueueWork(()->{
+            if(context.player() instanceof ServerPlayer player)
+                com.seggellion.britannia_mod.cannon.CannonService.requestPlacement(player,payload.support());
+        }));
+    event.registrar("1").optional().playToClient(com.seggellion.britannia_mod.cannon.CannonPromptPayload.TYPE,
+        com.seggellion.britannia_mod.cannon.CannonPromptPayload.STREAM_CODEC,
+        FMLLoader.getDist().isClient()?ClientNetworkHandler::handleCannonPrompt:(payload,context)->{});
+    event.registrar("1").optional().playToClient(com.seggellion.britannia_mod.cannon.CannonUnloadPromptPayload.TYPE,
+        com.seggellion.britannia_mod.cannon.CannonUnloadPromptPayload.STREAM_CODEC,
+        FMLLoader.getDist().isClient()?ClientNetworkHandler::handleCannonUnloadPrompt:(payload,context)->{});
     event.registrar("1").optional().playToClient(com.seggellion.britannia_mod.mill.MillPromptPayload.TYPE,
         com.seggellion.britannia_mod.mill.MillPromptPayload.STREAM_CODEC,
         FMLLoader.getDist().isClient()?ClientNetworkHandler::handleMillPrompt:(payload,context)->{});

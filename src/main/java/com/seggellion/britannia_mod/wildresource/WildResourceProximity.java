@@ -35,6 +35,12 @@ public final class WildResourceProximity {
                 WildResourceProximity::isLava);
     }
 
+    public static QueryResult caveWallStatus(ServerLevel level, BlockPos center) {
+        return findMatchingWithin(center,4,new LoadedSectionAccess(level),s ->
+                s.is(com.seggellion.britannia_mod.registry.BlockRegistry.CAVE.get())
+                || s.is(com.seggellion.britannia_mod.registry.BlockRegistry.CAVE_FLOOR_BLOCK.get()));
+    }
+
     public static QueryResult waterStatus(ServerLevel level, BlockPos center) {
         return findMatchingWithin(center, ENVIRONMENT_RADIUS, new LoadedSectionAccess(level),
                 WildResourceProximity::isWater);

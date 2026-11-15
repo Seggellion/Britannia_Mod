@@ -57,7 +57,7 @@ public final class WildResourceEntries {
                 1,
                 2,
                 SULPHUROUS_ASH_TUNING,
-                WildResourcePlacementRules::surfaceCandidate,
+                CannonWildResources::ashCandidate,
                 WildResourcePlacementRules::isSafeTarget,
                 WildResourcePlacementRules::isAshSupport,
                 WildResourceEntry.PlacementRule.ALLOW,
@@ -91,6 +91,7 @@ public final class WildResourceEntries {
                 WildResourceHarvestService::createOysterLoot
         ));
         WildResources.registry().register(createDungEntry());
+        WildResources.registry().register(CannonWildResources.saltpeter());
         bootstrapped = true;
     }
 

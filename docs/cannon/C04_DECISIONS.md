@@ -1,0 +1,20 @@
+# C04 approved loading and aiming rules
+
+2026-11-14 (America/Vancouver). User explicitly accepted all three C04 recommendations after accepting C03. Branch `patch-19`; version remains **0.1.9**. The archived C03 baseline is recorded in [C04_PREFLIGHT.md](C04_PREFLIGHT.md).
+
+- Load powder, then one existing cotton, then one iron cannonball. Reserve exact stack components. The whole exact keg stays temporarily in the cannon, with its charge count unchanged. Consumption of one charge, cotton and ball, and return of the remaining keg/original empty container, belong to a successfully committed future shot.
+- Explicit legacy non-iron or unknown material metadata is rejected without loss or normalization. The canonical unmarked `cannon_ball` item is the current default iron item; its original components are preserved as supplied. No new cotton wad, loose powder, container or recipe is introduced.
+- Each insertion records whether that input was actually paid. Creative insertion retains the held item and creates no refundable credit. Mixed paid/free loading must preserve each input's separate provenance. Changing game mode later cannot turn free inputs into paid outputs.
+- Owner shift-right-click with empty main/off hands opens the shared one-use unload confirmation. Returning all paid reserved inputs uses the existing inventory planner; a failed delivery leaves the load unchanged. Free Creative inputs are cleared. Cancelling, expired/replayed tokens, a changed hand/target, changed load/aim revision, or changed authority cannot unload.
+- An active cannon must be empty before axe dismantling. Damage recovery retains exact paid inputs alongside any paid deed, with conditional member cleanup and explicit protected claim recovery. Full-inventory failure cannot turn items into public drops.
+- Loading and aim persist through chunk unload/reload and normal JVM save/restart. Current house ownership controls the load and aim as well as the cannon/deed. Unloaded members pause actions and never imply damage or force a chunk read.
+- Traverse is **-8..+8 degrees** around the fixed placed facing. Elevation is **0..30 degrees**. Each accepted button intent moves one degree along one axis. The server revalidates the menu, owner, reach, loaded structure, support and movement clearance. Successful and blocked expensive aim attempts are limited to one per installation per tick.
+- The existing 36-cell reservation and ten supports remain. Collision derives the fixed carriage, turning cradle and elevating barrel from their accepted source motion roles. Quantized geometry and a bounded continuous one-degree sweep must fit the reservation and reject entity obstruction. Model pose, physical collision and muzzle/trunnion math use the same server pose.
+
+Normal ingredient right-clicks reuse the existing server interaction handler. Empty-hand right-click opens a view/control menu using the existing machine-menu registration, data slots and native button protocol. Paid stacks never become client-managed inventory slots. No new image, texture library or dependency is required.
+
+C04 provides loading/aiming and preserves ammunition on flint-and-steel use. Incomplete loads receive a missing-input message; loaded cannons explicitly report firing unavailable. There is no fake shot, projectile, input destruction, container return or flint-and-steel durability cost before C05 can commit an actual projectile transaction. Projectile/PvP/water/tree policies remain outside C04.
+
+Schema-1 C03 records migrate to empty, neutral schema-2 state without creating inputs. Unknown schemas and malformed loads/poses/provenance retain their original data under quarantine. Paid contents remain solely in the server journal; block entities and menus publish only identity/pose/status views. Existing C03 confirmation payload bytes and old action ordinals remain compatible.
+
+No commit, push, merge or deployment is part of this milestone. C01 original source/art bytes and C02 recipes remain unchanged. Existing equipment restrictions stay enabled; native QA uses the registered UltimaCraft two-handed axe.

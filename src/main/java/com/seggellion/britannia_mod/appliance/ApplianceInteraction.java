@@ -43,6 +43,7 @@ public final class ApplianceInteraction {
                 root.fuel.extinguish();root.synchronize();ApplianceService.refresh(server,e,false);
                 ApplianceService.tell(player,validation.feedback());return ItemInteractionResult.FAIL;
             }
+            if(root.charcoal.pending()==ApplianceCharcoal.CAPACITY&&root.fuel.currentFuelTicks()==1){ApplianceService.tell(player,"Collect the charcoal before relighting. Shift-use empty-handed.");return ItemInteractionResult.FAIL;}
             if(!root.fuel.ignite()){ApplianceService.tell(player,root.fuel.hasWood()?"The fire is already lit.":"Add kindling before lighting the fire.");return ItemInteractionResult.FAIL;}
             held.hurtAndBreak(1,player,Player.getSlotForHand(hand));
             server.playSound(null,pos,SoundEvents.FLINTANDSTEEL_USE,SoundSource.BLOCKS,1,1);
@@ -58,6 +59,8 @@ public final class ApplianceInteraction {
             if(e!=null&&ApplianceService.canOperate(server,player,e)&&server.getBlockEntity(e.root) instanceof ApplianceBlockEntity root){
                 root.fuel.extinguish();
                 if(root.fuel.pendingTinder()>0)ApplianceService.claimPending(server,player,e,root);
+                if(root.charcoal.pending()>0)ApplianceService.claimCharcoal(server,player,e,root);
+                else ApplianceService.tell(player,"No charcoal to collect. Each fully burned kindling leaves one charcoal.");
                 root.synchronize();ApplianceService.refresh(server,e,false);return InteractionResult.CONSUME;
             }
         }

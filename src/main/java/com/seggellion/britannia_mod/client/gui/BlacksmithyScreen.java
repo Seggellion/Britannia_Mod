@@ -40,11 +40,11 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
-/** Compact five-workflow Blacksmithing screen using the existing screen/payload architecture. */
+/** Blacksmithing screen using the existing screen/payload architecture. */
 public class BlacksmithyScreen extends Screen {
-    public enum Workflow { REPAIR, SMELT, SHIELDS, ARMOR, WEAPONS }
+    public enum Workflow { REPAIR, SMELT, SHIELDS, ARMOR, WEAPONS, AMMUNITION }
     public static final List<Workflow> WORKFLOWS = List.of(Workflow.REPAIR, Workflow.SMELT,
-            Workflow.SHIELDS, Workflow.ARMOR, Workflow.WEAPONS);
+            Workflow.SHIELDS, Workflow.ARMOR, Workflow.WEAPONS, Workflow.AMMUNITION);
 
     private final String openingMaterial;
     private final Set<String> learnedRecipes;
@@ -85,8 +85,8 @@ public class BlacksmithyScreen extends Screen {
         workflowButtons.clear();
         int left = panelLeft();
         int top = panelTop();
-        int buttonWidth = 44;
-        int gap = 7;
+        int gap = 6;
+        int buttonWidth = Math.min(44, (panelWidth() - 20 - (WORKFLOWS.size() - 1) * gap) / WORKFLOWS.size());
         int total = WORKFLOWS.size() * buttonWidth + (WORKFLOWS.size() - 1) * gap;
         int start = left + (panelWidth() - total) / 2;
         for (int i = 0; i < WORKFLOWS.size(); i++) {
@@ -161,7 +161,7 @@ public class BlacksmithyScreen extends Screen {
     private boolean canCurrentlyCraft(Player player, CraftableDef definition) {
         if (!(player.getMainHandItem().getItem() instanceof BlackSmithsHammerItem) || !hasNearbyAnvil(player)) return false;
         UOMetalToolMaterial material = UOMetalToolMaterial.getMaterialByIngot(player.getOffhandItem().getItem());
-        if (material == null) return false;
+        if (!definition.acceptsMetal(material)) return false;
         // Presentation only: the server refuses this same pairing in BlacksmithCrafting whatever
         // this list shows. Hiding recipes the selected metal is too good for keeps the carousel
         // honest, so a smith holding Valorite ingots sees an empty list rather than a list of
@@ -192,6 +192,7 @@ public class BlacksmithyScreen extends Screen {
                     || definition.category().equalsIgnoreCase("Helmets")
                     || definition.equipmentType().equals("armor");
             case WEAPONS -> CraftableDef.isWeaponCategory(definition.category());
+            case AMMUNITION -> Set.of("cannon_ball", "cannon_deed", "metal_keg").contains(definition.id());
             default -> false;
         };
     }
@@ -280,7 +281,7 @@ public class BlacksmithyScreen extends Screen {
             if (WORKFLOWS.get(i) == workflow) {
                 graphics.renderOutline(button.getX() - 1, button.getY() - 1, button.getWidth() + 2, button.getHeight() + 2, 0xFFFFD866);
             }
-            graphics.renderItem(workflowIcon(WORKFLOWS.get(i)), button.getX() + 14, button.getY() + 10);
+            graphics.renderItem(workflowIcon(WORKFLOWS.get(i)), button.getX() + (button.getWidth() - 16) / 2, button.getY() + 10);
         }
     }
 
@@ -473,6 +474,7 @@ public class BlacksmithyScreen extends Screen {
             case SHIELDS -> catalogueIcon("bronze_shield", Items.SHIELD);
             case ARMOR -> catalogueIcon("platemail_tunic", Items.IRON_CHESTPLATE);
             case WEAPONS -> catalogueIcon("viking_sword", Items.IRON_SWORD);
+            case AMMUNITION -> catalogueIcon("cannon_ball", Items.IRON_NUGGET);
         };
     }
 
@@ -501,7 +503,7 @@ public class BlacksmithyScreen extends Screen {
         return "screen.britannia_mod.blacksmithing.category." + workflow.name().toLowerCase(Locale.ROOT);
     }
 
-    private boolean isCraftWorkflow() { return workflow == Workflow.SHIELDS || workflow == Workflow.ARMOR || workflow == Workflow.WEAPONS; }
+    private boolean isCraftWorkflow() { return workflow == Workflow.SHIELDS || workflow == Workflow.ARMOR || workflow == Workflow.WEAPONS || workflow == Workflow.AMMUNITION; }
     private int panelWidth() { return Math.min(420, width - 20); }
     private int panelHeight() { return Math.min(218, height - 28); }
     private int panelLeft() { return (width - panelWidth()) / 2; }

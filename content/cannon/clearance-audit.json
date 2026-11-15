@@ -1,0 +1,32 @@
+{
+  "status": "PASS",
+  "continuous_conservative_bounds_model_units": [
+    [
+      -15.91,
+      0.019999999999997797,
+      -37.92656350147976
+    ],
+    [
+      15.91,
+      44.43,
+      44.0
+    ]
+  ],
+  "domain": {
+    "yaw": [
+      -8,
+      8
+    ],
+    "elevation": [
+      0,
+      30
+    ]
+  },
+  "method": "sin/cos interval enclosure of every cube vertex, then oriented-box SAT for sampled separation",
+  "sampled_poses": 12,
+  "sat_candidates": 166,
+  "overlap_tolerance_units": 0.025,
+  "unexpected_barrel_support_intersections": [],
+  "intentional_contacts": "Trunnions and bearing caps excluded from barrel-obstacle collision; designed to be in contact.",
+  "limit": "Not a terrain/protection/physical occupancy test; gameplay range and continuous moving collision policy belong to C03/C04."
+}

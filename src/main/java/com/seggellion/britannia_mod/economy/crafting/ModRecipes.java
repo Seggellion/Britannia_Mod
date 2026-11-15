@@ -34,6 +34,11 @@ public final class ModRecipes {
     private ModRecipes() {
     }
 
+    /** Ordinary crafting-grid recipe with assembly preserving the paid keg's components. */
+    public static final DeferredHolder<RecipeSerializer<?>, net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer<com.seggellion.britannia_mod.cannon.PowderKegRecipe>>
+            POWDER_KEG_FILLING = RECIPE_SERIALIZERS.register("powder_keg_filling",
+                    () -> new net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer<>(com.seggellion.britannia_mod.cannon.PowderKegRecipe::new));
+
     public static void register(IEventBus modEventBus) {
         RECIPE_SERIALIZERS.register(modEventBus);
     }
