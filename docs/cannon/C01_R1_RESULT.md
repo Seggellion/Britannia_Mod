@@ -1,6 +1,6 @@
 # C01-R1 — carriage and barrel height correction
 
-**CONDITIONAL — clean-package gate pending.** Geometry, automated tests, native review and both normal restart gates pass. The clean-source review JAR and final source/delivery receipts are still pending. Branch **patch-19**, version **0.1.9**, local review only. C08 has not begun.
+**PASS — C01-R1 local correction and review gates complete.** Geometry, automated tests, native review, both normal restart gates and clean-source packaging pass. Branch **patch-19**, version **0.1.9**, local review only. C08 has not begun.
 
 ## Measured defect and correction
 
@@ -87,11 +87,42 @@ A **normal fresh dedicated JVM restart passed**. All four cardinal installations
 
 The unchanged C07 two-client repeat passed **all 20 stages** in `appliance-dedicated-cannon-c07-c01-r1`: counts one through four, fifth refusal, two whole four-item pickups, public access, foreign-house refusal, insufficient-room refusal, affirmative axe confirmation, cancelled recovery admission and all four facings. A **normal fresh dedicated JVM restart passed**: the standing two-ball pile retained exact identity/components; four queued owner-targeted paid balls delivered once, pending debt fell from four to zero, and a second delivery produced no duplicates. Its 41 original frames were inspected alongside the 46 cannon frames. [C01_R1_PIXEL_REVIEW.md](C01_R1_PIXEL_REVIEW.md) records all **87** and their acquisition limitations. The supplemental C07 guest fifth-refusal snapshot is empty; the clear Dev image and server stage verify the retained four-ball pile and unspent fifth ball. All C07 source/assets are unchanged.
 
-Pending before delivery: clean-source local JAR identities and final working-tree/evidence receipts. All Minecraft native review JVMs closed normally; no shared classes/resources were rebuilt while they were live.
+All Minecraft native review JVMs closed normally; no shared classes/resources were rebuilt while they were live. The final collector reconstructed every recorded server trajectory with **zero positional error**, checked the actual native socket/axis evidence and unchanged skip identities, verified historical source/package/evidence seals and matched both packages to tested compiled outputs.
 
 The new gallery sets initial poses in excluded, explicitly marked QA code; actual menu aiming, paid loading and firing use the established native packets. Initial fixture access errors were corrected without broadening production state APIs. Diagnostics established that the embedded-player sustained-aim fixtures lost remote chunk residency after one tick. Temporary tickets now hold only those disposable fixture chunks for the route and are released afterward; production loaded-only checks remain unchanged. The original C03 real-eviction case still passes. The low-slab comparison ray starts clear of the cannon's own quantized shell. No production guard or intersection tolerance was relaxed.
 
-The first two-client attempt passed all 33 functional stages, but pixel inspection found early observer close frames before its follow camera settled and dusk lighting. Its original reports and frames remain separate. The next attempt passed the daylight gallery but failed the strict close-frame camera gate at the first shot. The final observer-only spectator camera follows the real interpolated projectile before rendering; post-render capture still requires distance at most eight blocks and view-direction dot product at least 0.995. Neither trajectory nor projectile is altered. The final native run is evaluated separately. A first diagram attempt found no installed Matplotlib; the final measured PNG/SVG uses existing Pillow and original code, adding no dependency.
+The first two-client attempt passed all 33 functional stages, but pixel inspection found early observer close frames before its follow camera settled and dusk lighting. Its original reports and 46 frames remain separate. The next attempt passed the daylight gallery but failed the strict close-frame camera gate at the first shot; its 28 frames/reports remain separate too. The final observer-only spectator camera follows the real interpolated projectile before rendering; post-render capture still requires distance at most eight blocks and view-direction dot product at least 0.995. Neither trajectory nor projectile is altered. The final native run is evaluated separately. A first diagram attempt found no installed Matplotlib; the final measured PNG/SVG uses existing Pillow and original code, adding no dependency.
+
+## Local review package and Git identity
+
+`jar`, `jarJar` and `verifyDeployableJar` passed from clean implementation commit **`111208ea69cfcbc7701c7b453c98939e6b8d0492`**, on **patch-19**, with embedded version **0.1.9**, `dirty=false`, and no dirty-build override.
+
+| Local package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [britannia_mod-0.1.9-all.jar](../../build/libs/britannia_mod-0.1.9-all.jar) | 38,734,169 | `d24e848b3f3130a06fc051e226b9c690523f3a355b01ef08a4e1fce75158c588` |
+| [britannia_mod-0.1.9-thin.jar](../../build/libs/britannia_mod-0.1.9-thin.jar) | 38,162,531 | `3f77c7880d301df7b4c6e1de6b4ccd4a34766f506a8003dca8ebd5f91dcb109a` |
+
+Both packages contain matching tested cannon class bytes and corrected runtime geometry/collision data. All previously packaged assets/data remain identical to C07 except those two corrected cannon resources. All 67 other cannon classes remain identical. Both packages exclude QA classes and fixture namespaces. Existing GeckoLib 4.6.6 and NanoHTTPD 2.2.0 remain bundled; no game dependency was added. Native evidence uses development outputs proven equivalent to these packages; it is not retail-JAR C08 qualification.
+
+[verification.json](evidence-c01-r1/verification.json) is **PASS** and records exact source hashes, package identities, all 605 JUnit XML reports, unchanged skip identities, all 87 final frame hashes, prior attempt originals, server/native/restart receipts and preserved C07 baseline identities. [attempts.json](evidence-c01-r1/attempts.json) preserves failures separately. The [evidence manifest](evidence-c01-r1/evidence-manifest.json), byte-preserving attributes and working/index byte checks bind the copied evidence and all 38 active/archived asset files without newline normalization.
+
+The artifact source is the implementation commit above. The final closeout changes documentation/evidence only; [delivery.json](../../build/cannon-c01-r1/delivery.json) records both the artifact source and exact final delivery HEAD after committing, together with the verified **clean working tree**, package hashes and evidence-manifest hash. This avoids a self-referential commit hash in a tracked report. The outer Patch 18 checkout remains at `92d2da37b059f6170cc6329333ffaaa4c7977f58`, with its original 13 untracked entries and no tracked edits. No push or deployment occurred.
+
+## Reproduction
+
+Use Java 21 process-locally in the actual Patch 19 worktree and retain `mod_version=0.1.9`. Choose fresh marked run names; fixture preparation refuses existing directories. Keep classes/resources fixed while native JVMs run.
+
+```powershell
+python tools/cannon/build_c01_r1_assets.py --check
+python tools/cannon/build_c04_geometry.py --check
+python tools/cannon/audit_c01_r1_geometry.py
+.\gradlew.bat test runGameTestServer '-PgameTestNamespaces=britannia_cannon_c01_r1,britannia_cannon_c07,britannia_cannon_c06,britannia_cannon_c05,britannia_cannon_c04,britannia_cannon_c03,britannia_cannon_c02' -PgameTestRunDirectory=run/cannon-c01-r1-gametest-review --no-daemon --no-configuration-cache --console=plain
+python tools/cannon/prepare_c01_r1_fixture.py --run-name appliance-dedicated-cannon-c01-r1-review
+.\gradlew.bat runServer -PcannonRevisionPreview=true -PapplianceDedicatedQualification=true -PedgeFenceServerRunDirectory=run/appliance-dedicated-cannon-c01-r1-review -x compileJava -x processResources --no-daemon --no-configuration-cache --console=plain
+.\gradlew.bat runClient -PcannonRevisionPreview=true -PcannonRevisionRunDirectory=run/appliance-dedicated-cannon-c01-r1-review -PalligatorClientRunDirectory=run/appliance-dedicated-cannon-c01-r1-review-dev -PapplianceClientUsername=Dev '-PapplianceQuickPlayLocalServer=127.0.0.1:25577' -x compileJava -x processResources --no-daemon --no-configuration-cache --console=plain
+```
+
+Launch ApplianceGuest in its own `...-guest` directory only after Dev has consumed the shared launch arguments. After native success, stop the marked server normally through the existing qualification helper and repeat its server command for the fresh-JVM probe. Run the unchanged C07 helper/flags in a separate marked fixture, with the shared loopback port free. After every native JVM closes, build from a clean source commit with `jar jarJar verifyDeployableJar -x compileJava`. The collector runs at that artifact-source HEAD before documentation-only closeout; it also requires the preserved earlier local attempts and baseline files. No browser is involved.
 
 The required views conform to the latest explicit blueprint correction. No remaining R1 geometry, aiming or firing defect was observed. The supplemental lighting/framing/snapshot limitations above are retained honestly; clear primary required views and independent numeric/server checks supply the relevant acceptance evidence. Normal-save restart testing does not extend the earlier persistence guarantees to abrupt process/power loss. Retail-JAR release qualification remains C08.
 
