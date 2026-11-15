@@ -126,3 +126,6 @@ content/cannon/geometry-audit.json -text whitespace=cr-at-eol
 content/cannon/revisions/c01-r1/** -text whitespace=cr-at-eol
 src/main/resources/assets/britannia_mod/geo/cannon.geo.json -text whitespace=cr-at-eol
 src/main/resources/data/britannia_mod/cannon/collision-source.json -text whitespace=cr-at-eol
+
+# Preserve C08 receipts, original frame bytes and exact historical comparison hashes.
+docs/cannon/evidence-c08/** -text whitespace=cr-at-eol

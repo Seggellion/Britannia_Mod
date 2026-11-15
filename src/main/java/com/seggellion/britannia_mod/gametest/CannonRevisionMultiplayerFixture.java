@@ -29,7 +29,7 @@ public final class CannonRevisionMultiplayerFixture {
     public static final BlockPos ROOT=new BlockPos(15,120,15);
     record View(String label,int slot,Vec3 eye,CannonAim aim){}
     static final List<Direction> FACINGS=List.of(Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST);
-    static final List<View> VIEWS=List.of(
+    static final List<View> BASE_VIEWS=List.of(
         new View("side-0",0,new Vec3(-85,35,4),new CannonAim(0,0)),
         new View("side-15",0,new Vec3(-85,35,4),new CannonAim(0,15)),
         new View("side-30",0,new Vec3(-85,35,4),new CannonAim(0,30)),
@@ -43,8 +43,19 @@ public final class CannonRevisionMultiplayerFixture {
         new View("yaw-plus-8",0,new Vec3(60,53,-70),new CannonAim(8,0)),
         new View("combined-minus",0,new Vec3(-85,42,4),new CannonAim(-8,30)),
         new View("combined-plus",0,new Vec3(60,53,-70),new CannonAim(8,30)));
+    static List<View> VIEWS=BASE_VIEWS;
+    static List<View> c08Views(){
+        var views=new ArrayList<>(BASE_VIEWS);
+        var cameras=Map.of("side",new Vec3(-85,35,4),"front",new Vec3(0,28,-80),"top",new Vec3(.1,125,4.1),"isometric",new Vec3(60,53,-70));
+        for(int slot=0;slot<4;slot++)for(int pitch:new int[]{0,15,30})for(String label:List.of("front","side","top","isometric")){
+            // Retain the original 13 views, adding only missing members of the 48-view matrix.
+            boolean covered=slot==0&&(label.equals("side")||pitch==0)||slot>0&&pitch==0&&label.equals("isometric");
+            if(!covered)views.add(new View("c08-"+FACINGS.get(slot).getName()+"-"+label+"-"+pitch,slot,cameras.get(label),new CannonAim(0,pitch)));
+        }
+        check(views.size()==52,"C08 full cardinal/elevation gallery is incomplete");return List.copyOf(views);
+    }
     static final List<CannonStructures.Installation> gallery=new ArrayList<>();
-    static boolean galleryStage(){return id>=0&&id<13;}
+    static boolean galleryStage(){return id>=0&&id<VIEWS.size();}
     static BlockPos galleryRoot(){return gallery.get(VIEWS.get(id).slot()).root;}
     static Vec3 galleryTarget(){var e=gallery.get(VIEWS.get(id).slot());return CannonModelSpace.world(e.root,e.facing,new Vec3(0,17,1));}
     static void gallerySetup(){
@@ -58,8 +69,8 @@ public final class CannonRevisionMultiplayerFixture {
     static ServerPlayer dev,guest;static ServerLevel level;static CannonStructures.Installation cannon;static CannonTestWorld fixture;
     static CannonballProjectile ball;static List<ItemStack> paid;static JsonArray trajectory;static JsonObject spawn;
     static int id=-1,admitted;static long began,executeAt;static boolean done,followGuest;static Path path;
-    static int phase(){return (id-13)%5;}
-    static int shot(){return (id-13)/5;}
+    static int phase(){return (id-VIEWS.size())%5;}
+    static int shot(){return (id-VIEWS.size())/5;}
     static void check(boolean v,String reason){if(!v)throw new IllegalStateException(reason);}
     static boolean allowed(ServerPlayer p){return Boolean.getBoolean("britannia.cannonRevisionPreview")&&BakingMultiplayerFixture.allowed(p)&&Files.isRegularFile(p.server.getWorldPath(LevelResource.ROOT).resolve("cannon-c01-r1-fixture.json"));}
     @SubscribeEvent public static void register(RegisterCommandsEvent e){e.getDispatcher().register(Commands.literal("cannonrevisionmulti")
@@ -101,6 +112,7 @@ public final class CannonRevisionMultiplayerFixture {
     static void prepare()throws Exception{
         check(!dev.hasPermissions(2)&&!guest.hasPermissions(2),"C01-R1 participants must be non-op");check(com.seggellion.britannia_mod.server.auth.ServerAuthRegistry.credentials(dev.server).isEmpty(),"No service credentials in C01-R1 fixture");
         var marker=JsonParser.parseString(Files.readString(level.getServer().getWorldPath(LevelResource.ROOT).resolve("cannon-c01-r1-fixture.json"))).getAsJsonObject();check(marker.get("scope").getAsString().equals("cannon-c01-r1-two-native-clients")&&!marker.get("restart").getAsBoolean(),"Fresh marked C01-R1 fixture required");
+        if(marker.has("c08_full_gallery")&&marker.get("c08_full_gallery").getAsBoolean())VIEWS=c08Views();
         level.setDayTime(1000); // Controlled lighting in this explicitly disposable visual fixture only.
         dev.setGameMode(GameType.ADVENTURE);dev.getInventory().clearContent();guest.getInventory().clearContent();guest.setGameMode(GameType.SPECTATOR);guest.teleportTo(40,140,-20);
         fixture=new CannonTestWorld(level,ROOT,Direction.NORTH,dev,true);
@@ -121,11 +133,11 @@ public final class CannonRevisionMultiplayerFixture {
     static Vec3 sideTarget(boolean other){return CannonModelSpace.world(ROOT,Direction.NORTH,new Vec3(other?-13.6:13.6,10,-7));}
     static void side(ServerPlayer p,boolean other){p.setGameMode(GameType.ADVENTURE);p.setNoGravity(true);var eye=CannonModelSpace.world(ROOT,Direction.NORTH,new Vec3(other?-60:60,26,-7));p.teleportTo(eye.x,eye.y-p.getEyeHeight(),eye.z);p.lookAt(EntityAnchorArgument.Anchor.EYES,sideTarget(other));p.setOldPosAndRot();com.seggellion.britannia_mod.structure.SurvivalZoneHandler.applyTo(p);}
     static void next()throws Exception{
-        if(++id==33){finish(true,"");return;}acks.clear();began=level.getGameTime();executeAt=began+60;ball=null;admitted=0;spawn=null;trajectory=new JsonArray();followGuest=false;
+        if(++id==VIEWS.size()+20){finish(true,"");return;}acks.clear();began=level.getGameTime();executeAt=began+60;ball=null;admitted=0;spawn=null;trajectory=new JsonArray();followGuest=false;
         if(galleryStage()){gallerySetup();publish("RUNNING","");return;}
         int phase=phase();dev.getInventory().clearContent();side(dev,false);hands(dev,phase<3?paid.get(phase).copy():phase==4?new ItemStack(Items.FLINT_AND_STEEL):ItemStack.EMPTY);
         guest.setGameMode(GameType.SPECTATOR);guest.teleportTo(ROOT.getX()+10,ROOT.getY()+7,ROOT.getZ()-4);guest.lookAt(EntityAnchorArgument.Anchor.EYES,Vec3.atCenterOf(ROOT).add(0,1,0));hands(guest,ItemStack.EMPTY);
-        if(id==32){side(guest,true);hands(guest,new ItemStack(Items.FLINT_AND_STEEL));}
+        if(id==VIEWS.size()+19){side(guest,true);hands(guest,new ItemStack(Items.FLINT_AND_STEEL));}
         publish("RUNNING","");
     }
     static void verify(){int phase=phase();
@@ -139,17 +151,17 @@ public final class CannonRevisionMultiplayerFixture {
             var expectedKind=shot()==1?CannonFlightTrace.Kind.TREE:CannonFlightTrace.Kind.BLOCK;check(ball.resolution()!=null&&ball.resolution().kind()==expectedKind,"Wrong native impact: "+ball.resolution());
             for(var t:targets.entrySet())check(level.getBlockState(t.getKey()).equals(t.getValue()),"C01-R1 projectile changed tree/terrain");
             var goal=GOALS[shot()];check(new Vec3(spawn.getAsJsonArray("center").get(0).getAsDouble(),spawn.getAsJsonArray("center").get(1).getAsDouble(),spawn.getAsJsonArray("center").get(2).getAsDouble()).distanceTo(CannonModelSpace.muzzle(ROOT,Direction.NORTH,goal.yaw(),goal.pitch()))<1e-9,"Native spawn offset from muzzle");
-            if(id==32)check(guest.getMainHandItem().getDamageValue()==0,"Unauthorized racing guest lost durability");
+            if(id==VIEWS.size()+19)check(guest.getMainHandItem().getDamageValue()==0,"Unauthorized racing guest lost durability");
             row.add("spawn",spawn);row.add("trajectory",trajectory);row.addProperty("impact",ball.resolution().kind().name());row.add("impact_center",xyz(ball.center()));row.addProperty("flight_ticks",ball.flightTicks());row.addProperty("travelled",ball.travelled());
         }
         results.add(row);System.out.println("CANNON_C01_R1_MULTI PASS "+stage());
     }
-    static String stage(){return id<0||id>=33?"finished":galleryStage()?VIEWS.get(id).label():new String[]{"powder","cotton","ball","aim","fire"}[phase()]+"-"+LABELS[shot()];}
+    static String stage(){return id<0||id>=VIEWS.size()+20?"finished":galleryStage()?VIEWS.get(id).label():new String[]{"powder","cotton","ball","aim","fire"}[phase()]+"-"+LABELS[shot()];}
     static JsonArray xyz(Vec3 v){var a=new JsonArray();a.add(v.x);a.add(v.y);a.add(v.z);return a;}
     static JsonObject actor(ServerPlayer p,boolean observer){var a=new JsonObject();a.add("position",xyz(p.position()));a.add("target",xyz(galleryStage()?galleryTarget():observer?Vec3.atCenterOf(ROOT).add(0,1,0):sideTarget(p==guest)));a.addProperty("action",galleryStage()?"gallery":observer?"observe":phase()==3?"aim":phase()==4?"fire":"block");a.addProperty("main",net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(p.getMainHandItem().getItem()).toString());return a;}
     static void publish(String status,String reason)throws Exception{
-        var s=new JsonObject();s.addProperty("status",status);s.addProperty("reason",reason);s.addProperty("id",id);s.addProperty("stage",stage());s.addProperty("executeAt",executeAt);s.add("results",results);if(id>=0&&id<33){var aim=galleryStage()?VIEWS.get(id).aim():GOALS[shot()];s.addProperty("goal_yaw",aim.yaw());s.addProperty("goal_pitch",aim.pitch());}if(galleryStage()){s.add("root",xyz(Vec3.atLowerCornerOf(galleryRoot())));s.addProperty("facing",gallery.get(VIEWS.get(id).slot()).facing.getName());}
-        if(cannon!=null)s.addProperty("installation",cannon.id.toString());if(spawn!=null)s.add("spawn",spawn);var players=new JsonObject();if(dev!=null)players.add(dev.getUUID().toString(),actor(dev,false));if(guest!=null)players.add(guest.getUUID().toString(),actor(guest,id!=32));s.add("players",players);
+        var s=new JsonObject();s.addProperty("gallery_count",VIEWS.size());s.addProperty("total_stages",VIEWS.size()+20);s.addProperty("status",status);s.addProperty("reason",reason);s.addProperty("id",id);s.addProperty("stage",stage());s.addProperty("executeAt",executeAt);s.add("results",results);if(id>=0&&id<VIEWS.size()+20){var aim=galleryStage()?VIEWS.get(id).aim():GOALS[shot()];s.addProperty("goal_yaw",aim.yaw());s.addProperty("goal_pitch",aim.pitch());}if(galleryStage()){s.add("root",xyz(Vec3.atLowerCornerOf(galleryRoot())));s.addProperty("facing",gallery.get(VIEWS.get(id).slot()).facing.getName());}
+        if(cannon!=null)s.addProperty("installation",cannon.id.toString());if(spawn!=null)s.add("spawn",spawn);var players=new JsonObject();if(dev!=null)players.add(dev.getUUID().toString(),actor(dev,false));if(guest!=null)players.add(guest.getUUID().toString(),actor(guest,id!=VIEWS.size()+19));s.add("players",players);
         var temp=path.resolveSibling("cannon-c01-r1-state.next");String payload=new GsonBuilder().setPrettyPrinting().create().toJson(s)+"\n";Files.writeString(temp,payload);
         try{Files.move(temp,path,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}
         catch(java.nio.file.AccessDeniedException busyReader){Files.writeString(path,payload);}

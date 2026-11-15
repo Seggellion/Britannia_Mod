@@ -346,6 +346,20 @@ public class BlacksmithyScreen extends Screen {
                 def.minimumBlacksmithy(), successPercent(player, def)), x, y, 0xFF8CE6E6); y += 10;
         graphics.drawString(font, Component.translatable("screen.britannia_mod.blacksmithing.weight_line", def.baseWeight()), x, y, 0xFFCCCCCC);
         int sx = x + panelWidth() / 2;
+        // The deed is a composite recipe. Its server-side board/Carpentry costs must also
+        // be visible before payment; keep the existing economy and other recipe panels.
+        if (def.id().equals("cannon_deed")) {
+            def.ingredients().stream().filter(ingredient -> !ingredient.selectableMetal()).findFirst()
+                    .ifPresent(ingredient -> graphics.drawString(font,
+                            Component.translatable("screen.britannia_mod.blacksmithing.material_line",
+                                    new ItemStack(BlacksmithItemRegistry.ingredientItem(
+                                            ingredient.materialKey())).getHoverName(), ingredient.amount()),
+                            sx, panelTop() + 119, 0xFFE5E5E5));
+            def.skillRequirements().stream().filter(skill -> skill.skillKey().equals("carpentry")).findFirst()
+                    .ifPresent(skill -> graphics.drawString(font,
+                            Component.literal("Carpentry: " + skill.minValue()),
+                            sx, panelTop() + 129, 0xFF8CE6E6));
+        }
         WeaponProfile weapon = WeaponRegistry.getProfile(def.weaponProfileId());
         if (weapon != null) {
             graphics.drawString(font, "Damage " + weapon.minimumDamage() + "-" + weapon.maximumDamage()

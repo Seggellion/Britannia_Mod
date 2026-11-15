@@ -27,8 +27,9 @@ public final class CannonRevisionMultiplayerDriver {
     static int id=-1,ticks,hello,usedAt,seen,settled;static boolean used,acked,capturing,done,closeFrame,wideFrame,wideRequested,followRequested,impactFrame,impactRequested;
     static UUID projectile;static JsonObject shot;static JsonArray samples;
     static String pendingLabel;static Runnable pendingAfter;
-    static int phase(){return (id-13)%5;}
-    static int shot(){return (id-13)/5;}
+    static int galleryCount(){return state!=null&&state.has("gallery_count")?state.get("gallery_count").getAsInt():13;}
+    static int phase(){return (id-galleryCount())%5;}
+    static int shot(){return (id-galleryCount())/5;}
     static void check(boolean v,String message){if(!v)throw new IllegalStateException(message);}
     static Vec3 vector(JsonArray a){return new Vec3(a.get(0).getAsDouble(),a.get(1).getAsDouble(),a.get(2).getAsDouble());}
     static boolean guest(Minecraft mc){return mc.player.getGameProfile().getName().equals("ApplianceGuest");}
@@ -109,7 +110,7 @@ public final class CannonRevisionMultiplayerDriver {
     }
     @SubscribeEvent public static void draw(GeoRenderEvent.Block.Post event){
         if(scene==null||done||state==null||!(event.getBlockEntity() instanceof CannonBlockEntity c))return;
-        var root=id<13&&state.has("root")?BlockPos.containing(vector(state.getAsJsonArray("root"))):CannonRevisionMultiplayerFixture.ROOT;if(!c.getBlockPos().equals(root))return;
+        var root=id<galleryCount()&&state.has("root")?BlockPos.containing(vector(state.getAsJsonArray("root"))):CannonRevisionMultiplayerFixture.ROOT;if(!c.getBlockPos().equals(root))return;
         var pose=new JsonObject();for(String name:new String[]{"muzzle_socket","barrel_pitch_pivot"})event.getRenderer().getGeoModel().getBone(name).ifPresent(b->{var source=name.equals("muzzle_socket")?CannonModelSpace.MUZZLE:CannonModelSpace.PITCH_PIVOT;var v=b.getLocalSpaceMatrix().transformPosition(new org.joml.Vector3f((float)source.x/16,(float)source.y/16,(float)source.z/16));v.add(root.getX(),root.getY(),root.getZ());pose.add(name.equals("muzzle_socket")?"muzzle":"trunnion",CannonRevisionMultiplayerFixture.xyz(new Vec3(v.x,v.y,v.z)));
             if(name.equals("muzzle_socket")){var end=source.add(0,0,-16);var q=b.getLocalSpaceMatrix().transformPosition(new org.joml.Vector3f((float)end.x/16,(float)end.y/16,(float)end.z/16));q.add(root.getX(),root.getY(),root.getZ());pose.add("forward",CannonRevisionMultiplayerFixture.xyz(new Vec3(q.x-v.x,q.y-v.y,q.z-v.z).normalize()));}});
         pose.addProperty("yaw",c.aim().yaw());pose.addProperty("pitch",c.aim().pitch());drawn=pose;
@@ -140,7 +141,7 @@ public final class CannonRevisionMultiplayerDriver {
             }
             if(label.equals("ballistic-arc")&&eye.distanceTo(new Vec3(CannonRevisionMultiplayerFixture.ROOT.getX()+32,CannonRevisionMultiplayerFixture.ROOT.getY()+24,CannonRevisionMultiplayerFixture.ROOT.getZ()-30))>.05)return;
             pendingLabel=null;var after=pendingAfter;pendingAfter=null;
-        capturing=true;String name=String.format("%02d-%s.png",id,label);var row=new JsonObject();row.addProperty("stage",state.get("stage").getAsString());row.addProperty("kind","NATIVE_FRAMEBUFFER");row.addProperty("label",label);row.addProperty("png","screenshots/cannon-c01-r1/"+name);row.addProperty("clientTick",mc.level.getGameTime());row.add("drawn",drawn.deepCopy());row.add("camera_eye",CannonRevisionMultiplayerFixture.xyz(mc.gameRenderer.getMainCamera().getPosition()));row.add("camera_look",CannonRevisionMultiplayerFixture.xyz(new Vec3(mc.gameRenderer.getMainCamera().getLookVector())));if(id<13){row.add("root",state.getAsJsonArray("root").deepCopy());row.addProperty("facing",state.get("facing").getAsString());}if(projectile!=null)row.addProperty("uuid",projectile.toString());
+        capturing=true;String name=String.format("%02d-%s.png",id,label);var row=new JsonObject();row.addProperty("stage",state.get("stage").getAsString());row.addProperty("kind","NATIVE_FRAMEBUFFER");row.addProperty("label",label);row.addProperty("png","screenshots/cannon-c01-r1/"+name);row.addProperty("clientTick",mc.level.getGameTime());row.add("drawn",drawn.deepCopy());row.add("camera_eye",CannonRevisionMultiplayerFixture.xyz(mc.gameRenderer.getMainCamera().getPosition()));row.add("camera_look",CannonRevisionMultiplayerFixture.xyz(new Vec3(mc.gameRenderer.getMainCamera().getLookVector())));if(id<galleryCount()){row.add("root",state.getAsJsonArray("root").deepCopy());row.addProperty("facing",state.get("facing").getAsString());}if(projectile!=null)row.addProperty("uuid",projectile.toString());
         row.addProperty("capture_source","RenderFrameEvent.Post main framebuffer");if(ballCenter!=null){row.add("rendered_projectile_center",CannonRevisionMultiplayerFixture.xyz(ballCenter));row.addProperty("camera_projectile_distance",eye.distanceTo(ballCenter));row.addProperty("camera_projectile_dot",look.dot(ballCenter.subtract(eye).normalize()));}
         Screenshot.grab(mc.gameDirectory,"cannon-c01-r1/"+name,mc.getMainRenderTarget(),ignored->mc.execute(()->{try{var file=mc.gameDirectory.toPath().resolve(row.get("png").getAsString());row.addProperty("sha256",HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file))));events.add(row);capturing=false;after.run();save("RUNNING","");}catch(Exception failure){finish(mc,false,failure.toString());}}));
         }catch(Exception failure){finish(mc,false,failure.toString());}
