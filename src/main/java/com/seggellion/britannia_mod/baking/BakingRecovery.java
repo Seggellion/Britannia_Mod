@@ -21,14 +21,28 @@ public final class BakingRecovery extends SavedData {
     private final ListTag rejected=new ListTag();private CompoundTag unknown;private boolean delivering;
     public static BakingRecovery get(ServerLevel level) {return level.getDataStorage().computeIfAbsent(new Factory<>(BakingRecovery::new,BakingRecovery::load),"britannia_baking_recovery");}
     public boolean enqueue(UUID id,BlockPos pos,UUID owner,List<ItemStack> items) {
-        if(id==null || debts.containsKey(id) || items.isEmpty() || items.size()>3
-                || items.size()==3 && items.stream().anyMatch(s->!(s.getItem() instanceof FlourBagItem) || s.getCount()!=1)) return false;
+        if(id==null || debts.containsKey(id) || items.isEmpty() || items.size()>4
+                || items.size()>=3 && !(items.size()<=3 && items.stream().allMatch(s->s.getItem() instanceof FlourBagItem && s.getCount()==1))
+                    && !pileItems(items)) return false;
         var copies=new ArrayList<ItemStack>();for(var item:items) {
             // Corrupt legacy bag counters are recovery evidence, never freshly interpreted flour.
             if(item.isEmpty() || item.getCount()>64 || item.getCount()>item.getMaxStackSize() && !(item.getItem() instanceof FlourBagItem))return false;
             copies.add(item.copy());
         }
         debts.put(id,new Debt(pos.immutable(),owner,copies));setDirty();return true;
+    }
+    private static boolean pileItems(List<ItemStack> items){return !items.isEmpty()&&items.size()<=4&&items.stream().allMatch(s->s.getCount()==1&&s.getMaxStackSize()==1&&com.seggellion.britannia_mod.cannon.CannonLoad.isIronBall(s));}
+    /** Stable pile identity; the same pending debt may be observed again, never enqueued twice. */
+    public boolean retainPile(UUID id,BlockPos pos,UUID owner,List<ItemStack> items){
+        if(!pileItems(items))return false;var existing=debts.get(id);
+        if(existing==null)return enqueue(id,pos,owner,items);
+        if(!existing.pos.equals(pos)||!existing.owner.equals(owner)||existing.items.size()!=items.size())return false;
+        for(int i=0;i<items.size();i++)if(!ItemStack.matches(existing.items.get(i),items.get(i)))return false;return true;
+    }
+    /** Retain undecodable paid evidence without manufacturing default cannonballs. */
+    public void retainPileEvidence(UUID id,BlockPos pos,UUID owner,CompoundTag raw){
+        for(var entry:rejected)if(entry instanceof CompoundTag t&&t.hasUUID("PileEvidence")&&t.getUUID("PileEvidence").equals(id))return;
+        var row=new CompoundTag();row.putUUID("PileEvidence",id);row.putUUID("Owner",owner);row.putLong("Pos",pos.asLong());row.put("Original",raw.copy());rejected.add(row);setDirty();
     }
     public int owedCount() {return debts.values().stream().flatMap(d->d.items.stream()).mapToInt(ItemStack::getCount).sum();}
     public void tick(ServerLevel level) {

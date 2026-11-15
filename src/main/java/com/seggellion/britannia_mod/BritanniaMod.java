@@ -149,6 +149,7 @@ CraftableRegistry.init();
         com.seggellion.britannia_mod.baking.BakingRegistry.register(modEventBus);
         NeoForge.EVENT_BUS.register(new com.seggellion.britannia_mod.mill.MillEvents());
         NeoForge.EVENT_BUS.register(new com.seggellion.britannia_mod.cannon.CannonEvents());
+        NeoForge.EVENT_BUS.register(new com.seggellion.britannia_mod.cannon.pile.CannonPileEvents());
         NeoForge.EVENT_BUS.register(new com.seggellion.britannia_mod.cannon.tree.CannonTreeCommands());
         NeoForge.EVENT_BUS.register(new com.seggellion.britannia_mod.appliance.ApplianceEvents());
         BlockEntityRegistry.register(modEventBus);

@@ -157,7 +157,7 @@ public final class FlourBagService {
         }
     }
     /** Check the real authored shape, including overhang, without loading a neighbor chunk. */
-    private static boolean clear(ServerLevel level,BlockPos pos,VoxelShape local){
+    public static boolean clear(ServerLevel level,BlockPos pos,VoxelShape local){
         var shape=local.move(pos.getX(),pos.getY(),pos.getZ());var bounds=shape.bounds();
         var border=level.getWorldBorder();
         if(bounds.minX<border.getMinX() || bounds.maxX>border.getMaxX() || bounds.minZ<border.getMinZ()

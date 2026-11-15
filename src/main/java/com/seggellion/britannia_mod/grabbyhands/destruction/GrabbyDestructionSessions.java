@@ -85,6 +85,10 @@ public final class GrabbyDestructionSessions {
         BY_PLAYER.put(playerId,session);return session;
     }
 
+    public static GrabbyDestructionSession issuePile(UUID playerId,BlockPos pos,BlockState state,ItemStack tool,GrabbyDestructionSession.PileTarget target,long nowMillis){
+        var session=new GrabbyDestructionSession(UUID.randomUUID(),playerId,pos,state,tool,nowMillis,nowMillis+TTL_MILLIS,null,null,null,false,-1,java.util.Objects.requireNonNull(target));BY_PLAYER.put(playerId,session);return session;
+    }
+
     /** A stale view cannot dismiss a newer question. Furniture retains its historical dismissal. */
     public static GrabbyDestructionSession issueCannonUnload(UUID playerId,BlockPos member,BlockState state,
             GrabbyDestructionSession.ApplianceTarget target,long epoch,long nowMillis){

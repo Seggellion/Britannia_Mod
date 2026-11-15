@@ -30,11 +30,15 @@ public final class CannonLoad {
         if(s.isEmpty())return false;
         if(slot==0)return s.getCount()==1&&PowderKegItem.afterOneCharge(s,registries).isPresent();
         if(slot==1)return s.is(ItemRegistry.COTTON.get());
-        if(slot!=2||!BuiltInRegistries.ITEM.getKey(s.getItem()).toString().equals("britannia_mod:cannon_ball"))return false;
+        return slot==2&&isIronBall(s);
+    }
+    /** Shared canonical material rule for loading and placed piles; no legacy normalization. */
+    public static boolean isIronBall(ItemStack s){
+        if(s.isEmpty()||!BuiltInRegistries.ITEM.getKey(s.getItem()).toString().equals("britannia_mod:cannon_ball"))return false;
         String material=BlacksmithItemData.materialId(s);
-        // The current default item is iron; explicit legacy material metadata is never normalized.
         return material==null||material.equals("iron");
     }
+
     public CompoundTag save(HolderLookup.Provider registries){
         var tag=new CompoundTag();tag.putInt("Schema",1);tag.putInt("Paid",paid);var items=new ListTag();for(var s:stacks)items.add(s.save(registries));tag.put("Items",items);return tag;
     }

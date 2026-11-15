@@ -29,8 +29,16 @@ public record GrabbyDestructionSession(
         ApplianceTarget mill,
         ApplianceTarget cannon,
         boolean cannonUnload,
-        long cannonRevision
+        long cannonRevision,
+        PileTarget pile
 ) {
+    public record PileTarget(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension,UUID id,BlockPos root,long revision){
+        public PileTarget{Objects.requireNonNull(dimension);Objects.requireNonNull(id);root=Objects.requireNonNull(root).immutable();if(revision<0)throw new IllegalArgumentException("Pile revision");}
+    }
+    public GrabbyDestructionSession(UUID id,UUID player,BlockPos position,BlockState state,ItemStack tool,
+            long created,long expires,ApplianceTarget appliance,ApplianceTarget mill,ApplianceTarget cannon,boolean unload,long revision){
+        this(id,player,position,state,tool,created,expires,appliance,mill,cannon,unload,revision,null);
+    }
     public GrabbyDestructionSession(UUID id,UUID player,BlockPos position,BlockState state,ItemStack tool,
             long created,long expires,ApplianceTarget appliance,ApplianceTarget mill,ApplianceTarget cannon) {
         this(id,player,position,state,tool,created,expires,appliance,mill,cannon,false,-1);
@@ -60,12 +68,12 @@ public record GrabbyDestructionSession(
     }
 
     public GrabbyDestructionAction action() {
-        return cannonUnload?GrabbyDestructionAction.CANNON_UNLOAD:cannon != null ? GrabbyDestructionAction.CANNON : mill != null ? GrabbyDestructionAction.MILL : appliance == null ? GrabbyDestructionAction.FURNITURE : GrabbyDestructionAction.APPLIANCE;
+        return pile!=null?GrabbyDestructionAction.CANNON_PILE:cannonUnload?GrabbyDestructionAction.CANNON_UNLOAD:cannon != null ? GrabbyDestructionAction.CANNON : mill != null ? GrabbyDestructionAction.MILL : appliance == null ? GrabbyDestructionAction.FURNITURE : GrabbyDestructionAction.APPLIANCE;
     }
 
     public GrabbyDestructionSession {
         Objects.requireNonNull(sessionId, "sessionId");
-        if((appliance!=null?1:0)+(mill!=null?1:0)+(cannon!=null?1:0)>1) throw new IllegalArgumentException("One confirmation target");
+        if((appliance!=null?1:0)+(mill!=null?1:0)+(cannon!=null?1:0)+(pile!=null?1:0)>1) throw new IllegalArgumentException("One confirmation target");
         Objects.requireNonNull(playerId, "playerId");
         position = Objects.requireNonNull(position, "position").immutable();
         Objects.requireNonNull(expectedState, "expectedState");

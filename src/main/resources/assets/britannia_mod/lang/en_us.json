@@ -2079,5 +2079,16 @@
   "cannon.britannia_mod.shot_failed": "Projectile could not be committed. Load preserved.",
   "cannon.britannia_mod.fired": "Cannon fired. Reload powder, cotton, then an iron cannonball.",
   "entity.britannia_mod.cannonball_projectile": "Iron Cannonball",
-  "cannon.britannia_mod.menu_fire_hint": "Use flint and steel to fire."
+  "cannon.britannia_mod.menu_fire_hint": "Use flint and steel to fire.",
+  "block.britannia_mod.cannonball_pile": "Cannonball Pile",
+  "cannon.britannia_mod.pile_controls": "Hold an iron cannonball to add one. Shift-use with both hands empty to collect the pile; use an axe for removal.",
+  "cannon.britannia_mod.pile_invalid": "This pile or cannonball needs inspection. Its saved contents are preserved.",
+  "cannon.britannia_mod.pile_full": "This pile already holds four cannonballs. No ball was consumed.",
+  "cannon.britannia_mod.pile_support": "Place cannonballs on the top of a solid supporting block.",
+  "cannon.britannia_mod.pile_protected": "You cannot change this pile or place one here.",
+  "cannon.britannia_mod.pile_space": "There is no clear, loaded space for this cannonball pile.",
+  "cannon.britannia_mod.pile_refused": "Placement was refused. Your cannonball is preserved.",
+  "cannon.britannia_mod.pile_room": "Make room for every individual cannonball before collecting this pile.",
+  "cannon.britannia_mod.pile_placed": "Cannonball added to pile.",
+  "cannon.britannia_mod.pile_picked_up": "Stored cannonballs collected."
 }

@@ -82,6 +82,7 @@ public class StructureProtectionHandler {
                         ? level : player.level(), event.getPos(), player);
 
         if (decision.permitted() && com.seggellion.britannia_mod.cannon.tree.CannonTreeAuthorization.permits(event)) return;
+        if (com.seggellion.britannia_mod.cannon.pile.CannonPileAuthorization.permitsBreak(event)) return;
 
         switch (decision) {
             case OUTSIDE_ANY_HOUSE -> {
@@ -154,6 +155,7 @@ public class StructureProtectionHandler {
         if (com.seggellion.britannia_mod.mill.MillPlacementAuthorization.permits(event, player)) return;
         if (com.seggellion.britannia_mod.cannon.CannonPlacementAuthorization.permits(event, player)) return;
         if (com.seggellion.britannia_mod.baking.FlourBagService.permits(event, player)) return;
+        if (com.seggellion.britannia_mod.cannon.pile.CannonPileService.permitsPlace(event, player)) return;
         if (player.gameMode.getGameModeForPlayer() == GameType.CREATIVE) return;
 
         Level level = event.getLevel() instanceof Level world ? world : player.level();

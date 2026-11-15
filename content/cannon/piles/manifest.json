@@ -1,0 +1,84 @@
+{
+  "source": "src/main/resources/assets/britannia_mod/models/item/cannon_ball.json",
+  "source_sha256": "023f3173afc48e9f3fd7384346c841efc1671cf1b123f96da098684614c553a0",
+  "radius_model_units": 1.6,
+  "states": {
+    "1": {
+      "centers": [
+        [
+          8,
+          1.6,
+          8
+        ]
+      ],
+      "elements": 258
+    },
+    "2": {
+      "centers": [
+        [
+          6.4,
+          1.6,
+          8
+        ],
+        [
+          9.6,
+          1.6,
+          8
+        ]
+      ],
+      "elements": 510
+    },
+    "3": {
+      "centers": [
+        [
+          6.4,
+          1.6,
+          8.923760430703402
+        ],
+        [
+          9.6,
+          1.6,
+          8.923760430703402
+        ],
+        [
+          8,
+          1.6,
+          6.152479138593197
+        ]
+      ],
+      "elements": 768
+    },
+    "4": {
+      "centers": [
+        [
+          6.4,
+          1.6,
+          8.923760430703402
+        ],
+        [
+          9.6,
+          1.6,
+          8.923760430703402
+        ],
+        [
+          8,
+          1.6,
+          6.152479138593197
+        ],
+        [
+          8,
+          4.212789058968724,
+          8
+        ]
+      ],
+      "elements": 1055
+    }
+  },
+  "outputs": {
+    "src/main/resources/assets/britannia_mod/models/block/cannonball_pile_1.json": "162b54da22262a9595a7e463cab222f0813c005f45d2f56b21031c4801341f3d",
+    "src/main/resources/assets/britannia_mod/models/block/cannonball_pile_2.json": "e559d2f8fb2b1bd573c96211d52d678921658e06d87ea277c98246276f758665",
+    "src/main/resources/assets/britannia_mod/models/block/cannonball_pile_3.json": "239324591cce731312f39d0392cfddab66009e299069913fc7561d4d8b6fd2ba",
+    "src/main/resources/assets/britannia_mod/models/block/cannonball_pile_4.json": "a7cd5bded9da8b7338701e35d452c41697b5471257102e085c2d7a0c85ad52bc",
+    "src/main/resources/assets/britannia_mod/blockstates/cannonball_pile.json": "16e9a63dcd8ab190cc4115d64973d4aa8af8bbfdc630e415fb180c1ee9487a14"
+  }
+}

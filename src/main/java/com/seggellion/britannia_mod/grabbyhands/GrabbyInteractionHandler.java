@@ -70,6 +70,7 @@ public final class GrabbyInteractionHandler {
         // Ingredient insertion belongs to the machine, before generic loose-item set-down.
         if(level.getBlockState(event.getPos()).getBlock() instanceof com.seggellion.britannia_mod.mill.MillBlock)return;
         if(level.getBlockState(event.getPos()).getBlock() instanceof com.seggellion.britannia_mod.cannon.CannonBlock)return;
+        if(level.getBlockState(event.getPos()).is(com.seggellion.britannia_mod.cannon.CannonRegistry.PILE.get()))return;
         // Flour sacks have their own paid placement/open/scoop/pickup gestures, including legacy hosts.
         if(com.seggellion.britannia_mod.baking.FlourBagService.isBag(player.getMainHandItem())
                 || com.seggellion.britannia_mod.baking.FlourBagService.bagAt(level,event.getPos())!=null)return;

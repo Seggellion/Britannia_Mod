@@ -84,6 +84,7 @@ public final class GrabbyDestructionService {
             return Optional.empty();
         }
         GrabbyDestructionSession session = found.get();
+        if(session.pile()!=null){com.seggellion.britannia_mod.cannon.pile.CannonPileService.confirm(player,session);return Optional.empty();}
         if (session.action() == GrabbyDestructionAction.CANNON || session.action() == GrabbyDestructionAction.CANNON_UNLOAD) {
             com.seggellion.britannia_mod.cannon.CannonConfirmation.confirm(player,session);
             return Optional.empty();
