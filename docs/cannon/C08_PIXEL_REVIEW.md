@@ -166,3 +166,135 @@ the subsequent review disposition.
 | guest | ball-close | [71-ball-close.png](evidence-c08/appliance-dedicated-cannon-c01-r1-c08/guest/71-ball-close.png) |
 | guest | ballistic-arc | [71-ballistic-arc.png](evidence-c08/appliance-dedicated-cannon-c01-r1-c08/guest/71-ballistic-arc.png) |
 | guest | impact-intact-target | [71-impact-intact-target.png](evidence-c08/appliance-dedicated-cannon-c01-r1-c08/guest/71-impact-intact-target.png) |
+
+## C06 native tree outcomes — PASS
+
+Reviewed all 24 original tree-run frames. The recorded oak disappears after
+impact and kindling appears in the operator inventory. The unknown, protected,
+and full-inventory trees remain intact, alongside unchanged nearby buildings.
+All four menus show the intended loaded 4-charge state and 4-degree elevation;
+muzzle effects occur at the corrected visible bore. These C06 observer flight
+views are wider than the strict R1 close-ball captures; the latter supply the
+clear projectile-appearance evidence. Server and both client UUIDs agree for all
+four tree impacts. Restart retains the empty load, paid deed and 61 standing
+tree members. No client report status or original PNG was rewritten.
+
+| Role | Label | Original frame |
+| --- | --- | --- |
+| dev | aim-controls | [03-aim-controls.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/03-aim-controls.png) |
+| dev | muzzle-effects | [04-muzzle-effects.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/04-muzzle-effects.png) |
+| dev | inventory-after-impact | [04-inventory-after-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/04-inventory-after-impact.png) |
+| dev | aim-controls | [08-aim-controls.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/08-aim-controls.png) |
+| dev | muzzle-effects | [09-muzzle-effects.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/09-muzzle-effects.png) |
+| dev | inventory-after-impact | [09-inventory-after-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/09-inventory-after-impact.png) |
+| dev | aim-controls | [13-aim-controls.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/13-aim-controls.png) |
+| dev | muzzle-effects | [14-muzzle-effects.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/14-muzzle-effects.png) |
+| dev | inventory-after-impact | [14-inventory-after-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/14-inventory-after-impact.png) |
+| dev | aim-controls | [18-aim-controls.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/18-aim-controls.png) |
+| dev | muzzle-effects | [19-muzzle-effects.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/19-muzzle-effects.png) |
+| dev | inventory-after-impact | [19-inventory-after-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/dev/19-inventory-after-impact.png) |
+| guest | tree-before-impact | [03-tree-before-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/03-tree-before-impact.png) |
+| guest | ball-close | [04-ball-close.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/04-ball-close.png) |
+| guest | tree-after-impact | [04-tree-after-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/04-tree-after-impact.png) |
+| guest | tree-before-impact | [08-tree-before-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/08-tree-before-impact.png) |
+| guest | ball-close | [09-ball-close.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/09-ball-close.png) |
+| guest | tree-after-impact | [09-tree-after-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/09-tree-after-impact.png) |
+| guest | tree-before-impact | [13-tree-before-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/13-tree-before-impact.png) |
+| guest | ball-close | [14-ball-close.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/14-ball-close.png) |
+| guest | tree-after-impact | [14-tree-after-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/14-tree-after-impact.png) |
+| guest | tree-before-impact | [18-tree-before-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/18-tree-before-impact.png) |
+| guest | ball-close | [19-ball-close.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/19-ball-close.png) |
+| guest | tree-after-impact | [19-tree-after-impact.png](evidence-c08/appliance-dedicated-cannon-c06-c08/guest/19-tree-after-impact.png) |
+
+## C07 native piles — PASS
+
+Reviewed all 41 original pile frames. Both clients display the same one-ball,
+two-ball, triangular three-ball and four-ball pyramid geometry. The fifth-use
+refusal leaves the full pyramid intact, with the extra ball still in hand. The
+whole pickup screens show separate unstacked balls; full inventory and foreign
+claim refusals retain the pile. The native axe confirmation identifies four paid
+balls; removal leaves empty ground while cancelled drops remain owed. The normal
+restart receipt proves four exact owner-targeted deliveries, zero remaining debt,
+no replay payout, and an unchanged separate two-ball pile. Creative/mixed-credit
+and adversarial concurrency accounting are verified by the dedicated server
+cases; these native images establish real-client access/count synchronization.
+No C07 source, model, protection or inventory rule changed.
+
+| Role | Label | Original frame |
+| --- | --- | --- |
+| dev | pile-world | [00-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/00-pile-world.png) |
+| dev | pile-world | [01-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/01-pile-world.png) |
+| dev | pile-world | [02-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/02-pile-world.png) |
+| dev | pile-world | [03-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/03-pile-world.png) |
+| dev | pile-world | [04-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/04-pile-world.png) |
+| dev | inventory | [05-inventory.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/05-inventory.png) |
+| dev | pile-world | [06-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/06-pile-world.png) |
+| dev | pile-world | [07-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/07-pile-world.png) |
+| dev | pile-world | [08-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/08-pile-world.png) |
+| dev | pile-world | [09-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/09-pile-world.png) |
+| dev | inventory | [10-inventory.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/10-inventory.png) |
+| dev | pile-world | [11-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/11-pile-world.png) |
+| dev | pile-world | [12-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/12-pile-world.png) |
+| dev | pile-world | [13-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/13-pile-world.png) |
+| dev | pile-world | [14-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/14-pile-world.png) |
+| dev | pile-world | [15-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/15-pile-world.png) |
+| dev | inventory | [16-inventory.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/16-inventory.png) |
+| dev | axe-confirmation | [17-axe-confirmation.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/17-axe-confirmation.png) |
+| dev | pile-world | [17-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/17-pile-world.png) |
+| dev | pile-world | [18-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/18-pile-world.png) |
+| dev | pile-world | [19-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/dev/19-pile-world.png) |
+| guest | pile-world | [00-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/00-pile-world.png) |
+| guest | pile-world | [01-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/01-pile-world.png) |
+| guest | pile-world | [02-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/02-pile-world.png) |
+| guest | pile-world | [03-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/03-pile-world.png) |
+| guest | pile-world | [04-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/04-pile-world.png) |
+| guest | pile-world | [05-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/05-pile-world.png) |
+| guest | pile-world | [06-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/06-pile-world.png) |
+| guest | pile-world | [07-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/07-pile-world.png) |
+| guest | pile-world | [08-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/08-pile-world.png) |
+| guest | pile-world | [09-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/09-pile-world.png) |
+| guest | pile-world | [10-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/10-pile-world.png) |
+| guest | pile-world | [11-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/11-pile-world.png) |
+| guest | pile-world | [12-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/12-pile-world.png) |
+| guest | pile-world | [13-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/13-pile-world.png) |
+| guest | pile-world | [14-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/14-pile-world.png) |
+| guest | pile-world | [15-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/15-pile-world.png) |
+| guest | pile-world | [16-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/16-pile-world.png) |
+| guest | pile-world | [17-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/17-pile-world.png) |
+| guest | pile-world | [18-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/18-pile-world.png) |
+| guest | pile-world | [19-pile-world.png](evidence-c08/appliance-dedicated-cannon-c07-c08/guest/19-pile-world.png) |
+
+## Final packaged-JAR images — gameplay/image review PASS; retail stability BLOCKED
+
+Reviewed all 13 distinct original final-package game captures. The deed screen
+clearly displays 64 iron, 32 Oak Planks, Blacksmithy 65 and Carpentry 65 before
+payment. Grid inputs/output and the 4/4 tooltip are legible. The loaded menus
+before and after the normal restart retain four charges and -1/1-degree aim.
+The unload and dismantle confirmation text is readable. Vanilla tutorial toasts
+overlap supplementary UI/background areas, while the relevant paid-state and
+new deed requirements remain visible. HUD hiding supplies unobstructed muzzle
+and actual separated-projectile frames. The raw 10.20.00 frame shows the real
+ball three blocks from the muzzle with firing effects. The remaining older
+cannon is visible after the new cannon is removed, and the preserved older
+paid ball renders as a one-ball pile. Expired action-bar text is not claimed
+as visible evidence: exact server transcript/NBT comparisons establish payment
+and recovery. No screenshot pixels were changed.
+
+These successful images and input transactions do not clear the two final-JAR
+native GLFW failures. Overall C08 and retail stability remain BLOCKED.
+
+| Role | Original frame |
+| --- | --- |
+| C08Owner | [2026-11-15_09.57.47.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_09.57.47.png) |
+| C08Owner | [2026-11-15_09.58.14.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_09.58.14.png) |
+| C08Owner | [2026-11-15_10.01.08.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.01.08.png) |
+| C08Owner | [2026-11-15_10.01.41.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.01.41.png) |
+| C08Owner | [2026-11-15_10.02.23.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.02.23.png) |
+| C08Owner | [2026-11-15_10.05.33.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.05.33.png) |
+| C08Owner | [2026-11-15_10.06.05.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.06.05.png) |
+| C08Owner | [2026-11-15_10.16.03.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.16.03.png) |
+| C08Owner | [2026-11-15_10.19.25.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.19.25.png) |
+| C08Owner | [2026-11-15_10.20.00.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.20.00.png) |
+| C08Owner | [2026-11-15_10.22.20.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.22.20.png) |
+| C08Owner | [2026-11-15_10.23.12.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.23.12.png) |
+| C08Owner | [2026-11-15_10.24.46.png](evidence-c08/retail-qualified/phase-after-restart/C08Owner/screenshots/2026-11-15_10.24.46.png) |

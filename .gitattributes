@@ -129,3 +129,5 @@ src/main/resources/data/britannia_mod/cannon/collision-source.json -text whitesp
 
 # Preserve C08 receipts, original frame bytes and exact historical comparison hashes.
 docs/cannon/evidence-c08/** -text whitespace=cr-at-eol
+# Original captured logs include trailing spaces/progress output; hash their raw bytes.
+docs/cannon/evidence-c08/**/*.log -whitespace

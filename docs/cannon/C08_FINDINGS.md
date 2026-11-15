@@ -143,3 +143,67 @@ generated variant for each of the seven already supported vanilla species.
 It fails immediately if a bounded otherwise-supported tree lacks provenance.
 The original failing log is preserved under `evidence-c08/broader-first`.
 No production provenance, size limit, material classification or yield changed.
+
+## Final packaged client: release-blocking native crash
+
+Final artifact `8180e970adcf28f3b96ec9060ac0c12cc6874a4183cf8b0ee5236156f01edc76`
+also crashed before connecting, in owner launch 01 / PID 22952. Its original
+`hs_err_pid22952.log` reports `EXCEPTION_ACCESS_VIOLATION` at `glfw.dll+0x101ab`,
+on the render thread, after approximately 91 seconds. This launch used **260 FPS
+and VSync**, so the earlier 30-FPS-specific hypothesis is disproved. Its Java
+frames contain `JNI.invokeV(J)V` and `Minecraft.runTick`; the earlier failures
+used `JNI.invokeV(DJ)V` / `RenderSystem.limitDisplayFPS`. Identical native offsets
+do not by themselves establish an identical cause. No cannon interaction or
+blacksmith screen was active at this startup failure.
+
+The complete crash, launch receipt and original options are preserved under
+`evidence-c08/retail-qualified/owner-startup-crash`. Retail gameplay continues on
+a separately recorded retry; success on that retry cannot erase the failed
+mandatory retail-stability gate. Root cause and the smallest safe production
+correction remain unidentified. Replacing native dependencies, changing global
+graphics behavior or making speculative runtime patches would exceed the approved
+cannon integration scope. The required next work is a separately authorized
+matching-runtime control/reproduction and native-call investigation, followed by
+the smallest demonstrated correction and a complete retail rerun.
+
+The retry did verify the packaged screen correction and successfully crafted the
+exact paid deed, metal keg, iron ball and four-charge powder. Confirmed native
+unload returned the exact crafted container, four charges, cotton and ball;
+those same items were reloaded before normal save/restart. Final results record
+the subsequent firing and recovery separately.
+
+A qualification setup issue also reset the fresh profile's use-key and sneak
+preferences: its minimal options file omitted Minecraft's data-version field.
+The actual test corrected both through ordinary Controls UI. The helper now
+includes the observed 1.21.1 options version, 3955, for future fresh profiles.
+This is an isolated profile-setup correction, not a native-crash fix or mod-version
+change; the distributable remains the already sealed 0.1.9 artifact.
+
+Final owner launch 03 / PID 46136 then reproduced `glfw.dll+0x101ab` after about
+193.6 seconds, after the fresh-JVM connection and before the loaded cannon fired.
+Its full Java/native frames and launch record are separately preserved in
+`owner-restart-crash`. A final bounded owner retry 04 completed the paid shot,
+exact first tick, natural impact, confirmed deed recovery and preserved older-ball
+pile round trip, then closed normally. Both independent retail players connected
+after restart. The final server saved and shut down normally with an empty op list.
+The two failed final-JAR JVMs remain the reason C08 is **BLOCKED / NO-GO**.
+
+The retail inspection uses ordinary vanilla tick freeze/one-step; the first
+immediate RCON read after requesting the step still reported tick zero, so a later
+separate read verifies the actual completed tick one. The real projectile was not
+spawned or altered by console. Its UUID, exact first-tick recurrence, 40 intact
+target blocks and natural removal are independently checked by the retail collector.
+The first vanilla iron-axe provision did not persist; the actual existing registered
+`two_handed_axe` successfully performed the confirmed dismantling. No global item
+policy was changed and no unsupported tool behavior is claimed as a cannon defect.
+
+## Raw evidence and Git style checking
+
+The general development ignore rules omit `.log`/`hs_err` files, so final archival
+uses explicit force-add for this evidence directory. The first staged whitespace
+check then correctly flagged spaces and progress output in original captured logs.
+Its complete output is preserved in `git-raw-log-whitespace-first.log`. Those
+captured bytes are retained, with a `.gitattributes` whitespace exception scoped
+only to C08 archived `.log` files. All source/code whitespace checks remain active;
+all sealed raw bytes are independently compared against Git index objects. This
+is evidence retention, not an altered test assertion, result or runtime fix.
