@@ -1,6 +1,6 @@
 # C07 — cannonball piles
 
-**PASS** — C07 implemented and verified on **patch-19**, version **0.1.9**, following the approved [C07 decisions](C07_DECISIONS.md). Local package identity is recorded after the clean-source build below. C08 requires a separate instruction.
+**PASS** — C07 implemented and verified on **patch-19**, version **0.1.9**, following the approved [C07 decisions](C07_DECISIONS.md). A clean local review package is ready. C08 requires a separate instruction.
 
 ## Player behavior
 
@@ -38,7 +38,11 @@ A **normal fresh dedicated JVM restart passed**. The standing east-facing two-ba
 
 Earlier attempts remain in `build/cannon-c07`: five initial asset tests used a relative path instead of the test harness project root; one initial server assertion inspected a detached input object rather than the live hand; and an initial mesh check reported touching internal faces before Boolean union. These attempts are not claimed as passing. The first native attempt passed counts/fifth refusal then timed out at pickup because the driver toggled Shift only at use, without allowing crouch pose/aim to settle. The corrected driver holds the established production key mapping before use, matching other native fixtures. No gameplay change was made for that correction; its failed reports and ten early captures remain separate. The subsequent 96-case server run passed before an additional legacy stack-size guard was added; the final full-suite/96-case run includes that guard.
 
-All accepted C06 evidence/source archives and both original packages remain preserved. [C07_PREFLIGHT.md](C07_PREFLIGHT.md) records their verified identities. The outer Patch 18 checkout remains outside this task. Package/evidence sealing follows after this implementation commit; no push or deployment occurs.
+`jar`, `jarJar` and `verifyDeployableJar` passed from clean implementation commit **`7356f3a56d9eab93e5f37c6e0d88c219ad5dce06`**, branch **patch-19**, embedded version **0.1.9**, `dirty=false`, without a dirty-build override. The bundled [britannia_mod-0.1.9-all.jar](../../build/libs/britannia_mod-0.1.9-all.jar) is **38,733,943 bytes**, SHA-256 **`fd3ab0e0fcf09114e33841f03fedf80c10011d0d416f67b72e8bdbfe4a06cf82`**. The thin package is **38,162,305 bytes**, SHA-256 **`e4f8ec5075331bd284011521fefb5fa0f40eb92500ccd036e86b4dba0d6f7d35`**. Existing GeckoLib 4.6.6 and NanoHTTPD 2.2.0 remain bundled; no game dependency was added.
+
+[verification.json](evidence-c07/verification.json) is **PASS**. It records actual source hashes, unchanged C06 sources, all 604 JUnit XML files, unchanged skip identities, server/native/restart receipts, all original frame hashes, preserved baseline identity and package metadata. Both JARs' changed runtime class bytes, all cannon class bytes and active pile resources match verified development outputs; both exclude QA classes and fixture namespaces. [attempts.json](evidence-c07/attempts.json) preserves failures separately. [evidence-manifest.json](evidence-c07/evidence-manifest.json) seals copied evidence with SHA-256; byte-preserving attributes and an index-byte check prevent newline normalization from invalidating those hashes. Final report/evidence form a documentation-only closeout. The artifact retains the implementation identity above; `build/cannon-c07/delivery.json` records both heads without a self-hash cycle.
+
+All accepted C06 evidence/source archives and both original packages remain preserved. [C07_PREFLIGHT.md](C07_PREFLIGHT.md) records their verified identities, including the 1,744-file C06 source archive. The outer Patch 18 checkout stays at `92d2da37b059f6170cc6329333ffaaa4c7977f58`, with its original 13 untracked entries and no tracked changes. All C07 native processes closed normally. No push or deployment occurred. Work stops at C07 for review.
 
 ## Reproduction
 
