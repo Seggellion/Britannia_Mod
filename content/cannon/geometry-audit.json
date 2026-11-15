@@ -10,13 +10,13 @@
     ],
     [
       15.91,
-      31.0,
+      25.0,
       44.0
     ]
   ],
   "neutral_dimensions": [
     31.82,
-    30.980000000000004,
+    24.980000000000004,
     79.8
   ],
   "nominal_envelope_units": [
@@ -29,7 +29,7 @@
   "barrel_axial_continuity": "PASS",
   "barrel_pitch_pivot": [
     0.0,
-    26.0,
+    20.0,
     -7.0
   ],
   "yaw_pivot": [
@@ -39,7 +39,7 @@
   ],
   "muzzle_socket": [
     0.0,
-    26.0,
+    20.0,
     -35.8
   ],
   "wheel_pivots": [
@@ -72,12 +72,95 @@
       ],
       [
         15.91,
-        43.89008237725129,
+        37.89008237725129,
         44.0
       ]
     ],
-    "warning": "Art study, not approved gameplay aiming limits. Geometry overlap and native poses need separate review."
+    "warning": "Approved C04 gameplay limits; geometric bound audit. Runtime obstruction rules remain unchanged."
   },
   "sockets_follow": "aim_yaw -> barrel_pitch_pivot -> barrel_recoil -> muzzle_socket",
-  "source_license": "Original generated geometry and textures; project All Rights Reserved. Three user-approved blueprint references, no UO art extraction."
+  "source_license": "Original generated geometry and textures; project All Rights Reserved. Three user-approved blueprint references, no UO art extraction.",
+  "revision": "c01-r1",
+  "measurements": {
+    "before": {
+      "model_units": {
+        "wheel_diameter": 19.96,
+        "wheel_radius": 9.98,
+        "wheel_axle_y": 10.0,
+        "wheel_top_y": 19.98,
+        "barrel_centerline_y": 26.0,
+        "trunnion_pivot_y": 26.0,
+        "wood_cheek_bottom_y": 13.5,
+        "wood_cheek_top_y": 26.3,
+        "wood_cheek_height": 12.8,
+        "wood_shoulder_top_y": 27.0,
+        "bearing_cap_top_y": 27.65,
+        "model_bottom_y": 0.019999999999997797,
+        "model_top_y": 31.0,
+        "total_height": 30.980000000000004,
+        "overall_length": 79.8,
+        "overall_width": 31.82,
+        "barrel_minus_wheel_top": 6.02
+      },
+      "blocks": {
+        "wheel_diameter": 1.2475,
+        "wheel_radius": 0.62375,
+        "wheel_axle_y": 0.625,
+        "wheel_top_y": 1.24875,
+        "barrel_centerline_y": 1.625,
+        "trunnion_pivot_y": 1.625,
+        "wood_cheek_bottom_y": 0.84375,
+        "wood_cheek_top_y": 1.64375,
+        "wood_cheek_height": 0.8,
+        "wood_shoulder_top_y": 1.6875,
+        "bearing_cap_top_y": 1.728125,
+        "model_bottom_y": 0.0012499999999998623,
+        "model_top_y": 1.9375,
+        "total_height": 1.9362500000000002,
+        "overall_length": 4.9875,
+        "overall_width": 1.98875,
+        "barrel_minus_wheel_top": 0.37625
+      }
+    },
+    "after": {
+      "model_units": {
+        "wheel_diameter": 19.96,
+        "wheel_radius": 9.98,
+        "wheel_axle_y": 10.0,
+        "wheel_top_y": 19.98,
+        "barrel_centerline_y": 20.0,
+        "trunnion_pivot_y": 20.0,
+        "wood_cheek_bottom_y": 13.5,
+        "wood_cheek_top_y": 17.5,
+        "wood_cheek_height": 4.0,
+        "wood_shoulder_top_y": 21.0,
+        "bearing_cap_top_y": 21.65,
+        "model_bottom_y": 0.019999999999997797,
+        "model_top_y": 25.0,
+        "total_height": 24.980000000000004,
+        "overall_length": 79.8,
+        "overall_width": 31.82,
+        "barrel_minus_wheel_top": 0.019999999999999574
+      },
+      "blocks": {
+        "wheel_diameter": 1.2475,
+        "wheel_radius": 0.62375,
+        "wheel_axle_y": 0.625,
+        "wheel_top_y": 1.24875,
+        "barrel_centerline_y": 1.25,
+        "trunnion_pivot_y": 1.25,
+        "wood_cheek_bottom_y": 0.84375,
+        "wood_cheek_top_y": 1.09375,
+        "wood_cheek_height": 0.25,
+        "wood_shoulder_top_y": 1.3125,
+        "bearing_cap_top_y": 1.353125,
+        "model_bottom_y": 0.0012499999999998623,
+        "model_top_y": 1.5625,
+        "total_height": 1.5612500000000002,
+        "overall_length": 4.9875,
+        "overall_width": 1.98875,
+        "barrel_minus_wheel_top": 0.0012499999999999734
+      }
+    }
+  }
 }

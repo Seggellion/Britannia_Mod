@@ -1,0 +1,24 @@
+{
+  "status": "PASS",
+  "pose": "Neutral C03 only; C04 must update collision with any aiming pose",
+  "grid_units_per_block": 16,
+  "occupied_voxels": 17816,
+  "disjoint_boxes": 196,
+  "reservation_local_blocks": [
+    [
+      0,
+      0,
+      -1
+    ],
+    [
+      2,
+      3,
+      5
+    ]
+  ],
+  "reserved_cells": 36,
+  "support_cells": 10,
+  "method": "Outward quantized AABBs of each rotated source cuboid; conservative physical approximation, not a giant solid bounding box",
+  "maximum_quantization_growth_units": 1,
+  "source_sha256": "525b845e96b5961e3fb5523ec490891bb229133917fdfede156fdc2806575262"
+}

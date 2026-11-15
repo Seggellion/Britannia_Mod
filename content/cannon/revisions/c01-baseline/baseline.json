@@ -1,0 +1,21 @@
+{
+  "revision": "c01-baseline",
+  "accepted_through": "ef1f3bb0d237d84fa752c446a4afb5a4749ea281",
+  "original_paths_sha256": {
+    "content/cannon/art-manifest.json": "e49118e94dbd133337cfaaa73e605f9b2f385c8f824d36f4e932a11e5315691a",
+    "content/cannon/c03-collision-audit.json": "ab50e9502a0ccb776565040da9075aa67294d734d0e1f1148998de498c2023ca",
+    "content/cannon/cannon.bbmodel": "525b845e96b5961e3fb5523ec490891bb229133917fdfede156fdc2806575262",
+    "content/cannon/cannon.png": "75ff2762473a7dcebcdb896d6de10b131f0cf3823363b923c0a7858c04ed9a93",
+    "content/cannon/clearance-audit.json": "9d52c16eae34df3cf64d7ceb4c59023ef37d7c895f2e08a4a50513d8d7764046",
+    "content/cannon/export/cannon-final.bbmodel": "87c5f26de6dbc2102cc9a55b34a6def36a20ae337848873c8df0dce17e7489fc",
+    "content/cannon/export/cannon-native.geo.json": "cba46ddac302bff933a1283f0ef2ed6e7ff82fabe081c59eb4ffa79e6d913636",
+    "content/cannon/export/cannon.geo.json": "e7707cf0a22baa0ff89027e85d5005bdf7909fb198d58c5019db1d0bcafe5400",
+    "content/cannon/export/editor-roundtrip.json": "ba80518699e146a390c77f49e5b9e5c3c4564ba4ab8bf776c7f44cd4e247a01d",
+    "content/cannon/geometry-audit.json": "cd45bfa627b6d2cae0ff2360da886c0d939d0861cabfeef0060c276e7d2f51eb",
+    "src/main/resources/assets/britannia_mod/animations/cannon.animation.json": "fdc7fed43895a9000d5a9ca341782ccdc2fabba444e3f982b56746f179bbee47",
+    "src/main/resources/assets/britannia_mod/geo/cannon.geo.json": "cba46ddac302bff933a1283f0ef2ed6e7ff82fabe081c59eb4ffa79e6d913636",
+    "src/main/resources/assets/britannia_mod/textures/block/cannon.png": "75ff2762473a7dcebcdb896d6de10b131f0cf3823363b923c0a7858c04ed9a93",
+    "src/main/resources/data/britannia_mod/cannon/collision-source.json": "9e58e55fb8e8be42dbc2701d76d6798c35952076a646e46551b4aff4854e6208"
+  },
+  "historical_art_manifest_unchanged": true
+}

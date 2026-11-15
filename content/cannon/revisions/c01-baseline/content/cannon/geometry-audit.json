@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "units_per_block": 16,
+  "coordinate_system": "Blockbench +X right, +Y up, -Z muzzle-forward; source X mirrored by Bedrock export",
+  "neutral_bounds": [
+    [
+      -15.91,
+      0.019999999999997797,
+      -35.8
+    ],
+    [
+      15.91,
+      31.0,
+      44.0
+    ]
+  ],
+  "neutral_dimensions": [
+    31.82,
+    30.980000000000004,
+    79.8
+  ],
+  "nominal_envelope_units": [
+    32,
+    32,
+    80
+  ],
+  "cubes": 505,
+  "maximum_quads": 3030,
+  "barrel_axial_continuity": "PASS",
+  "barrel_pitch_pivot": [
+    0.0,
+    26.0,
+    -7.0
+  ],
+  "yaw_pivot": [
+    0.0,
+    12.0,
+    -7.0
+  ],
+  "muzzle_socket": [
+    0.0,
+    26.0,
+    -35.8
+  ],
+  "wheel_pivots": [
+    [
+      -13.6,
+      10,
+      -7
+    ],
+    [
+      13.6,
+      10,
+      -7
+    ]
+  ],
+  "validation_poses_only": {
+    "yaw_degrees": [
+      -8,
+      8
+    ],
+    "pitch_degrees": [
+      0,
+      30
+    ],
+    "sample_step_degrees": 1,
+    "swept_bounds": [
+      [
+        -15.91,
+        0.019999999999997797,
+        -36.09091829708588
+      ],
+      [
+        15.91,
+        43.89008237725129,
+        44.0
+      ]
+    ],
+    "warning": "Art study, not approved gameplay aiming limits. Geometry overlap and native poses need separate review."
+  },
+  "sockets_follow": "aim_yaw -> barrel_pitch_pivot -> barrel_recoil -> muzzle_socket",
+  "source_license": "Original generated geometry and textures; project All Rights Reserved. Three user-approved blueprint references, no UO art extraction."
+}

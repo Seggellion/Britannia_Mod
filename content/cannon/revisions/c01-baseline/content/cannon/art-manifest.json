@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "outputs": {
+    "content/cannon/cannon.bbmodel": "525b845e96b5961e3fb5523ec490891bb229133917fdfede156fdc2806575262",
+    "content/cannon/cannon.png": "75ff2762473a7dcebcdb896d6de10b131f0cf3823363b923c0a7858c04ed9a93",
+    "content/cannon/export/cannon.geo.json": "e7707cf0a22baa0ff89027e85d5005bdf7909fb198d58c5019db1d0bcafe5400",
+    "src/main/resources/assets/britannia_mod/geo/cannon.geo.json": "cba46ddac302bff933a1283f0ef2ed6e7ff82fabe081c59eb4ffa79e6d913636",
+    "src/main/resources/assets/britannia_mod/textures/block/cannon.png": "75ff2762473a7dcebcdb896d6de10b131f0cf3823363b923c0a7858c04ed9a93",
+    "src/main/resources/assets/britannia_mod/animations/cannon.animation.json": "fdc7fed43895a9000d5a9ca341782ccdc2fabba444e3f982b56746f179bbee47",
+    "content/cannon/geometry-audit.json": "cd45bfa627b6d2cae0ff2360da886c0d939d0861cabfeef0060c276e7d2f51eb"
+  },
+  "generator": "tools/cannon/build_cannon_art.py",
+  "native_export": {
+    "bones": 16,
+    "cubes": 505,
+    "tolerance_model_units": 1.1e-05,
+    "status": "PASS"
+  },
+  "native_export_sha256": "cba46ddac302bff933a1283f0ef2ed6e7ff82fabe081c59eb4ffa79e6d913636",
+  "scope": "C01 source/export, no gameplay"
+}

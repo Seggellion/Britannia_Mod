@@ -2,7 +2,8 @@
 from pathlib import Path
 import argparse,hashlib,json,math
 import numpy as np
-from build_cannon_art import ROOT,build,vertices
+from build_cannon_art import ROOT,vertices
+from build_c01_r1_assets import build,REVISION
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--check',action='store_true');args=parser.parse_args()
@@ -38,13 +39,13 @@ def main():
             '        CannonGeometry.local(part);if(facing==null||!facing.getAxis().isHorizontal())throw new IllegalArgumentException("Horizontal cannon facing");',
             '        return SHAPES[facing.get2DDataValue()][part];','    }','}']
     source=('\n'.join(lines)+'\n').encode()
-    audit={'status':'PASS','pose':'Neutral C03 only; C04 must update collision with any aiming pose',
+    audit={'status':'PASS','pose':'C01-R1 neutral enclosure; C04 role-aware source supplies moving collision',
            'grid_units_per_block':16,'occupied_voxels':int(occupied.sum()),'disjoint_boxes':len(boxes),
            'reservation_local_blocks':[[0,0,-1],[2,3,5]],'reserved_cells':36,'support_cells':10,
            'method':'Outward quantized AABBs of each rotated source cuboid; conservative physical approximation, not a giant solid bounding box',
            'maximum_quantization_growth_units':1,'source_sha256':hashlib.sha256((ROOT/'content/cannon/cannon.bbmodel').read_bytes()).hexdigest()}
     for p,data in [(ROOT/'src/main/java/com/seggellion/britannia_mod/cannon/CannonCollision.java',source),
-                   (ROOT/'content/cannon/c03-collision-audit.json',(json.dumps(audit,indent=2)+'\n').encode())]:
+                   (REVISION/'collision-neutral.json',(json.dumps(audit,indent=2)+'\n').encode())]:
         if args.check:assert p.read_bytes()==data,p
         else:p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
     print(json.dumps(audit))

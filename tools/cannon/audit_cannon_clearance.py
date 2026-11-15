@@ -19,7 +19,8 @@ def roles(model):
     return result
 
 
-def interval(model,ancestors):
+def interval(model,ancestors,pitch_pivot=PIVOT,yaw_pivot=YAW_PIVOT):
+    PIVOT=pitch_pivot;YAW_PIVOT=yaw_pivot
     lows=[];highs=[];cp=math.cos(math.radians(30));sy=math.sin(math.radians(8));cy=math.cos(math.radians(8))
     for c in model.elements:
         v=vertices(c);lo=v.copy();hi=v.copy();names=ancestors[c["name"]]
@@ -58,6 +59,9 @@ def penetration(a,b):
 
 
 def main():
+    if (CONTENT/"revisions/c01-r1/manifest.json").exists():
+        from audit_c01_r1_geometry import main as active_main
+        return active_main()
     model=build();ancestors=roles(model);bound=interval(model,ancestors)
     barrel=[c for c in model.elements if "barrel_recoil" in ancestors[c["name"]]]
     obstacles=[c for c in model.elements if "barrel_pitch_pivot" not in ancestors[c["name"]]]

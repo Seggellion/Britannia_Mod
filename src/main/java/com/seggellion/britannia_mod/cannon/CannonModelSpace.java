@@ -7,9 +7,9 @@ import net.minecraft.world.phys.Vec3;
 
 /** C01 source-art transform only. Angles here do not grant gameplay aiming permissions. */
 public final class CannonModelSpace {
-    public static final Vec3 PITCH_PIVOT = new Vec3(0, 26, -7);
+    public static final Vec3 PITCH_PIVOT = new Vec3(0, 20, -7);
     public static final Vec3 YAW_PIVOT = new Vec3(0, 12, -7);
-    public static final Vec3 MUZZLE = new Vec3(0, 26, -35.8);
+    public static final Vec3 MUZZLE = new Vec3(0, 20, -35.8);
     public static final Vec3 BLOCK_ORIGIN = new Vec3(1, 0, 2.25);
     private CannonModelSpace() {}
 

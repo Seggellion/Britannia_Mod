@@ -1,0 +1,85 @@
+{
+  "status": "PASS",
+  "revision": "c01-r1",
+  "sampled_poses": 2013,
+  "yaw": [
+    -8,
+    8
+  ],
+  "elevation": [
+    0,
+    30
+  ],
+  "step_degrees": 0.5,
+  "sat_candidates": 20625,
+  "unexpected_barrel_support_intersections": [],
+  "overlap_tolerance_model_units": 0.025,
+  "continuous_conservative_bounds_model_units": [
+    [
+      -15.91,
+      0.019999999999997797,
+      -37.92656350147976
+    ],
+    [
+      15.91,
+      38.43,
+      44.0
+    ]
+  ],
+  "continuous_reservation_bounds_blocks": [
+    [
+      0.005624999999999991,
+      0.0012499999999998623,
+      -0.12041021884248515
+    ],
+    [
+      1.994375,
+      2.401875,
+      5.0
+    ]
+  ],
+  "barrel_ground_minimum_sampled_units": 1.7894882233484708,
+  "barrel_ground_continuous_lower_bound_units": 1.200000000000001,
+  "intentional_contacts": "The unchanged trunnion axes engage the lowered bearing blocks/caps. Trunnions are excluded from barrel-shell/support SAT, as in C01.",
+  "elapsed_seconds": 23.29058859986253,
+  "measurements": {
+    "model_units": {
+      "wheel_diameter": 19.96,
+      "wheel_radius": 9.98,
+      "wheel_axle_y": 10.0,
+      "wheel_top_y": 19.98,
+      "barrel_centerline_y": 20.0,
+      "trunnion_pivot_y": 20.0,
+      "wood_cheek_bottom_y": 13.5,
+      "wood_cheek_top_y": 17.5,
+      "wood_cheek_height": 4.0,
+      "wood_shoulder_top_y": 21.0,
+      "bearing_cap_top_y": 21.65,
+      "model_bottom_y": 0.019999999999997797,
+      "model_top_y": 25.0,
+      "total_height": 24.980000000000004,
+      "overall_length": 79.8,
+      "overall_width": 31.82,
+      "barrel_minus_wheel_top": 0.019999999999999574
+    },
+    "blocks": {
+      "wheel_diameter": 1.2475,
+      "wheel_radius": 0.62375,
+      "wheel_axle_y": 0.625,
+      "wheel_top_y": 1.24875,
+      "barrel_centerline_y": 1.25,
+      "trunnion_pivot_y": 1.25,
+      "wood_cheek_bottom_y": 0.84375,
+      "wood_cheek_top_y": 1.09375,
+      "wood_cheek_height": 0.25,
+      "wood_shoulder_top_y": 1.3125,
+      "bearing_cap_top_y": 1.353125,
+      "model_bottom_y": 0.0012499999999998623,
+      "model_top_y": 1.5625,
+      "total_height": 1.5612500000000002,
+      "overall_length": 4.9875,
+      "overall_width": 1.98875,
+      "barrel_minus_wheel_top": 0.0012499999999999734
+    }
+  }
+}

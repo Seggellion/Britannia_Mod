@@ -4,7 +4,8 @@ import argparse
 import math
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont
-from build_cannon_art import build,atlas,posed,CONTENT
+from build_cannon_art import atlas,CONTENT
+from build_c01_r1_assets import build,posed,REVISION
 
 QUADS=[(0,3,2,1),(1,2,6,5),(5,6,7,4),(4,7,3,0),(3,7,6,2),(4,0,1,5)]
 FACE_NAMES=["north","east","south","west","up","down"]
@@ -60,7 +61,7 @@ def render(m,texture,name,eye,yaw=0,pitch=0):
         title=ImageFont.truetype("C:/Windows/Fonts/seguisb.ttf",30)
     except OSError:font=title=ImageFont.load_default()
     draw.text((55,32),"ULTIMACRAFT  /  CANNON",font=title,fill=(225,220,205))
-    draw.text((55,76),f"C01  ·  {name.upper()}  ·  actual editable geometry",font=font,fill=(158,179,180))
+    draw.text((55,76),f"C01-R1  ·  {name.upper()}  ·  actual editable geometry",font=font,fill=(158,179,180))
     draw.line((55,116,width-55,116),fill=(66,83,87),width=1)
     draw.text((55,height-74),f"Original geometry + 256px atlas   |   yaw {yaw:+g}°  /  elevation {pitch:g}°",font=font,fill=(173,185,182))
     draw.text((55,height-44),"Neutral envelope 5 × 2 × 2 blocks   ·   pose studies are not gameplay limits",font=font,fill=(122,147,151))
@@ -68,7 +69,7 @@ def render(m,texture,name,eye,yaw=0,pitch=0):
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument("--output",type=Path,default=CONTENT/"previews");args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument("--output",type=Path,default=REVISION/"previews");args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
     model=build();texture,_=atlas()
     scenes=[("front",(0,.04,-1),0,0),("side",(-1,.04,0),0,0),("top",(0,1,-.001),0,0),

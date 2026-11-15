@@ -111,6 +111,15 @@ runs {
             if (c07Run.parentFile.canonicalFile != file('run').canonicalFile || !c07Run.name.startsWith('appliance-dedicated-cannon-c07')) throw new GradleException('C07 requires a disposable loopback fixture')
             systemProperty 'britannia.cannonPileScene',new File(c07Run,'Appliance Dedicated Acceptance/cannon-c07-state.json').absolutePath
         }
+        def cannonRevisionPreview = providers.gradleProperty('cannonRevisionPreview').getOrElse('false')
+        if (!(cannonRevisionPreview in ['false', 'true'])) throw new GradleException('cannonRevisionPreview must be true or false')
+        systemProperty 'britannia.cannonRevisionPreview', cannonRevisionPreview
+        if (cannonRevisionPreview == 'true') {
+            arguments '--width', '1280', '--height', '800'
+            def revisionRun=file(providers.gradleProperty('cannonRevisionRunDirectory').getOrElse('run/appliance-dedicated-cannon-c01-r1'))
+            if (revisionRun.parentFile.canonicalFile != file('run').canonicalFile || !revisionRun.name.startsWith('appliance-dedicated-cannon-c01-r1')) throw new GradleException('C01-R1 requires a disposable loopback fixture')
+            systemProperty 'britannia.cannonRevisionScene',new File(revisionRun,'Appliance Dedicated Acceptance/cannon-c01-r1-state.json').absolutePath
+        }
         def flourBagNativePhase = providers.gradleProperty('flourBagNativePhase').getOrElse('')
         if (!(flourBagNativePhase in ['', 'preview', 'probe', 'multi', 'shallow'])) throw new GradleException('Unknown flour bag native phase')
         systemProperty 'britannia.flourBagNativePhase', flourBagNativePhase
@@ -182,6 +191,7 @@ runs {
         systemProperty 'britannia.cannonFiringPreview', providers.gradleProperty('cannonFiringPreview').getOrElse('false')
         systemProperty 'britannia.cannonTreePreview', providers.gradleProperty('cannonTreePreview').getOrElse('false')
         systemProperty 'britannia.cannonPilePreview', providers.gradleProperty('cannonPilePreview').getOrElse('false')
+        systemProperty 'britannia.cannonRevisionPreview', providers.gradleProperty('cannonRevisionPreview').getOrElse('false')
         dependencies {
             runtime 'org.nanohttpd:nanohttpd:2.2.0'
         }
@@ -276,7 +286,7 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
             'generated/gametest/data/britannia_grain/structure/service_npc_spawn_test_empty.nbt')
     def grainLifecycleStructure = layout.buildDirectory.file(
             'generated/gametest/data/britannia_grain_lifecycle/structure/service_npc_spawn_test_empty.nbt')
-    def applianceChecks = ['britannia_cannon_c07', 'britannia_cannon_c06', 'britannia_cannon_c05', 'britannia_cannon_c04', 'britannia_cannon_c03', 'britannia_cannon_c02', 'britannia_cannon_art', 'britannia_flour_bags', 'britannia_flour_stacks', 'britannia_appliance_lifecycle', 'britannia_appliance_performance', 'britannia_baking', 'britannia_baking_bread', 'britannia_baking_chunks', 'britannia_grain_performance', 'britannia_native_baseline', 'britannia_native_fixes', 'britannia_appliance_three_baseline', 'britannia_appliance_three_fixes'].collect {
+    def applianceChecks = ['britannia_cannon_c01_r1', 'britannia_cannon_c07', 'britannia_cannon_c06', 'britannia_cannon_c05', 'britannia_cannon_c04', 'britannia_cannon_c03', 'britannia_cannon_c02', 'britannia_cannon_art', 'britannia_flour_bags', 'britannia_flour_stacks', 'britannia_appliance_lifecycle', 'britannia_appliance_performance', 'britannia_baking', 'britannia_baking_bread', 'britannia_baking_chunks', 'britannia_grain_performance', 'britannia_native_baseline', 'britannia_native_fixes', 'britannia_appliance_three_baseline', 'britannia_appliance_three_fixes'].collect {
         layout.buildDirectory.file("generated/gametest/data/${it}/structure/appliance_empty.nbt")
     }
     inputs.file encodedStructure
@@ -432,6 +442,7 @@ tasks.withType(Jar).configureEach {
     exclude 'data/britannia_cannon_c03/**'
     exclude 'data/britannia_cannon_c04/**'
     exclude 'data/britannia_cannon_c07/**'
+    exclude 'data/britannia_cannon_c01_r1/**'
     exclude 'data/britannia_cannon_c06/**'
     exclude 'data/britannia_cannon_c05/**'
     exclude 'data/britannia_cannon_art/**'

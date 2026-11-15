@@ -56,10 +56,14 @@ public final class CannonTreeGameTests {
         @SubscribeEvent(priority=EventPriority.LOWEST) public void breaking(BlockEvent.BreakEvent e){action.accept(e);}
     }
     public static final class ImpactVeto {
-        @SubscribeEvent(priority=EventPriority.LOWEST) public void impact(ProjectileImpactEvent e){if(e.getProjectile() instanceof CannonballProjectile)e.setCanceled(true);}
+        int calls;
+        @SubscribeEvent(priority=EventPriority.LOWEST) public void impact(ProjectileImpactEvent e){if(e.getProjectile() instanceof CannonballProjectile){calls++;e.setCanceled(true);}}
     }
     @GameTest(template="appliance_empty",timeoutTicks=100)
     public static void actualPaidShotConvertsOneGeneratedOakWithoutOriginalDrops(GameTestHelper h){try(var t=new Fixture(h,true)){
+        // The R1 socket is six pixels lower. Aim two degrees up to reach this same 24-block target;
+        // trajectory physics and the generated tree fixture remain unchanged.
+        CannonRevisionGameTests.fixturePose(t.f.level,t.cannon,new CannonAim(0,2));
         var f=t.f;CannonLoadingGameTests.load(f);check(CannonFiringGameTests.fire(f,t.cannon),"Paid shot refused");var b=CannonFiringGameTests.balls(f).getFirst();
         for(int i=0;i<50&&!b.isRemoved();i++)b.tick();
         check(b.isRemoved()&&b.treeResult()==CannonTreeImpact.Result.CONVERTED,"Generated tree impact refused: "+b.treeResult());
@@ -83,7 +87,9 @@ public final class CannonTreeGameTests {
     @GameTest(template="appliance_empty",timeoutTicks=100)
     public static void lateBreakVetoKeepsAllMembersAndPayout(GameTestHelper h){try(var t=new Fixture(h,true)){int[] count={0};var veto=new BreakRule(e->{if(e.getLevel()==t.f.level&&t.tree.members().containsKey(e.getPos())&&++count[0]==t.tree.members().size())e.setCanceled(true);});NeoForge.EVENT_BUS.register(veto);try{check(t.hit()==CannonTreeImpact.Result.PROTECTED&&t.intact()&&t.kindling()==0&&count[0]==t.tree.members().size(),"Late veto mutated tree or lost query");}finally{NeoForge.EVENT_BUS.unregister(veto);}}h.succeed();}
     @GameTest(template="appliance_empty",timeoutTicks=100)
-    public static void lateProjectileVetoRunsBeforeConversion(GameTestHelper h){try(var t=new Fixture(h,true)){CannonLoadingGameTests.load(t.f);check(CannonFiringGameTests.fire(t.f,t.cannon),"Shot failed");var b=CannonFiringGameTests.balls(t.f).getFirst();var veto=new ImpactVeto();NeoForge.EVENT_BUS.register(veto);try{for(int i=0;i<50&&!b.isRemoved();i++)b.tick();check(b.isRemoved()&&b.treeResult()==null&&t.intact()&&t.kindling()==0,"Projectile veto arrived after harvest");}finally{NeoForge.EVENT_BUS.unregister(veto);}}h.succeed();}
+    public static void lateProjectileVetoRunsBeforeConversion(GameTestHelper h){try(var t=new Fixture(h,true)){
+        CannonRevisionGameTests.fixturePose(t.f.level,t.cannon,new CannonAim(0,2));
+        CannonLoadingGameTests.load(t.f);check(CannonFiringGameTests.fire(t.f,t.cannon),"Shot failed");var b=CannonFiringGameTests.balls(t.f).getFirst();var veto=new ImpactVeto();NeoForge.EVENT_BUS.register(veto);try{for(int i=0;i<50&&!b.isRemoved();i++)b.tick();check(veto.calls==1&&b.resolution()!=null&&b.resolution().kind()==CannonFlightTrace.Kind.TREE&&b.isRemoved()&&b.treeResult()==null&&t.intact()&&t.kindling()==0,"Projectile veto arrived after harvest or target was missed");}finally{NeoForge.EVENT_BUS.unregister(veto);}}h.succeed();}
     @GameTest(template="appliance_empty",timeoutTicks=100)
     public static void callbackInventoryEditsAbortBeforeMutation(GameTestHelper h){try(var t=new Fixture(h,true)){var edit=new BreakRule(e->{if(e.getLevel()==t.f.level)t.f.owner.getInventory().setItem(8,new ItemStack(Items.DIRT));});NeoForge.EVENT_BUS.register(edit);try{check(t.hit()==CannonTreeImpact.Result.CHANGED&&t.intact()&&t.kindling()==0&&t.f.owner.getInventory().getItem(8).is(Items.DIRT),"Callback inventory edit overwritten");}finally{NeoForge.EVENT_BUS.unregister(edit);}}h.succeed();}
     @GameTest(template="appliance_empty",timeoutTicks=100)

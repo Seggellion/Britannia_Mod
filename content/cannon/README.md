@@ -1,5 +1,9 @@
 # Cannon editable art — C01
 
+**Active geometry revision: C01-R1.** The canonical `cannon.bbmodel` and active native/runtime exports now use the approved lowered barrel and carriage. Use `python tools/cannon/build_c01_r1_assets.py --check`; the original generator's command delegates to the active revision. Open the identical versioned `revisions/c01-r1/cannon-r1.bbmodel` to avoid an already-open editor tab caching the old canonical path. The actual Blockbench export is `revisions/c01-r1/cannon-native.geo.json` and is checked against the generated source before use. Rebuild collision with `build_c03_collision.py` / `build_c04_geometry.py`.
+
+The original seven-output `art-manifest.json`, reports and previews below remain historical C01 evidence. Their exact original bytes are preserved at their original relative paths under `revisions/c01-baseline`; `baseline.json` records the mapping and hashes. Do not reinterpret the historical manifest as a hash claim about the corrected active geometry. New output hashes and measurements are in `revisions/c01-r1/manifest.json` / `measurements.json`. Textures, individual cannonball art and all C07 assets/behavior remain unchanged. See `docs/cannon/C01_R1_PREFLIGHT.md` and the corrective result for scope and verification.
+
 Open `cannon.bbmodel` in Blockbench with the existing GeckoLib model plugin.
 The original 256 x 256 atlas is embedded and also saved as `cannon.png`.
 All 505 elements remain individually editable in 16 named bone groups.

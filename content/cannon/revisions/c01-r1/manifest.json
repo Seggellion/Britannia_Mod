@@ -1,0 +1,26 @@
+{
+  "revision": "c01-r1",
+  "accepted_baseline": "ef1f3bb0d237d84fa752c446a4afb5a4749ea281",
+  "generator": "tools/cannon/build_c01_r1_assets.py",
+  "native_export": {
+    "bones": 16,
+    "cubes": 505,
+    "tolerance_model_units": 1.1e-05,
+    "status": "PASS"
+  },
+  "outputs": {
+    "content/cannon/cannon.bbmodel": "3fd9d44e5964933e0b540d74f13d397142a6329fe4cc0ea965cac05f0b532e1e",
+    "content/cannon/revisions/c01-r1/cannon-r1.bbmodel": "3fd9d44e5964933e0b540d74f13d397142a6329fe4cc0ea965cac05f0b532e1e",
+    "content/cannon/export/cannon.geo.json": "637515ccd5a830419d9fd8ab726051bf172987ff01b647fb1723d65265078cbe",
+    "content/cannon/geometry-audit.json": "1eee6f468733f5e15dfc7ecdce08cc8537676fa95f050c8fef2df9058a21db64",
+    "src/main/resources/assets/britannia_mod/geo/cannon.geo.json": "9a4726fbf7743b7ff9e662cd513bf789fd2e239f8acc40b54c13824c5d111b0d",
+    "content/cannon/revisions/c01-r1/measurements.json": "b3c640a17f93fb1ec36da8f90978b805136d4972dfcba9a6de64ea2620915308",
+    "content/cannon/export/cannon-native.geo.json": "9a4726fbf7743b7ff9e662cd513bf789fd2e239f8acc40b54c13824c5d111b0d"
+  },
+  "preserved_textures": {
+    "content/cannon/cannon.png": "75ff2762473a7dcebcdb896d6de10b131f0cf3823363b923c0a7858c04ed9a93",
+    "src/main/resources/assets/britannia_mod/textures/block/cannon.png": "75ff2762473a7dcebcdb896d6de10b131f0cf3823363b923c0a7858c04ed9a93"
+  },
+  "historical_manifest": "content/cannon/art-manifest.json",
+  "baseline_archive": "content/cannon/revisions/c01-baseline/baseline.json"
+}

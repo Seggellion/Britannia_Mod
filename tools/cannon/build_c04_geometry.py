@@ -1,6 +1,7 @@
 """Preserve motion roles and rotated source vertices for bounded runtime collision poses."""
 import argparse,json,hashlib
-from build_cannon_art import ROOT,build,vertices
+from build_cannon_art import ROOT,vertices
+from build_c01_r1_assets import build
 from audit_cannon_clearance import roles
 def main():
     p=argparse.ArgumentParser();p.add_argument('--check',action='store_true');args=p.parse_args()

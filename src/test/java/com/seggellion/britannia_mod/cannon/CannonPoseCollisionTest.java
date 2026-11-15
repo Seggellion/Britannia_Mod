@@ -6,7 +6,7 @@ import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.*;
 class CannonPoseCollisionTest {
     @BeforeAll static void bootstrap(){net.minecraft.SharedConstants.tryDetectVersion();net.minecraft.server.Bootstrap.bootStrap();}
-    @Test void neutralVoxelOccupancyExactlyPreservesAcceptedC03Collision(){
+    @Test void neutralVoxelOccupancyExactlyMatchesRegeneratedSourceCollision(){
         for(var f:Direction.Plane.HORIZONTAL)for(int i=0;i<36;i++)assertFalse(Shapes.joinIsNotEmpty(CannonCollision.shape(f,i),CannonPoseCollision.shape(f,i,CannonAim.NEUTRAL),BooleanOp.NOT_SAME),f+" part "+i);
     }
     @Test void extremePosesFitEveryFacingAndKeepStaticWheels(){
@@ -23,7 +23,7 @@ class CannonPoseCollisionTest {
         for(var f:Direction.Plane.HORIZONTAL)for(int pitch=0;pitch<30;pitch++){
             var from=new CannonAim(8,pitch);var to=new CannonAim(8,pitch+1);var sweep=CannonPoseCollision.swept(f,from,to);
             // The muzzle centre is in the bore, so test an actual shell point above it.
-            var source=new Vec3(0,29.7,-35.8);
+            var source=new Vec3(0,23.7,-35.8);
             for(double t:new double[]{.1,.3,.5,.7,.9}){var p=CannonModelSpace.world(BlockPos.ZERO,f,CannonModelSpace.pose(source,8,pitch+t));assertTrue(sweep.stream().anyMatch(b->b.inflate(.00001).contains(p)));}
         }
     }

@@ -117,3 +117,12 @@ src/main/resources/assets/britannia_mod/models/block/oven_baking_content.json te
 src/main/resources/assets/britannia_mod/blockstates/oven_baking_content.json text eol=lf
 src/main/resources/data/britannia_mod/recipe/oven_baking/*.json text eol=lf
 src/test/resources/quest_authority/m8_104_full_envelope_v1.json text eol=lf
+
+# C01-R1 active outputs have a separately versioned raw-byte manifest.
+content/cannon/cannon.bbmodel -text whitespace=cr-at-eol
+content/cannon/export/cannon.geo.json -text whitespace=cr-at-eol
+content/cannon/export/cannon-native.geo.json -text whitespace=cr-at-eol
+content/cannon/geometry-audit.json -text whitespace=cr-at-eol
+content/cannon/revisions/c01-r1/** -text whitespace=cr-at-eol
+src/main/resources/assets/britannia_mod/geo/cannon.geo.json -text whitespace=cr-at-eol
+src/main/resources/data/britannia_mod/cannon/collision-source.json -text whitespace=cr-at-eol

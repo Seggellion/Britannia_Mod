@@ -204,13 +204,13 @@ def vertices(cube):
     return (v-p)@rotation(cube["rotation"]).T+p
 
 
-def posed(m,cube,yaw=0,pitch=0):
+def posed(m,cube,yaw=0,pitch=0,pitch_pivot=PIVOT,yaw_pivot=YAW_PIVOT):
     v=vertices(cube); group=next(g for g in m.groups if cube in g["cubes"])
     ancestors=[]; byname={g["name"]:g for g in m.groups}
     while group:
         ancestors.append(group["name"]); group=byname.get(group["parent"])
-    if "barrel_pitch_pivot" in ancestors: v=(v-PIVOT)@rotation((pitch,0,0)).T+PIVOT
-    if "aim_yaw" in ancestors: v=(v-YAW_PIVOT)@rotation((0,yaw,0)).T+YAW_PIVOT
+    if "barrel_pitch_pivot" in ancestors: v=(v-pitch_pivot)@rotation((pitch,0,0)).T+pitch_pivot
+    if "aim_yaw" in ancestors: v=(v-yaw_pivot)@rotation((0,yaw,0)).T+yaw_pivot
     return v
 
 
@@ -259,7 +259,7 @@ def gecko(m):
             "visible_bounds_offset":[0,1.5,.25]},"bones":bones}]}
 
 
-def audit(m):
+def audit(m,pitch_pivot=PIVOT,yaw_pivot=YAW_PIVOT,muzzle=MUZZLE):
     neutral_cubes=np.array([vertices(c) for c in m.elements])
     neutral=neutral_cubes.reshape((-1,3)); lo,hi=neutral.min(0),neutral.max(0)
     assert hi[0]-lo[0] <= 32.5 and hi[2]-lo[2] <= 80.5 and hi[1] <= 32, (lo,hi)
@@ -286,14 +286,14 @@ def audit(m):
     for yaw in np.linspace(-8,8,17):
         for pitch in np.linspace(0,30,31):
             p=neutral_cubes.copy()
-            p[pitch_mask]=(p[pitch_mask]-PIVOT)@rotation((pitch,0,0)).T+PIVOT
-            p[yaw_mask]=(p[yaw_mask]-YAW_PIVOT)@rotation((0,yaw,0)).T+YAW_PIVOT
+            p[pitch_mask]=(p[pitch_mask]-pitch_pivot)@rotation((pitch,0,0)).T+pitch_pivot
+            p[yaw_mask]=(p[yaw_mask]-yaw_pivot)@rotation((0,yaw,0)).T+yaw_pivot
             p=p.reshape((-1,3));swept.extend([p.min(0),p.max(0)])
     swept=np.array(swept)
     return {"schema":1,"units_per_block":16,"coordinate_system":"Blockbench +X right, +Y up, -Z muzzle-forward; source X mirrored by Bedrock export",
             "neutral_bounds":[lo.tolist(),hi.tolist()],"neutral_dimensions":(hi-lo).tolist(),
             "nominal_envelope_units":[32,32,80],"cubes":len(m.elements),"maximum_quads":len(m.elements)*6,"barrel_axial_continuity":"PASS",
-            "barrel_pitch_pivot":PIVOT.tolist(),"yaw_pivot":YAW_PIVOT.tolist(),"muzzle_socket":MUZZLE.tolist(),
+            "barrel_pitch_pivot":pitch_pivot.tolist(),"yaw_pivot":yaw_pivot.tolist(),"muzzle_socket":muzzle.tolist(),
             "wheel_pivots":[[-13.6,10,-7],[13.6,10,-7]],
             "validation_poses_only":{"yaw_degrees":[-8,8],"pitch_degrees":[0,30],"sample_step_degrees":1,
                                      "swept_bounds":[swept.min(0).tolist(),swept.max(0).tolist()],
@@ -323,6 +323,10 @@ def verify_native(expected, native):
 
 
 def main():
+    # Historical C01 construction stays reproducible; the active revision owns current exports.
+    if (CONTENT/"revisions/c01-r1/manifest.json").exists():
+        from build_c01_r1_assets import main as active_main
+        return active_main()
     parser=argparse.ArgumentParser();parser.add_argument("--check",action="store_true");args=parser.parse_args()
     m=build();im,texture=atlas();report=audit(m)
     native_path=CONTENT/"export/cannon-native.geo.json"
