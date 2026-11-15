@@ -24,6 +24,6 @@ public final class CannonScreen extends AbstractContainerScreen<CannonMenu> {
     @Override protected void renderLabels(GuiGraphics g,int mx,int my){
         g.drawCenteredString(font,title,imageWidth/2,16,0xfff2dfb4);line(g,44,"aim_value",menu.yaw(),menu.pitch());
         line(g,61,"status_value",Component.translatable("cannon.britannia_mod.stage_name_"+Math.max(0,Math.min(3,menu.stage()))));line(g,78,"charges_value",menu.charges());
-        line(g,168,"menu_hint");line(g,184,"menu_unload_hint");line(g,200,"menu_limits");
+        line(g,168,menu.stage()==3?"menu_fire_hint":"menu_hint");line(g,184,"menu_unload_hint");line(g,200,"menu_limits");
     }
 }

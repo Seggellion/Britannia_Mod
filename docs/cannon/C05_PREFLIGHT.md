@@ -1,0 +1,35 @@
+# C05 preflight and implementation contract
+
+2026-11-14 (America/Vancouver). User explicitly authorized C05 firing, ballistic projectile, collision, rendering and local verification, with local commits, no push/deployment and no automatic C06 work. NeoForge `patch-19` only; version **0.1.9**.
+
+Read in full: C04_RESULT.md, C00_HANDOFF.md and the original C00 project playbook recovered from this chat into PROJECT_PLAYBOOK.md. No standalone Cannon Project Playbook existed in the checkout. The recovered draft is historical and does not add approvals. Existing AGENTS.md and Patch 19 version policy apply. No nested AGENTS.md was found.
+
+The intended `patch-19` worktree is `C:\projects\britannia\mod\Britannia_Mod\tmp\medallion-patch19-port`. Initial HEAD was `624a49d61769c04a61c037ce319a5abc14205dfc`. Worktree registration assigns this actual branch to this checkout. The outer checkout remains `patch-18`; other registered worktrees are not modified. Cached upstream relationship is historical; no fetch is required.
+
+C04 initially existed only as accepted uncommitted work. Before implementation, all 143 sealed source/resource hashes and its 38,605,968-byte bundled JAR matched C04 evidence. No staged changes existed and every modified tracked file belonged to that seal. Accepted C01–C04 implementation/evidence was committed locally as `316ffef5db2f99ea2c7baac87672bf9d1f343abd`, making C04 reachable from Patch 19 history. The three existing cannon source README/reference Markdown files were preserved separately and will also be committed. No unrelated changes were staged. Historical C04 evidence still identifies its original dirty development baseline.
+
+`build/cannon-c05/c04-package` preserves the C04 bundled/thin JARs and receipt. `build/cannon-c05/c04-source.zip` preserves 371 baseline source/evidence files; SHA-256 `97da6ca7e4c63c6454f38dbeb420ea1b4c81523ed1c82a4320c1f0a84de42f88`. `build/cannon-c05/start.json` records the original HEAD and paths. No approved C01 art or C02 recipe needs regeneration.
+
+## Firing contract
+
+Preserve ±8-degree traverse, 0–30-degree elevation, one-degree controls, ownership, loaded-only validation and existing obstruction protection. Use the shared muzzle/direction transform and registered server-side `Projectile` architecture rather than arrow pickup/piercing/enchantment/embedding behavior. Existing vanilla/NeoForge sources in the versioned build tree are the API authority; entity synchronization was checked against [official 1.21–1.21.1 documentation](https://docs.neoforged.net/docs/1.21.1/networking/entities/).
+
+Successful firing admits one projectile, consumes the reserved cotton/ball and one keg charge, empties the load and increments its existing revision. Return the exact reduced keg, or its original empty container on the final charge, only when powder was paid. Free Creative powder creates no refundable container. Reuse BakingInventoryPlan and refuse ignition when the paid return cannot fit. No public overflow drop. Charge the flint and steel once through ordinary `hurtAndBreak(1, player, MAINHAND)`, matching ApplianceInteraction and preserving Creative/Unbreaking behavior.
+
+Use the installation's existing delivery lock during admission and revalidate authority, exact load/revision, inventory and path after the entity-join callback. Cancelled/failed spawning, reentrant firing, callback edits, blocked or unavailable paths preserve escrow and tool. A new load is required for another shot; no optional cooldown or misfire is introduced.
+
+## Ballistic and collision policy
+
+Server config `britannia-cannon.toml` uses the existing SERVER ModConfigSpec convention. Review defaults: speed **3 blocks/tick**, gravity **0.05 blocks/tick²**, drag **0.99/tick**, lifetime **200 active ticks**, travelled range **256 blocks**. Movement occurs before drag/gravity, matching arrow-style integration. The speed gives a visible arc at useful distance; gravity/drag use installed arrow reference values. These are documented review defaults, not historical balance facts. Initial/terminal speed is capped at **3.5 blocks/tick** to remain below vanilla motion-packet component limits. Bounded configuration ranges prevent pathological scans. Snapshot parameters per shot so config reload cannot change an in-flight trajectory; sync gravity/drag to trackers.
+
+The approved C02 ball is 3.2 model units across, so its physical radius is **0.1 block**. Reuse that 3D item model and iron atlas at its original scale. Sweep radius-expanded collision/outline/fluid boxes over the entire segment, choose the nearest impact, and include neighboring cells for shapes extending beyond their host block. Bound the scan to 512 cells and entity candidates to 128. Check all required chunks and world limits before reading terrain. No chunk tickets. Stop safely on unavailable terrain, bounds, lifetime or range.
+
+The exact muzzle socket is slightly inside the decorative lip. Exempt only verified UUID/root-stamped own members during the first **0.5 block** of forward bore exit, splitting the first sweep at that boundary. All external blocks/entities/fluids remain collidable there. The rest of flight receives no own-cannon exemption. This does not permit backward or carriage shots: launch direction is derived from the validated barrel pose and unchanged approved limits.
+
+Water and other fluids resolve the ball at the surface. Trees, leaves, vegetation and solid geometry are detectable; no tree transformation, kindling, explosion, block destruction, ammunition pickup or public ammunition drops. **Entity damage/PvP/friendly-fire balance remains unresolved. C05 stops at entity impact with zero damage and no knockback.** A sound named GENERIC_EXPLODE is audiovisual feedback only; no explosion API is called. Muzzle smoke/flame and bounded impact particles use existing vanilla systems.
+
+## Verification plan
+
+Rerun the complete focused C04 unit/regression gate, all 33 C02–C04 server cases and new C05 cases. Adapt the superseded C04 "firing unavailable" assertion into an explicit blocked-path resource-preservation regression; do not drop it. Add deterministic trajectory, muzzle/direction agreement, radius-aware thin/glancing collisions, paid/free/final-container, cancellation/reentry/changed callback, full pack, persistence, entity/water/tree and no-force boundary cases.
+
+Use the existing unpublished appliance clone and loopback dedicated/two-native-client conventions for min/max/left/right firing, visible flight, solid/tree impact and same-projectile observation. Native fixture setup may load its own disposable chunks; production flight must not. Reports and original framebuffers are separate from manual pixel review. Dedicated startup must not reference client renderer classes. Preserve failed attempts and all existing historical receipts. Build and inspect the local review JAR only after native processes close. Final C05_RESULT.md must use actual PASS/CONDITIONAL/BLOCKED status, identify commits/artifact/test evidence and outstanding combat policy, and stop before C06.

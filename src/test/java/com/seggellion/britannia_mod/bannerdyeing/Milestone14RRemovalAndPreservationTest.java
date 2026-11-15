@@ -115,7 +115,14 @@ class Milestone14RRemovalAndPreservationTest {
         // Net new saved IDs = 2, but this deliberately scoped registry count increases by 4.
         // Patch19: three flour bags, six cracked bags, malt, grist, three preparation items
         // and one staged loaf add15 saved IDs. The mill deed is in its separate registry.
-        assertEquals(948, repositoryItems);
+        // Accepted cannon C02 adds exactly two ItemRegistry IDs: saltpeter and powder_keg.
+        // The cannon deed/ball already existed in the separate blacksmith registry; C03/C04
+        // add no inventory IDs and C05 adds only an entity, so this stays an exact roster gate.
+        assertEquals(950, repositoryItems);
+        for (String cannonItem : List.of("saltpeter", "powder_keg")) {
+            assertTrue(ItemRegistry.ITEMS.getEntries().stream()
+                    .anyMatch(entry -> entry.getId().getPath().equals(cannonItem)), cannonItem);
+        }
 
         assertFalse(Files.exists(MAIN.resolve(
                 "java/com/seggellion/britannia_mod/registry/BannerRecipeRegistry.java")));

@@ -121,6 +121,7 @@ public class BritanniaMod {
 
     public BritanniaMod(IEventBus modEventBus, ModContainer modContainer) {
         LOGGER.info("Initializing BritanniaMod");
+        modContainer.registerConfig(ModConfig.Type.SERVER,com.seggellion.britannia_mod.cannon.CannonBallistics.SPEC,"britannia-cannon.toml");
         modContainer.registerConfig(
                 ModConfig.Type.SERVER,
                 ManagedVegetationConfig.SPEC,

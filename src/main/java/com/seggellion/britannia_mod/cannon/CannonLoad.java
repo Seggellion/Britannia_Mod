@@ -17,6 +17,7 @@ public final class CannonLoad {
     public static CannonLoad empty(){return new CannonLoad(List.of(),0);}
     public Stage stage(){return Stage.values()[stacks.size()];}
     public boolean isEmpty(){return stacks.isEmpty();}
+    public boolean powderPaid(){return (paid&1)!=0;}
     public int charges(){return stacks.isEmpty()?0:PowderKegItem.charges(stacks.getFirst());}
     public List<ItemStack> reserved(){return stacks.stream().map(ItemStack::copy).toList();}
     public List<ItemStack> paidInputs(){var out=new ArrayList<ItemStack>();for(int i=0;i<stacks.size();i++)if((paid&(1<<i))!=0)out.add(stacks.get(i).copy());return List.copyOf(out);}

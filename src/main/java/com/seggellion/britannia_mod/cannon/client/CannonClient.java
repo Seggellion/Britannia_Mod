@@ -16,7 +16,7 @@ import software.bernie.geckolib.renderer.GeoBlockRenderer;
 
 @EventBusSubscriber(modid="britannia_mod",value=Dist.CLIENT,bus=EventBusSubscriber.Bus.MOD)
 public final class CannonClient {
-    @SubscribeEvent public static void register(EntityRenderersEvent.RegisterRenderers event){event.registerBlockEntityRenderer(CannonRegistry.CONTROLLER.get(),Renderer::new);}
+    @SubscribeEvent public static void register(EntityRenderersEvent.RegisterRenderers event){event.registerBlockEntityRenderer(CannonRegistry.CONTROLLER.get(),Renderer::new);event.registerEntityRenderer(CannonRegistry.PROJECTILE.get(),CannonballRenderer::new);}
     public static final class Model extends GeoModel<CannonBlockEntity> {
         private static ResourceLocation id(String p){return ResourceLocation.fromNamespaceAndPath("britannia_mod",p);}
         @Override public ResourceLocation getModelResource(CannonBlockEntity c){return id("geo/cannon.geo.json");}

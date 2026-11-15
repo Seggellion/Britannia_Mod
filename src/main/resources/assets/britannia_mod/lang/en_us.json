@@ -2061,7 +2061,7 @@
   "cannon.britannia_mod.need_loaded": "The cannon is already loaded. Unload before adding more.",
   "cannon.britannia_mod.stage_powder": "Powder keg reserved. Load one cotton next.",
   "cannon.britannia_mod.stage_wadded": "Cotton reserved. Load one iron cannonball next.",
-  "cannon.britannia_mod.stage_loaded": "Cannon loaded. Ammunition remains safely reserved.",
+  "cannon.britannia_mod.stage_loaded": "Cannon loaded. Use flint and steel to fire.",
   "cannon.britannia_mod.shot_pending": "Cannon loaded. Firing is not available.",
   "cannon.britannia_mod.incomplete": "The cannon needs powder, cotton and an iron cannonball.",
   "cannon.britannia_mod.unload_first": "Unload the cannon before dismantling it.",
@@ -2073,5 +2073,11 @@
   "screen.britannia_mod.grabby.cannon_unload.title": "Unload Cannon",
   "screen.britannia_mod.grabby.cannon_unload.body": "Unload this cannon? Paid inputs return only if they all fit in your inventory. Free Creative inputs are cleared.",
   "screen.britannia_mod.grabby.cannon_unload.yes": "Unload",
-  "screen.britannia_mod.grabby.cannon_unload.no": "Keep loaded"
+  "screen.britannia_mod.grabby.cannon_unload.no": "Keep loaded",
+  "cannon.britannia_mod.shot_room": "Make room for the remaining powder keg before firing.",
+  "cannon.britannia_mod.shot_blocked": "The muzzle or initial firing path is blocked or unavailable. Load preserved.",
+  "cannon.britannia_mod.shot_failed": "Projectile could not be committed. Load preserved.",
+  "cannon.britannia_mod.fired": "Cannon fired. Reload powder, cotton, then an iron cannonball.",
+  "entity.britannia_mod.cannonball_projectile": "Iron Cannonball",
+  "cannon.britannia_mod.menu_fire_hint": "Use flint and steel to fire."
 }

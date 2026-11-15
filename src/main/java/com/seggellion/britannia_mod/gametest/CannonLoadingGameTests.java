@@ -102,8 +102,8 @@ public final class CannonLoadingGameTests {
         }catch(Throwable failure){mob.discard();f.level.setChunkForced(actorChunk.x,actorChunk.z,false);f.close();throw failure;}
     }
     @GameTest(template="appliance_empty",timeoutTicks=100)
-    public static void flintUseNeverConsumesReservedInputsOrDurabilityBeforeProjectileCommit(GameTestHelper h){try(var f=fixture(h)){
-        var e=f.install();load(f);var before=e.contents().save(f.level.registryAccess());var flint=new ItemStack(Items.FLINT_AND_STEEL);nativeLoad(f,flint);check(before.equals(e.contents().save(f.level.registryAccess()))&&flint.getDamageValue()==0,"C04 fake shot destroyed resources");
+    public static void flintUseNeverConsumesReservedInputsOrDurabilityWhenProjectilePathIsBlocked(GameTestHelper h){try(var f=fixture(h)){
+        var e=f.install();load(f);var before=e.contents().save(f.level.registryAccess());var block=f.root.offset(1,1,-2);f.level.setBlock(block,Blocks.STONE.defaultBlockState(),3);try{var flint=new ItemStack(Items.FLINT_AND_STEEL);nativeLoad(f,flint);check(before.equals(e.contents().save(f.level.registryAccess()))&&flint.getDamageValue()==0,"Rejected projectile destroyed reserved resources");}finally{f.level.setBlock(block,Blocks.AIR.defaultBlockState(),3);}
     }h.succeed();}
     @GameTest(template="appliance_empty",timeoutTicks=1600,batch="cannon-c04-real-chunks")
     public static void loadedPoseSurvivesActualEvictionAndPartialReloadWithoutForcingRoot(GameTestHelper h){

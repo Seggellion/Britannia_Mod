@@ -20,8 +20,7 @@ public final class CannonActions {
             open(p,e,target);return InteractionResult.CONSUME;
         }
         if(held.is(Items.FLINT_AND_STEEL)){
-            // C05 will own projectile creation and the single shot transaction. Never fake a shot.
-            CannonService.tell(p,e.contents.stage()==CannonLoad.Stage.LOADED?"shot_pending":"incomplete");return InteractionResult.CONSUME;
+            return CannonFiring.fire(p,e,target)?InteractionResult.CONSUME:InteractionResult.FAIL;
         }
         return load(p,e,target)?InteractionResult.CONSUME:InteractionResult.FAIL;
     }
