@@ -65,6 +65,7 @@ public class WoodChopEventHandler {
 
     @SubscribeEvent
     public static void onBlockBreak(BreakEvent event) {
+        if (com.seggellion.britannia_mod.cannon.tree.CannonTreeAuthorization.isQuery(event)) return;
         Player player = event.getPlayer();
         if (player == null) return;
 

@@ -67,6 +67,7 @@ public final class WildResourceInteractionHandler {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onOrdinaryBreak(BlockEvent.BreakEvent event) {
+        if (com.seggellion.britannia_mod.cannon.tree.CannonTreeAuthorization.isQuery(event)) return;
         if (event.getLevel() instanceof ServerLevel level
                 && event.getPlayer() instanceof ServerPlayer player) {
             WildResourceHarvestService.recordOrdinaryBreak(level, event.getPos(), player);

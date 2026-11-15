@@ -24,6 +24,7 @@ public class TreeKarmaHandler {
 
    @SubscribeEvent
     public void onTreeCut(BlockEvent.BreakEvent event) {
+        if (com.seggellion.britannia_mod.cannon.tree.CannonTreeAuthorization.isQuery(event)) return;
         BlockState state = event.getState();
         BlockPos pos = event.getPos();
         Player player = event.getPlayer();

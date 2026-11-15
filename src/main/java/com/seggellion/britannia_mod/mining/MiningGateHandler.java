@@ -123,6 +123,7 @@ public class MiningGateHandler {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public void onBlockBreak(BlockEvent.BreakEvent event) {
+        if (com.seggellion.britannia_mod.cannon.tree.CannonTreeAuthorization.isQuery(event)) return;
         if (!(event.getLevel() instanceof ServerLevel serverLevel)) {
             return;
         }
@@ -223,6 +224,7 @@ public class MiningGateHandler {
      */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onBlockBroken(BlockEvent.BreakEvent event) {
+        if (com.seggellion.britannia_mod.cannon.tree.CannonTreeAuthorization.isQuery(event)) return;
         if (event.getLevel() instanceof ServerLevel serverLevel) {
             MiningProvenance.forget(serverLevel, event.getPos());
         }

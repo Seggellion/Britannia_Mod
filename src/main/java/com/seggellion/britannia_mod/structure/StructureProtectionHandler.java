@@ -81,6 +81,8 @@ public class StructureProtectionHandler {
                 HouseBuildRights.evaluateBreak(event.getLevel() instanceof Level level
                         ? level : player.level(), event.getPos(), player);
 
+        if (decision.permitted() && com.seggellion.britannia_mod.cannon.tree.CannonTreeAuthorization.permits(event)) return;
+
         switch (decision) {
             case OUTSIDE_ANY_HOUSE -> {
                 // No house is involved, so the house rules have no opinion about the block. Two

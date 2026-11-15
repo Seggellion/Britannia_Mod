@@ -24,6 +24,7 @@ import com.seggellion.britannia_mod.util.PickaxeMiningRules;
 public class CustomBlockBreakHandler {
     @SubscribeEvent
     public void onBlockBreak(BreakEvent event) {
+        if (com.seggellion.britannia_mod.cannon.tree.CannonTreeAuthorization.isQuery(event)) return;
         Player player = event.getPlayer();
         if (player == null) return;
 

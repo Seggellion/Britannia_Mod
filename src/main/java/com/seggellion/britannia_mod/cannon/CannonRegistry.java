@@ -17,6 +17,6 @@ public final class CannonRegistry {
     public static final DeferredHolder<BlockEntityType<?>,BlockEntityType<CannonBlockEntity>> CONTROLLER=ENTITIES.register("cannon",()->BlockEntityType.Builder.of(CannonBlockEntity::new,CANNON.get()).build(null));
     public static final DeferredHolder<BlockEntityType<?>,BlockEntityType<CannonMemberBlockEntity>> MEMBER=ENTITIES.register("cannon_member",()->BlockEntityType.Builder.of(CannonMemberBlockEntity::new,CANNON.get()).build(null));
     public static Item deed(){return BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("britannia_mod","cannon_deed"));}
-    public static void register(IEventBus bus){BLOCKS.register(bus);ENTITIES.register(bus);PROJECTILES.register(bus);}
+    public static void register(IEventBus bus){com.seggellion.britannia_mod.cannon.tree.CannonTreeData.register(bus);BLOCKS.register(bus);ENTITIES.register(bus);PROJECTILES.register(bus);}
     private CannonRegistry() {}
 }
