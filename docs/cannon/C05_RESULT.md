@@ -1,6 +1,6 @@
 # C05 — Firing and ballistic projectiles
 
-Status: **CONDITIONAL — automated, native and restart gates passed; packaging in progress**, 2026-11-14 (America/Vancouver). C06 has not begun.
+Status: **PASS for C05 review**, 2026-11-14 (America/Vancouver). Firing, ballistics, collision, two-client gameplay, normal restart and local package verification are complete. C06 has not begun.
 
 Target: NeoForge `patch-19`, `C:\projects\britannia\mod\Britannia_Mod\tmp\medallion-patch19-port`. Mod **0.1.9**, Minecraft 1.21.1, NeoForge 21.1.72, GeckoLib 4.6.6, Java 21. The outer checkout remains Patch 18. No Fabric, main, Rails or production change is included.
 
@@ -11,6 +11,8 @@ The C05 authorization permits firing, projectile physics/collisions/rendering, l
 C04 initially existed as accepted uncommitted work at `624a49d61769c04a61c037ce319a5abc14205dfc`. All 143 sealed source/resource hashes and its review JAR matched before C05 edits. Commit **`316ffef5db2f99ea2c7baac87672bf9d1f343abd`**, `Implement accepted cannon milestones C01 through C04 on Patch 19`, makes that accepted implementation reachable from the actual Patch 19 branch. The original dirty-build receipts remain historical. C04 packages/receipt and source/evidence archive remain under `build/cannon-c05`; the source archive SHA-256 is `97da6ca7e4c63c6454f38dbeb420ea1b4c81523ed1c82a4320c1f0a84de42f88`.
 
 The original C00 draft was delivered in chat, not a standalone file. It was recovered and read in full, then preserved as [PROJECT_PLAYBOOK.md](PROJECT_PLAYBOOK.md). Three existing C01 source README/reference Markdown files omitted from the earlier source seal were retained unchanged for local baseline completion. No unrelated dirty changes were overwritten.
+
+Implementation and artifact source HEAD: **`9dd98c2455d425f6dce08bebcaf5b526eaadfab7`**, `Implement C05 cannon firing and ballistic projectiles`. The review package was built from that clean `patch-19` commit. The final report/evidence commit adds no runtime changes; its exact delivery HEAD and artifact identity are emitted after commit in [delivery.json](../../build/cannon-c05/delivery.json).
 
 ## Player behavior and transaction
 
@@ -73,7 +75,15 @@ These distances describe the constructed targets, not maximum-range tuning. Ever
 
 Independent source-math checks bind each measured velocity to the approved barrel axis and each spawn/drawn muzzle to the accepted model. Maximum drawn-muzzle error is **0.000004301 block**; recorded server steps match the independent recurrence with **zero measured positional error**. Both native clients track the same projectile per shot. The fresh dedicated JVM then restores the same installation UUID, exact paid deed, all members/supports and final +8/15 pose, with **EMPTY** load and revision 87. Normal save/restart does not recreate consumed inputs. This does not qualify external house-service persistence.
 
-Native verification uses development classes/resources checked against the local JAR, not a retail-JAR client launch or C08 release qualification. The original closed source appliance fixture remains unchanged. The scoped cannon blockstate/block-anchor/ball-model resource check passed with zero errors and zero warnings; 14,219 out-of-scope findings were suppressed, not resolved. Packaging is the remaining gate.
+Native verification uses development classes/resources checked against the local JAR, not a retail-JAR client launch or C08 release qualification. The original closed source appliance fixture remains unchanged. The scoped cannon blockstate/block-anchor/ball-model resource check passed with zero errors and zero warnings; 14,219 out-of-scope findings were suppressed, not resolved.
+
+## Local review package
+
+[britannia_mod-0.1.9-all.jar](../../build/libs/britannia_mod-0.1.9-all.jar), **38,627,479 bytes**, SHA-256 **`4487076a304e6f8e936f528ff19c6500c57a1caad54afd6abc26279bc0d4eab9`**.
+
+`jar`, `jarJar` and `verifyDeployableJar` passed without a dirty-build override. Embedded identity is version **0.1.9**, branch **patch-19**, source **9dd98c2455d425f6dce08bebcaf5b526eaadfab7**, `dirty=false`. Existing GeckoLib 4.6.6 and NanoHTTPD 2.2.0 dependencies are bundled; no dependency was added. Both bundled and thin packages exclude QA classes, art-preview anchors and C01–C05 fixture namespaces. Runtime cannon class bytes and final resources match the verified build outputs. C01 art, C02 economy/item assets, and C04 aim limits, collision, geometry, authority and protection code are unchanged.
+
+[verification.json](evidence-c05/verification.json) seals all changed source/resource hashes, full and focused JUnit XML, server/native/restart/package log receipts, original framebuffer hashes, archived C04 identity and package checks. [attempts.json](evidence-c05/attempts.json) preserves failed-attempt receipts. This is a local development/review artifact; C08 release qualification remains separate. No push or deployment occurred.
 
 ## Files and reproducibility
 
@@ -90,10 +100,11 @@ python tools/validate_resources.py --scope blockstates/cannon.json models/block/
 python tools/cannon/prepare_c05_fixture.py --run-name appliance-dedicated-cannon-c05-v3
 .\gradlew.bat runServer -PcannonFiringPreview=true -PapplianceDedicatedQualification=true -PedgeFenceServerRunDirectory=run/appliance-dedicated-cannon-c05-v3 -x compileJava -x processResources --no-daemon --no-configuration-cache --console=plain
 .\gradlew.bat runClient -PcannonFiringPreview=true -PcannonFiringRunDirectory=run/appliance-dedicated-cannon-c05-v3 -PalligatorClientRunDirectory=run/appliance-dedicated-cannon-c05-v3-dev -PapplianceClientUsername=Dev '-PapplianceQuickPlayLocalServer=127.0.0.1:25577' -x compileJava -x processResources --no-daemon --no-configuration-cache --console=plain
+.\gradlew.bat jar jarJar verifyDeployableJar -x compileJava --no-daemon --no-configuration-cache --console=plain
 python tools/cannon/collect_c05_evidence.py --run-name appliance-dedicated-cannon-c05-v3
 ```
 
-Commands use installed Java 21 process-locally. Start the second client with a separate `...-guest` directory and username `ApplianceGuest`, after the first has read its launch arguments. Never rebuild class/resource outputs under live clients/server. Native fixture preparation is exclusive and refuses an existing run; use fresh names for new attempts. The server and both native drivers require marked local disposable scope and are excluded from both distributable packages. No browser testing is involved.
+Commands use installed Java 21 process-locally. Start the second client with a separate `...-guest` directory and username `ApplianceGuest`, after the first has read its launch arguments. Stop the successful run using the existing marked loopback RCON helper, then run the same dedicated command again; the restart marker selects the empty-load/deed/pose verification and closes the JVM automatically. Never rebuild class/resource outputs under live clients/server. Native fixture preparation is exclusive and refuses an existing run; use fresh names for new attempts. Package after clients/server close and before collecting final evidence. The server and both native drivers require marked local disposable scope and are excluded from both distributable packages. No browser testing is involved.
 
 ## Attempts, rollback and next gate
 
