@@ -1,0 +1,482 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "handin_envelopes",
+  "decision": "D-0116",
+  "cases": {
+    "prepare_applied": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "recipient_key": "0000000f-0000-4000-8000-000000000001"
+      },
+      "status": 200,
+      "response": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "activation_public_id": "00000010-0000-4000-8000-000000000001",
+        "required_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 3
+          }
+        ],
+        "result": "prepared",
+        "run_revision": 0,
+        "replayed": false
+      }
+    },
+    "prepare_replayed": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "recipient_key": "0000000f-0000-4000-8000-000000000001"
+      },
+      "status": 200,
+      "response": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "activation_public_id": "00000010-0000-4000-8000-000000000001",
+        "required_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 3
+          }
+        ],
+        "result": "prepared",
+        "run_revision": 0,
+        "replayed": true,
+        "original_request_uuid": "00000012-0000-4000-8000-000000000001"
+      }
+    },
+    "prepare_conflict": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "recipient_key": "0000000f-0000-4000-8000-000000000001"
+      },
+      "status": 409,
+      "response": {
+        "contract_version": 2,
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "refused",
+        "reason": "conflict"
+      }
+    },
+    "prepare_recipient_mismatch": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "recipient_key": "ffffffff-0000-4000-8000-000000000001"
+      },
+      "status": 422,
+      "response": {
+        "contract_version": 2,
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "refused",
+        "reason": "evidence_rejected",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "run_revision": 0
+      }
+    },
+    "prepare_not_found": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "recipient_key": "0000000f-0000-4000-8000-000000000001"
+      },
+      "status": 404,
+      "response": {
+        "contract_version": 2,
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "refused",
+        "reason": "not_found"
+      }
+    },
+    "result_consumed": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins/result",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "removed": true,
+        "removed_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 3,
+            "requirement_index": 0
+          }
+        ],
+        "missing_items": []
+      },
+      "status": 200,
+      "response": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "consumed",
+        "run_revision": 1,
+        "replayed": false
+      }
+    },
+    "result_consumed_replayed": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins/result",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "removed": true,
+        "removed_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 3,
+            "requirement_index": 0
+          }
+        ],
+        "missing_items": []
+      },
+      "status": 200,
+      "response": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "consumed",
+        "run_revision": 1,
+        "replayed": true,
+        "original_request_uuid": "00000012-0000-4000-8000-000000000001"
+      }
+    },
+    "result_cancelled_refunded": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins/result",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "removed": true,
+        "removed_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 3,
+            "requirement_index": 0
+          }
+        ],
+        "missing_items": []
+      },
+      "status": 200,
+      "response": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "cancelled_refunded",
+        "run_revision": 1,
+        "replayed": false,
+        "refund_delivery_uuid": "00000011-0000-4000-8000-000000000001"
+      }
+    },
+    "result_cancelled_refunded_replayed": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins/result",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "removed": true,
+        "removed_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 3,
+            "requirement_index": 0
+          }
+        ],
+        "missing_items": []
+      },
+      "status": 200,
+      "response": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "cancelled_refunded",
+        "run_revision": 1,
+        "replayed": true,
+        "refund_delivery_uuid": "00000011-0000-4000-8000-000000000001",
+        "original_request_uuid": "00000012-0000-4000-8000-000000000001"
+      }
+    },
+    "result_cancelled": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins/result",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "removed": false,
+        "removed_items": [],
+        "missing_items": []
+      },
+      "status": 200,
+      "response": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "cancelled",
+        "run_revision": 1,
+        "replayed": false
+      }
+    },
+    "result_items_missing": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins/result",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "removed": false,
+        "removed_items": [],
+        "missing_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 3
+          }
+        ]
+      },
+      "status": 200,
+      "response": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "objective_public_id": "0000000e-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "items_missing",
+        "run_revision": 0,
+        "replayed": false,
+        "missing_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 3
+          }
+        ]
+      }
+    },
+    "result_evidence_rejected": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins/result",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "removed": true,
+        "removed_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 2,
+            "requirement_index": 0
+          }
+        ],
+        "missing_items": []
+      },
+      "status": 422,
+      "response": {
+        "contract_version": 2,
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "refused",
+        "reason": "evidence_rejected",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "run_revision": 0
+      }
+    },
+    "result_conflict": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins/result",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "removed": true,
+        "removed_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 3,
+            "requirement_index": 0
+          }
+        ],
+        "missing_items": []
+      },
+      "status": 409,
+      "response": {
+        "contract_version": 2,
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "refused",
+        "reason": "conflict",
+        "run_public_id": "0000000d-0000-4000-8000-000000000001",
+        "run_revision": 0
+      }
+    },
+    "result_not_found": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins/result",
+      "request": {
+        "contract_version": 2,
+        "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "removed": true,
+        "removed_items": [
+          {
+            "id": "minecraft:wheat",
+            "count": 3,
+            "requirement_index": 0
+          }
+        ],
+        "missing_items": []
+      },
+      "status": 404,
+      "response": {
+        "contract_version": 2,
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "refused",
+        "reason": "not_found"
+      }
+    },
+    "reconcile": {
+      "method": "POST",
+      "path": "/api/v2/quests/handins/reconcile",
+      "request": {
+        "contract_version": 2,
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "player_uuid": "0000000c-0000-4000-8000-000000000001",
+        "handin_uuids": [
+          "0000000a-0000-4000-8000-000000000001",
+          "0000000a-0000-4000-8000-000000000002",
+          "0000000a-0000-4000-8000-000000000003",
+          "0000000a-0000-4000-8000-000000000004",
+          "0000000a-0000-4000-8000-000000000005"
+        ]
+      },
+      "status": 200,
+      "response": {
+        "contract_version": 2,
+        "request_uuid": "0000000b-0000-4000-8000-000000000001",
+        "result": "reconciled",
+        "handins": [
+          {
+            "handin_uuid": "0000000a-0000-4000-8000-000000000001",
+            "outcome": "consumed",
+            "required_items": [
+              {
+                "id": "minecraft:wheat",
+                "count": 3
+              }
+            ],
+            "removed_items": [
+              {
+                "id": "minecraft:wheat",
+                "count": 3,
+                "requirement_index": 0
+              }
+            ]
+          },
+          {
+            "handin_uuid": "0000000a-0000-4000-8000-000000000002",
+            "outcome": "cancelled_refunded",
+            "required_items": [
+              {
+                "id": "minecraft:wheat",
+                "count": 3
+              }
+            ],
+            "removed_items": [
+              {
+                "id": "minecraft:wheat",
+                "count": 3,
+                "requirement_index": 0
+              }
+            ],
+            "cancelled_reason": "completed_elsewhere",
+            "refund_delivery_uuid": "00000011-0000-4000-8000-000000000001"
+          },
+          {
+            "handin_uuid": "0000000a-0000-4000-8000-000000000003",
+            "outcome": "cancelled",
+            "required_items": [
+              {
+                "id": "minecraft:wheat",
+                "count": 3
+              }
+            ],
+            "cancelled_reason": "completed_elsewhere"
+          },
+          {
+            "handin_uuid": "0000000a-0000-4000-8000-000000000004",
+            "outcome": "pending",
+            "required_items": [
+              {
+                "id": "minecraft:wheat",
+                "count": 3
+              }
+            ]
+          },
+          {
+            "handin_uuid": "0000000a-0000-4000-8000-000000000005",
+            "outcome": "unknown"
+          }
+        ]
+      }
+    }
+  }
+}

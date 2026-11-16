@@ -4,6 +4,7 @@ import com.seggellion.britannia_mod.network.NetworkHandler;
 import com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2AcceptPayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2ChoosePayload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2AbandonPayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2NoticeAckPayload;
 
 import java.util.UUID;
@@ -29,6 +30,12 @@ public final class QuestV2ClientSession {
     public static synchronized boolean choose(UUID run, String key) {
         if (!compatible) return false;
         NetworkHandler.sendToServer(new ServerboundQuestV2ChoosePayload(run, key));
+        return true;
+    }
+
+    public static synchronized boolean abandon(UUID run) {
+        if (!compatible) return false;
+        NetworkHandler.sendToServer(new ServerboundQuestV2AbandonPayload(run));
         return true;
     }
 

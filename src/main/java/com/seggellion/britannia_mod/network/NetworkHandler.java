@@ -47,6 +47,7 @@ import com.seggellion.britannia_mod.network.payload.ClientboundSyncQuestsPayload
 import com.seggellion.britannia_mod.network.payload.ServerboundQuitQuestPayload;
 import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2ChoosePayload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2AbandonPayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2NoticeAckPayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2AcceptPayload;
 import com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload;
@@ -128,6 +129,16 @@ public class NetworkHandler {
         try { loader.choose(player.getServer(), player.getUUID(), payload.runPublicId(), payload.choiceKey()); }
         catch (java.io.IOException failure) {
             player.sendSystemMessage(Component.literal("The quest choice could not be saved."));
+        }
+    }
+
+    public static void handleQuestV2Abandon(ServerPlayer player, ServerboundQuestV2AbandonPayload payload) {
+        if (!currentQuestV2Player(player)) return;
+        var loader = QuestV2Runtime.get(player.getServer());
+        if (loader == null) return;
+        try { loader.abandon(player.getServer(), player.getUUID(), payload.runPublicId()); }
+        catch (java.io.IOException failure) {
+            player.sendSystemMessage(Component.literal("The quest abandonment could not be saved."));
         }
     }
 
@@ -684,6 +695,14 @@ registrar.playToClient(
         (payload, ctx) -> ctx.enqueueWork(() -> {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
             handleQuestV2Choose(player, payload);
+        }));
+
+    v2Registrar.playToServer(
+        ServerboundQuestV2AbandonPayload.TYPE,
+        ServerboundQuestV2AbandonPayload.STREAM_CODEC,
+        (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            handleQuestV2Abandon(player, payload);
         }));
 
     v2Registrar.playToServer(

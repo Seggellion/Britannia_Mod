@@ -1,0 +1,38 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "prerequisite_acceptance",
+  "capability_token": "prerequisite:success:1",
+  "satisfaction": {
+    "required_outcome": "success",
+    "same_shard": true,
+    "any_prerequisite_version": true,
+    "selected_publication_is_satisfaction": false
+  },
+  "unmet": {
+    "http_status": 409,
+    "request": {
+      "contract_version": 2,
+      "player_uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "quest_definition_public_id": "10000000-0000-4000-8000-000000000002",
+      "acceptance_replay_identity": "80000000-0000-4000-8000-000000000004"
+    },
+    "response": {
+      "contract_version": 2,
+      "result": "refused",
+      "reason": "prerequisite_unmet"
+    }
+  },
+  "met": {
+    "http_status": 200,
+    "response": {
+      "contract_version": 2,
+      "result": "accepted",
+      "replayed": false,
+      "run_public_id": "40000000-0000-4000-8000-000000000004",
+      "quest_definition_public_id": "10000000-0000-4000-8000-000000000002",
+      "quest_version_public_id": "20000000-0000-4000-8000-000000000002",
+      "quest_publication_public_id": "30000000-0000-4000-8000-000000000002",
+      "acceptance_replay_identity": "80000000-0000-4000-8000-000000000004"
+    }
+  }
+}

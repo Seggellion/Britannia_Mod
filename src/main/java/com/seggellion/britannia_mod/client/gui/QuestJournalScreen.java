@@ -15,6 +15,7 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -43,6 +44,7 @@ public class QuestJournalScreen extends Screen {
     private int scrollOffset;
     private int v2ScrollOffset;
     private int confirmingIndex = -1;
+    private final QuestV2AbandonConfirmation v2AbandonConfirmation = new QuestV2AbandonConfirmation();
     private List<ClientQuestEntry> quests = List.of();
     private String lastSignature = "";
 
@@ -126,17 +128,31 @@ public class QuestJournalScreen extends Screen {
         this.lastSignature = currentSignature();
         QuestV2JournalPresentation.Page page = v2Page();
         this.v2ScrollOffset = page.firstLine();
+        if (v2AbandonConfirmation.active()) {
+            if (v2AbandonConfirmation.retainIfCurrent(QuestV2JournalPresentation.abandonments())) {
+                addV2ConfirmationWidgets();
+                return;
+            }
+        }
         int y = 10;
-        boolean hasUnlockedChoice = false;
+        boolean hasAction = false;
         for (QuestV2JournalPresentation.Line line : page.lines()) {
             QuestV2JournalPresentation.Choice choice = line.choice();
             if (choice != null && !choice.locked()) {
-                hasUnlockedChoice = true;
+                hasAction = true;
                 String display = choice.label() == null ? choice.key() : choice.label();
                 addRenderableWidget(Button.builder(Component.literal("Choose " + display), button ->
                             QuestV2ClientSession.choose(choice.runPublicId(), choice.key()))
                     .bounds(Math.max(8, this.width - 158), y, 150, 20)
                     .build());
+            }
+            QuestV2JournalPresentation.Abandon abandon = line.abandon();
+            if (abandon != null) {
+                hasAction = true;
+                addRenderableWidget(Button.builder(QuestScreenDraw.literal("Abandon"), button ->
+                            armV2Abandon(abandon))
+                        .bounds(Math.max(8, this.width - 158), y, 150, 20)
+                        .build());
             }
             y += this.font.lineHeight + 2;
         }
@@ -144,7 +160,28 @@ public class QuestJournalScreen extends Screen {
                 .bounds(Math.max(8, this.width - 88), Math.max(8, this.height - 28), 80, 20)
                 .build();
         addRenderableWidget(close);
-        if (!hasUnlockedChoice) setInitialFocus(close);
+        if (!hasAction) setInitialFocus(close);
+    }
+
+    private void addV2ConfirmationWidgets() {
+        int buttonY = Math.max(36, this.height / 2 + 28);
+        int cancelX = Math.max(8, this.width / 2 - 92);
+        Button cancel = Button.builder(QuestScreenDraw.literal("Keep it"), button -> {
+                    v2AbandonConfirmation.cancel();
+                    refreshWidgets();
+                }).bounds(cancelX, buttonY, 86, 20).build();
+        addRenderableWidget(cancel);
+        addRenderableWidget(Button.builder(QuestScreenDraw.literal("Abandon quest"), button -> {
+                    UUID run = v2AbandonConfirmation.confirm(QuestV2JournalPresentation.abandonments());
+                    if (run != null) QuestV2ClientSession.abandon(run);
+                    refreshWidgets();
+                }).bounds(Math.min(this.width - 94, this.width / 2 + 6), buttonY, 86, 20).build());
+        setInitialFocus(cancel);
+    }
+
+    private void armV2Abandon(QuestV2JournalPresentation.Abandon abandon) {
+        v2AbandonConfirmation.arm(abandon);
+        refreshWidgets();
     }
 
     private String currentSignature() {
@@ -214,6 +251,7 @@ public class QuestJournalScreen extends Screen {
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (layout == null) {
             drawV2Journal(graphics);
+            drawV2AbandonConfirmation(graphics);
             return;
         }
 
@@ -253,6 +291,23 @@ public class QuestJournalScreen extends Screen {
             graphics.drawString(this.font, Component.literal(position), 10, Math.max(8, this.height - 24),
                     QuestScreenDraw.MUTED_COLOR, false);
         }
+    }
+
+    private void drawV2AbandonConfirmation(GuiGraphics graphics) {
+        QuestV2JournalPresentation.Abandon armed = v2AbandonConfirmation.armed();
+        if (armed == null) return;
+        int left = Math.max(8, this.width / 2 - 150);
+        int right = Math.min(this.width - 8, this.width / 2 + 150);
+        int top = Math.max(8, this.height / 2 - 52);
+        int bottom = Math.min(this.height - 8, this.height / 2 + 56);
+        graphics.fill(0, 0, this.width, this.height, 0x99000000);
+        graphics.fill(left, top, right, bottom, 0xF2E8DCC8);
+        graphics.renderOutline(left, top, right - left, bottom - top, 0xFF8B0000);
+        String name = armed.questTitle() == null ? armed.runPublicId().toString() : armed.questTitle();
+        QuestScreenDraw.drawWrapped(graphics, this.font,
+                QuestScreenDraw.literal("Abandon \"" + name + "\"? Its progress will be lost. This cannot be undone."),
+                new ScreenRect(left + 10, top + 10, Math.max(1, right - left - 20), 44),
+                Math.max(1, right - left - 20), 0, QuestScreenDraw.TEXT_COLOR);
     }
 
     private QuestV2JournalPresentation.Page v2Page() {
@@ -413,6 +468,11 @@ public class QuestJournalScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && layout == null && v2AbandonConfirmation.active()) {
+            v2AbandonConfirmation.cancel();
+            refreshWidgets();
+            return true;
+        }
         if (keyCode == GLFW.GLFW_KEY_ESCAPE && layout != null && layout.confirmation().active()) {
             // Escape cancels the confirmation instead of closing the journal: the safe answer.
             confirmingIndex = -1;

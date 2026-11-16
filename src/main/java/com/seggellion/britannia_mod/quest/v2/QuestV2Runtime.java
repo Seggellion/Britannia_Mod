@@ -6,6 +6,7 @@ import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
 import com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2AcceptPayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2ChoosePayload;
+import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2AbandonPayload;
 import com.seggellion.britannia_mod.network.payload.ServerboundQuestV2NoticeAckPayload;
 import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.auth.ServerCredentials;
@@ -130,6 +131,7 @@ public final class QuestV2Runtime {
         boolean channels = testChannels != null ? testChannels : player.connection != null
                 && player.connection.hasChannel(ClientboundQuestV2Payload.TYPE)
                 && player.connection.hasChannel(ServerboundQuestV2ChoosePayload.TYPE)
+                && player.connection.hasChannel(ServerboundQuestV2AbandonPayload.TYPE)
                 && player.connection.hasChannel(ServerboundQuestV2NoticeAckPayload.TYPE)
                 && player.connection.hasChannel(ServerboundQuestV2AcceptPayload.TYPE)
                 && player.connection.hasChannel(QuestV2HelloPayload.TYPE);

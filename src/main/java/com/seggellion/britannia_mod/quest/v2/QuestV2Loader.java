@@ -572,6 +572,43 @@ public final class QuestV2Loader {
         return true;
     }
 
+    /** Enqueues a confirmed abandon using only the revision installed by the complete journal read. */
+    public boolean abandon(MinecraftServer server, UUID playerUuid, UUID runPublicId) throws IOException {
+        if (sessionBound && (serverState != QuestV2Feature.ServerState.ENABLED
+                || compatibleEpoch(playerUuid) == null || cohort(playerUuid) == QuestV2Feature.Cohort.LEGACY)) {
+            sink.message(playerUuid, "Quest abandonment is unavailable right now.");
+            return false;
+        }
+        QuestV2Models.Projection run = installedRun(playerUuid, runPublicId);
+        if (run == null) {
+            sink.message(playerUuid, "That quest is no longer active.");
+            return false;
+        }
+        UUID identity = UUID.randomUUID();
+        JsonObject body = new JsonObject(); body.addProperty("contract_version", 2);
+        body.addProperty("run_public_id", runPublicId.toString());
+        body.addProperty("command_replay_identity", identity.toString());
+        body.addProperty("request_uuid", UUID.randomUUID().toString());
+        body.addProperty("expected_revision", run.revision());
+        JsonObject command = new JsonObject(); command.addProperty("kind", "abandon");
+        body.add("command", command);
+        QuestV2QueueStore.Pending pending = pending(playerUuid, QuestV2QueueStore.Kind.COMMAND, identity, body);
+        if (!queue.enqueue(pending)) {
+            sink.message(playerUuid, "The quest request queue is full; try again later.");
+            return false;
+        }
+        send(server, pending, currentEpoch(playerUuid));
+        return true;
+    }
+
+    private synchronized QuestV2Models.Projection installedRun(UUID playerUuid, UUID runPublicId) {
+        JournalSnapshot snapshot = journals.get(playerUuid);
+        UUID epoch = compatibleEpoch(playerUuid);
+        if (snapshot == null || sessionBound && (epoch == null || !epoch.equals(snapshot.epoch()))) return null;
+        return snapshot.projections().stream()
+                .filter(value -> value.runPublicId().equals(runPublicId)).findFirst().orElse(null);
+    }
+
     public void retryDue(MinecraftServer server, UUID playerUuid) {
         if (sessionBound && serverState != QuestV2Feature.ServerState.ENABLED) return;
         UUID epoch = currentEpoch(playerUuid);
@@ -905,6 +942,7 @@ public final class QuestV2Loader {
         QuestV2Protocol.TerminalAnswer answer = recovery.answer();
         String reason = answer.reason();
         boolean applySession = sessionApplies(pending.playerUuid(), recovery.originEpoch());
+        boolean abandon = pending.kind() == QuestV2QueueStore.Kind.COMMAND && isAbandon(pending);
         if (applySession && "unsupported_capability".equals(reason)) withdrawOffers(pending.playerUuid());
         if (answer.success() && pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE && applySession) {
             sink.mode(pending.playerUuid(), false);
@@ -915,16 +953,21 @@ public final class QuestV2Loader {
         if (pending.kind() == QuestV2QueueStore.Kind.COMMAND && !answer.success() && applySession) {
             if (Set.of("unauthorized", "server_not_authorized").contains(reason)) {
                 sink.message(pending.playerUuid(), "The quest command was not authorized (" + reason + ").");
-            } else if ("choice_unavailable".equals(reason)) {
+            } else if (!abandon && "choice_unavailable".equals(reason)) {
                 sink.message(pending.playerUuid(), "That choice is no longer available.");
             } else if ("stale_revision".equals(reason)) {
-                sink.message(pending.playerUuid(), "The quest changed; its choices have been refreshed.");
+                sink.message(pending.playerUuid(), abandon
+                        ? "The quest changed; review it and confirm Abandon again."
+                        : "The quest changed; its choices have been refreshed.");
+            } else if (abandon && "conflict".equals(reason)) {
+                sink.message(pending.playerUuid(), "That quest has already ended; the journal has been refreshed.");
             } else {
                 sink.message(pending.playerUuid(), "The quest command was refused (" + reason + ").");
             }
         }
         if (pending.kind() == QuestV2QueueStore.Kind.COMMAND
-                && Set.of("choice_unavailable", "stale_revision").contains(reason)) {
+                && ((!abandon && "choice_unavailable".equals(reason)) || "stale_revision".equals(reason)
+                || abandon && "conflict".equals(reason))) {
             if (applySession) refresh(server, pending.playerUuid());
             return;
         }
@@ -935,6 +978,11 @@ public final class QuestV2Loader {
                 if (requirementsRead) refresh(server, pending.playerUuid());
             }, completionExecutor(server));
         }
+    }
+
+    private static boolean isAbandon(QuestV2QueueStore.Pending pending) {
+        JsonObject body = QuestV2StrictJson.read(pending.body()).getAsJsonObject();
+        return "abandon".equals(body.getAsJsonObject("command").get("kind").getAsString());
     }
 
     private static String acceptanceMessage(QuestV2Protocol.TerminalAnswer answer) {

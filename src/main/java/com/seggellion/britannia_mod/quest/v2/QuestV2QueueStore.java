@@ -33,6 +33,7 @@ public final class QuestV2QueueStore {
     private static final Set<String> COMMAND_FIELDS = Set.of("contract_version", "run_public_id",
             "command_replay_identity", "request_uuid", "expected_revision", "command");
     private static final Set<String> CHOOSE_FIELDS = Set.of("kind", "choice_key");
+    private static final Set<String> ABANDON_FIELDS = Set.of("kind");
 
     public enum Kind { ACCEPTANCE, COMMAND }
     public record Pending(UUID localId, UUID playerUuid, Kind kind, UUID replayIdentity,
@@ -249,10 +250,16 @@ public final class QuestV2QueueStore {
         JsonElement commandValue = body.get("command");
         if (commandValue == null || !commandValue.isJsonObject()) throw malformed("command is not an object");
         JsonObject command = commandValue.getAsJsonObject();
-        exact(command, CHOOSE_FIELDS, "choose command");
-        if (!"choose".equals(string(command, "kind"))) throw malformed("unsupported command kind");
-        String choiceKey = string(command, "choice_key");
-        if (choiceKey.isEmpty() || utf8Length(choiceKey) > 256) throw malformed("invalid choice_key");
+        String commandKind = string(command, "kind");
+        if ("abandon".equals(commandKind)) {
+            exact(command, ABANDON_FIELDS, "abandon command");
+        } else if ("choose".equals(commandKind)) {
+            exact(command, CHOOSE_FIELDS, "choose command");
+            String choiceKey = string(command, "choice_key");
+            if (choiceKey.isEmpty() || utf8Length(choiceKey) > 256) throw malformed("invalid choice_key");
+        } else {
+            throw malformed("unsupported command kind");
+        }
     }
 
     private static int utf8Length(String value) throws IOException {

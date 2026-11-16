@@ -1,0 +1,67 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "requirements",
+  "open": {
+    "contract_version": 2,
+    "run_public_id": "40000000-0000-4000-8000-000000000001",
+    "run_revision": 3,
+    "run_status": "active",
+    "run_outcome": null,
+    "node_public_id": "50000000-0000-4000-8000-000000000001",
+    "objectives": [
+      {
+        "public_id": "70000000-0000-4000-8000-000000000001",
+        "objective_type": "action",
+        "reference_type": "action",
+        "reference_key": "crop_harvest",
+        "quantity": 3,
+        "comparator": "at_least",
+        "progress_policy": "event_count",
+        "activation_public_id": "a0000000-0000-4000-8000-000000000010",
+        "complete": false
+      },
+      {
+        "public_id": "70000000-0000-4000-8000-000000000002",
+        "objective_type": "deliver",
+        "reference_type": "item",
+        "reference_key": "minecraft:wheat",
+        "quantity": 2,
+        "comparator": "exactly",
+        "progress_policy": "consumption",
+        "activation_public_id": "a0000000-0000-4000-8000-000000000011",
+        "complete": false,
+        "recipient_key": "b0000000-0000-4000-8000-000000000001"
+      },
+      {
+        "public_id": "70000000-0000-4000-8000-000000000003",
+        "objective_type": "skill_attainment",
+        "reference_type": "skill",
+        "reference_key": "farming",
+        "quantity": 5,
+        "comparator": "at_least",
+        "progress_policy": "current_possession",
+        "activation_public_id": null,
+        "complete": true
+      }
+    ],
+    "terminal_notice": null
+  },
+  "terminal": {
+    "contract_version": 2,
+    "run_public_id": "40000000-0000-4000-8000-000000000001",
+    "run_revision": 4,
+    "run_status": "terminal",
+    "run_outcome": "success",
+    "node_public_id": "50000000-0000-4000-8000-000000000002",
+    "objectives": [],
+    "terminal_notice": {
+      "contract_version": 2,
+      "run": {
+        "public_id": "40000000-0000-4000-8000-000000000001",
+        "status": "terminal",
+        "revision": 4,
+        "outcome": "success"
+      }
+    }
+  }
+}
