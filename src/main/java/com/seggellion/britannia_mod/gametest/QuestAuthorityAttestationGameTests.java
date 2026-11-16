@@ -267,7 +267,7 @@ public final class QuestAuthorityAttestationGameTests {
      * duplicate acknowledgement, and neither may resume the reload again. The test never calls beforeDatapackReload a
      * second time.
      */
-    @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_deferred_superseded", timeoutTicks = 1600)
+    @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_deferred_superseded", timeoutTicks = 2400)
     public static void supersededSessionResumesTheTimedOutReloadExactlyOnce(GameTestHelper helper) {
         List<Captured> requests = new CopyOnWriteArrayList<>();
         AtomicInteger sessions = new AtomicInteger();
@@ -284,7 +284,8 @@ public final class QuestAuthorityAttestationGameTests {
             CompletableFuture<Boolean> fence = QuestAuthorityAttestationService.beforeDatapackReload(server);
             awaitCondition(helper, endpoint, "the lost fence never timed out", 400, fence::isDone, () -> {
                 check(!Boolean.TRUE.equals(fence.join()), "an unacknowledged fence opened");
-                awaitCondition(helper, endpoint, "the replacement fence was never acknowledged", 800,
+                // Fence retries use wall-clock seconds while the GameTest server can run hundreds of ticks per second.
+                awaitCondition(helper, endpoint, "the replacement fence was never acknowledged", 1600,
                         () -> QuestAuthorityAttestationService.reloadCountsForTest(server).resumedReloads() >= 1, () -> {
                     // A late heartbeat reports Rails one envelope ahead of nothing new: an immediate retry of the
                     // latest envelope, i.e. a duplicate acknowledgement of the replacement fence.
