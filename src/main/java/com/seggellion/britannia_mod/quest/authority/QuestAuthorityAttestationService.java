@@ -425,6 +425,7 @@ public final class QuestAuthorityAttestationService {
         }
 
         private void acknowledgeLatest() {
+            boolean replayLatest = heartbeatRecoveryPending;
             heartbeatRecoveryPending = false;
             acknowledgedSequence = latestSequence;
             acknowledgedStatus = latestStatus;
@@ -440,6 +441,7 @@ public final class QuestAuthorityAttestationService {
                     reload.resumeAfterFailure = true;
                     sendNew(QuestAuthorityEvidence.failed(sessionId, ++sequence,
                             "fence_unacknowledged"), "failed", null);
+                    replayLatestAfterAcknowledgement(replayLatest);
                     return;
                 }
                 reload.authorized = true;
@@ -461,6 +463,20 @@ public final class QuestAuthorityAttestationService {
             if (reload.captureAfterAcknowledgement) {
                 reload.captureAfterAcknowledgement = false;
                 captureAndAttest();
+            }
+            // An inconsistent heartbeat can arrive while this acknowledgement is still in flight. Consume that
+            // recovery request only after the acknowledged transition above, then replay whichever envelope is now
+            // latest. If the transition started another request, leave the replay pending for its completion.
+            replayLatestAfterAcknowledgement(replayLatest);
+        }
+
+        private void replayLatestAfterAcknowledgement(boolean replayLatest) {
+            if (!replayLatest) return;
+            if (inFlight) {
+                heartbeatRecoveryPending = true;
+                retryAtNanos = System.nanoTime();
+            } else {
+                submitLatest();
             }
         }
 
