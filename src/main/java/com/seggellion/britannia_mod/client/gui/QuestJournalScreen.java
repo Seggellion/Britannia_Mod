@@ -1,7 +1,6 @@
 package com.seggellion.britannia_mod.client.gui;
 
 import com.seggellion.britannia_mod.network.NetworkHandler;
-import com.seggellion.britannia_mod.network.payload.ServerboundQuitQuestPayload;
 import com.seggellion.britannia_mod.quest.ClientQuestEntry;
 import com.seggellion.britannia_mod.quest.ClientQuestTable;
 import com.seggellion.britannia_mod.quest.v2.QuestV2ClientJournal;
@@ -15,7 +14,6 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -37,13 +35,16 @@ import java.util.stream.Collectors;
  */
 public class QuestJournalScreen extends Screen {
 
+    private static final int V2_ACTION_HEIGHT = 20;
+    private static final int V2_ACTION_GAP = 2;
+
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath(
             "britannia_mod", "textures/screens/quest-journal.png");
 
     private QuestJournalLayout layout;
     private int scrollOffset;
     private int v2ScrollOffset;
-    private int confirmingIndex = -1;
+    private final QuestV1QuitConfirmation v1QuitConfirmation = new QuestV1QuitConfirmation();
     private final QuestV2AbandonConfirmation v2AbandonConfirmation = new QuestV2AbandonConfirmation();
     private List<ClientQuestEntry> quests = List.of();
     private String lastSignature = "";
@@ -74,9 +75,7 @@ public class QuestJournalScreen extends Screen {
         }
         this.quests = ClientQuestTable.snapshot();
         this.lastSignature = "legacy:" + signature(this.quests);
-        if (confirmingIndex >= this.quests.size()) {
-            confirmingIndex = -1;
-        }
+        v1QuitConfirmation.retainForSize(this.quests.size());
 
         List<Integer> stepCounts = new ArrayList<>(quests.size());
         List<Boolean> claimPending = new ArrayList<>(quests.size());
@@ -86,7 +85,7 @@ public class QuestJournalScreen extends Screen {
         }
 
         this.layout = QuestJournalLayout.calculate(this.width, this.height, QuestScreenDraw.lineHeight(this.font),
-                stepCounts, claimPending, scrollOffset, confirmingIndex);
+                stepCounts, claimPending, scrollOffset, v1QuitConfirmation.entryIndex());
         this.scrollOffset = layout.firstVisibleRow();
 
         // Widgets are added in the layout's focus order, so vanilla's Tab handling walks them in
@@ -143,7 +142,7 @@ public class QuestJournalScreen extends Screen {
                 String display = choice.label() == null ? choice.key() : choice.label();
                 addRenderableWidget(Button.builder(Component.literal("Choose " + display), button ->
                             QuestV2ClientSession.choose(choice.runPublicId(), choice.key()))
-                    .bounds(Math.max(8, this.width - 158), y, 150, 20)
+                    .bounds(Math.max(8, this.width - 158), y, 150, V2_ACTION_HEIGHT)
                     .build());
             }
             QuestV2JournalPresentation.Abandon abandon = line.abandon();
@@ -151,10 +150,10 @@ public class QuestJournalScreen extends Screen {
                 hasAction = true;
                 addRenderableWidget(Button.builder(QuestScreenDraw.literal("Abandon"), button ->
                             armV2Abandon(abandon))
-                        .bounds(Math.max(8, this.width - 158), y, 150, 20)
+                        .bounds(Math.max(8, this.width - 158), y, 150, V2_ACTION_HEIGHT)
                         .build());
             }
-            y += this.font.lineHeight + 2;
+            y += v2RowHeight(line);
         }
         Button close = Button.builder(QuestScreenDraw.text(QuestScreenText.JOURNAL_CLOSE), button -> onClose())
                 .bounds(Math.max(8, this.width - 88), Math.max(8, this.height - 28), 80, 20)
@@ -172,8 +171,9 @@ public class QuestJournalScreen extends Screen {
                 }).bounds(cancelX, buttonY, 86, 20).build();
         addRenderableWidget(cancel);
         addRenderableWidget(Button.builder(QuestScreenDraw.literal("Abandon quest"), button -> {
-                    UUID run = v2AbandonConfirmation.confirm(QuestV2JournalPresentation.abandonments());
-                    if (run != null) QuestV2ClientSession.abandon(run);
+                    QuestV2JournalPresentation.Abandon action =
+                            v2AbandonConfirmation.confirm(QuestV2JournalPresentation.abandonments());
+                    if (action != null) QuestV2ClientSession.abandon(action.runPublicId(), action.revision());
                     refreshWidgets();
                 }).bounds(Math.min(this.width - 94, this.width / 2 + 6), buttonY, 86, 20).build());
         setInitialFocus(cancel);
@@ -198,7 +198,7 @@ public class QuestJournalScreen extends Screen {
         ScreenRect cancel = confirmation.cancelButton();
         Button cancelButton = Button.builder(QuestScreenDraw.text(QuestScreenText.QUIT_CONFIRM_NO),
                         b -> {
-                            confirmingIndex = -1;
+                            v1QuitConfirmation.cancel();
                             refreshWidgets();
                         })
                 .bounds(cancel.x(), cancel.y(), cancel.width(), cancel.height())
@@ -207,7 +207,7 @@ public class QuestJournalScreen extends Screen {
 
         ScreenRect confirm = confirmation.confirmButton();
         addRenderableWidget(Button.builder(QuestScreenDraw.text(QuestScreenText.QUIT_CONFIRM_YES),
-                        b -> confirmQuit(confirmation.entryIndex()))
+                        b -> confirmQuit())
                 .bounds(confirm.x(), confirm.y(), confirm.width(), confirm.height())
                 .build());
 
@@ -216,15 +216,12 @@ public class QuestJournalScreen extends Screen {
     }
 
     private void armQuit(int entryIndex) {
-        this.confirmingIndex = entryIndex;
+        v1QuitConfirmation.arm(entryIndex);
         refreshWidgets();
     }
 
-    private void confirmQuit(int entryIndex) {
-        if (entryIndex >= 0 && entryIndex < quests.size()) {
-            NetworkHandler.sendToServer(new ServerboundQuitQuestPayload(quests.get(entryIndex).questStateId()));
-        }
-        this.confirmingIndex = -1;
+    private void confirmQuit() {
+        v1QuitConfirmation.confirm(quests, NetworkHandler::sendToServer);
         refreshWidgets();
     }
 
@@ -284,7 +281,7 @@ public class QuestJournalScreen extends Screen {
                 graphics.drawString(this.font, status, 10 + Math.max(0, maxWidth - statusWidth), y,
                         QuestScreenDraw.TEXT_COLOR, false);
             }
-            y += this.font.lineHeight + 2;
+            y += v2RowHeight(line);
         }
         if (page.scrolls()) {
             String position = (page.firstLine() + 1) + "-" + page.lastLineExclusive() + " / " + page.totalLines();
@@ -312,8 +309,14 @@ public class QuestJournalScreen extends Screen {
 
     private QuestV2JournalPresentation.Page v2Page() {
         int lineHeight = Math.max(1, this.font.lineHeight + 2);
-        int capacity = Math.max(1, (Math.max(62, this.height) - 62) / lineHeight + 1);
+        int reservedRowHeight = Math.max(lineHeight, V2_ACTION_HEIGHT + V2_ACTION_GAP);
+        int capacity = Math.max(1, (Math.max(62, this.height) - 62) / reservedRowHeight + 1);
         return QuestV2JournalPresentation.page(v2ScrollOffset, capacity);
+    }
+
+    private int v2RowHeight(QuestV2JournalPresentation.Line line) {
+        return QuestV2JournalPresentation.rowHeight(line, this.font.lineHeight + 2,
+                V2_ACTION_HEIGHT, V2_ACTION_GAP);
     }
 
     private void drawHeader(GuiGraphics graphics) {
@@ -475,7 +478,7 @@ public class QuestJournalScreen extends Screen {
         }
         if (keyCode == GLFW.GLFW_KEY_ESCAPE && layout != null && layout.confirmation().active()) {
             // Escape cancels the confirmation instead of closing the journal: the safe answer.
-            confirmingIndex = -1;
+            v1QuitConfirmation.cancel();
             refreshWidgets();
             return true;
         }

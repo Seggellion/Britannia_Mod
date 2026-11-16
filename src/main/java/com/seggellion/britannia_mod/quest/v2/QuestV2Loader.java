@@ -572,8 +572,9 @@ public final class QuestV2Loader {
         return true;
     }
 
-    /** Enqueues a confirmed abandon using only the revision installed by the complete journal read. */
-    public boolean abandon(MinecraftServer server, UUID playerUuid, UUID runPublicId) throws IOException {
+    /** Enqueues an abandon only when the installed journal still matches the revision the player confirmed. */
+    public boolean abandon(MinecraftServer server, UUID playerUuid, UUID runPublicId,
+                           long expectedRevision) throws IOException {
         if (sessionBound && (serverState != QuestV2Feature.ServerState.ENABLED
                 || compatibleEpoch(playerUuid) == null || cohort(playerUuid) == QuestV2Feature.Cohort.LEGACY)) {
             sink.message(playerUuid, "Quest abandonment is unavailable right now.");
@@ -584,12 +585,17 @@ public final class QuestV2Loader {
             sink.message(playerUuid, "That quest is no longer active.");
             return false;
         }
+        if (run.revision() != expectedRevision) {
+            sink.message(playerUuid, "The quest changed; review it and confirm Abandon again.");
+            refresh(server, playerUuid);
+            return false;
+        }
         UUID identity = UUID.randomUUID();
         JsonObject body = new JsonObject(); body.addProperty("contract_version", 2);
         body.addProperty("run_public_id", runPublicId.toString());
         body.addProperty("command_replay_identity", identity.toString());
         body.addProperty("request_uuid", UUID.randomUUID().toString());
-        body.addProperty("expected_revision", run.revision());
+        body.addProperty("expected_revision", expectedRevision);
         JsonObject command = new JsonObject(); command.addProperty("kind", "abandon");
         body.add("command", command);
         QuestV2QueueStore.Pending pending = pending(playerUuid, QuestV2QueueStore.Kind.COMMAND, identity, body);

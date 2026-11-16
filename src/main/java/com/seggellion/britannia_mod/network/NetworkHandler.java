@@ -136,7 +136,9 @@ public class NetworkHandler {
         if (!currentQuestV2Player(player)) return;
         var loader = QuestV2Runtime.get(player.getServer());
         if (loader == null) return;
-        try { loader.abandon(player.getServer(), player.getUUID(), payload.runPublicId()); }
+        try {
+            loader.abandon(player.getServer(), player.getUUID(), payload.runPublicId(), payload.expectedRevision());
+        }
         catch (java.io.IOException failure) {
             player.sendSystemMessage(Component.literal("The quest abandonment could not be saved."));
         }

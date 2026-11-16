@@ -24,6 +24,10 @@ public final class QuestV2JournalPresentation {
         public String displayText() {
             return text + (trailingStatus == null ? "" : trailingStatus);
         }
+
+        public boolean hasAction() {
+            return abandon != null || choice != null && !choice.locked();
+        }
     }
     public record Page(int firstLine, int totalLines, List<Line> lines) {
         public boolean scrolls() { return lines.size() < totalLines; }
@@ -86,6 +90,13 @@ public final class QuestV2JournalPresentation {
         int safeCapacity = Math.max(1, capacity);
         int first = Math.max(0, Math.min(requestedFirstLine, Math.max(0, all.size() - safeCapacity)));
         return new Page(first, all.size(), List.copyOf(all.subList(first, Math.min(all.size(), first + safeCapacity))));
+    }
+
+    /** Height reserved by both rendering and hit testing for one journal line. */
+    public static int rowHeight(Line line, int textRowHeight, int actionHeight, int actionGap) {
+        int textHeight = Math.max(1, textRowHeight);
+        if (line == null || !line.hasAction()) return textHeight;
+        return Math.max(textHeight, Math.max(1, actionHeight) + Math.max(0, actionGap));
     }
 
     public static List<Choice> choices() {

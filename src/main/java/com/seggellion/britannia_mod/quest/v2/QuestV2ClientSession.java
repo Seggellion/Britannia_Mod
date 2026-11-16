@@ -33,9 +33,9 @@ public final class QuestV2ClientSession {
         return true;
     }
 
-    public static synchronized boolean abandon(UUID run) {
+    public static synchronized boolean abandon(UUID run, long expectedRevision) {
         if (!compatible) return false;
-        NetworkHandler.sendToServer(new ServerboundQuestV2AbandonPayload(run));
+        NetworkHandler.sendToServer(new ServerboundQuestV2AbandonPayload(run, expectedRevision));
         return true;
     }
 

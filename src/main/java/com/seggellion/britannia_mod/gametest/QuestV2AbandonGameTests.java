@@ -92,7 +92,7 @@ public final class QuestV2AbandonGameTests {
         private void abandon() {
             check(loader.journal(player.getUUID()).size() == 1, "revision-4 journal was not installed");
             rails.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS);
-            NetworkHandler.handleQuestV2Abandon(player, new ServerboundQuestV2AbandonPayload(runId()));
+            NetworkHandler.handleQuestV2Abandon(player, new ServerboundQuestV2AbandonPayload(runId(), 3));
 
             check(loader.queue().all().size() == 1, "command was not durable before transport completion");
             JsonObject request = parse(loader.queue().all().getFirst().body());

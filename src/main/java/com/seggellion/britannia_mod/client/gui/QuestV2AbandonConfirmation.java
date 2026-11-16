@@ -1,7 +1,6 @@
 package com.seggellion.britannia_mod.client.gui;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Two-step state for the irreversible v2 journal action. */
 public final class QuestV2AbandonConfirmation {
@@ -13,10 +12,10 @@ public final class QuestV2AbandonConfirmation {
     public void cancel() { armed = null; }
 
     /** Refuses a confirmation when a refreshed journal no longer has the same run revision. */
-    public UUID confirm(List<QuestV2JournalPresentation.Abandon> current) {
+    public QuestV2JournalPresentation.Abandon confirm(List<QuestV2JournalPresentation.Abandon> current) {
         QuestV2JournalPresentation.Abandon action = retainIfCurrent(current) ? armed : null;
         armed = null;
-        return action == null ? null : action.runPublicId();
+        return action;
     }
 
     public boolean retainIfCurrent(List<QuestV2JournalPresentation.Abandon> current) {
