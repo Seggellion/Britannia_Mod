@@ -363,6 +363,13 @@ public final class QuestV2Loader {
             sink.message(playerUuid, "Quests are unavailable right now."); return true;
         }
         if (giverPublicId == null) {
+            synchronized (this) {
+                offerGenerations.merge(playerUuid, 1L, Long::sum);
+                offers.remove(playerUuid);
+                successfulOfferGenerations.remove(playerUuid);
+                dropOfferSession(playerUuid, "giver has no public id");
+            }
+            sink.offers(playerUuid, UUID.randomUUID(), List.of());
             sink.message(playerUuid, "No new quests are available here."); return true;
         }
         final long generation;

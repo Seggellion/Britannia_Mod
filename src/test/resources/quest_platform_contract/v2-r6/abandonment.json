@@ -1,0 +1,63 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "run_abandonment",
+  "original_request": {
+    "contract_version": 2,
+    "run_public_id": "40000000-0000-4000-8000-000000000001",
+    "command_replay_identity": "80000000-0000-4000-8000-000000000002",
+    "request_uuid": "93000000-0000-4000-8000-000000000001",
+    "expected_revision": 3,
+    "command": {
+      "kind": "abandon"
+    }
+  },
+  "original_response": {
+    "contract_version": 2,
+    "run_public_id": "40000000-0000-4000-8000-000000000001",
+    "command_replay_identity": "80000000-0000-4000-8000-000000000002",
+    "request_uuid": "93000000-0000-4000-8000-000000000001",
+    "result": "applied",
+    "run_revision": 4,
+    "replayed": false
+  },
+  "replay_request": {
+    "contract_version": 2,
+    "run_public_id": "40000000-0000-4000-8000-000000000001",
+    "command_replay_identity": "80000000-0000-4000-8000-000000000002",
+    "request_uuid": "93000000-0000-4000-8000-000000000002",
+    "expected_revision": 3,
+    "command": {
+      "kind": "abandon"
+    }
+  },
+  "replay_response": {
+    "contract_version": 2,
+    "run_public_id": "40000000-0000-4000-8000-000000000001",
+    "command_replay_identity": "80000000-0000-4000-8000-000000000002",
+    "request_uuid": "93000000-0000-4000-8000-000000000002",
+    "original_request_uuid": "93000000-0000-4000-8000-000000000001",
+    "result": "applied",
+    "run_revision": 4,
+    "replayed": true
+  },
+  "terminal_conflict_request": {
+    "contract_version": 2,
+    "run_public_id": "40000000-0000-4000-8000-000000000001",
+    "command_replay_identity": "80000000-0000-4000-8000-000000000003",
+    "request_uuid": "93000000-0000-4000-8000-000000000003",
+    "expected_revision": 4,
+    "command": {
+      "kind": "abandon"
+    }
+  },
+  "terminal_conflict_response": {
+    "contract_version": 2,
+    "run_public_id": "40000000-0000-4000-8000-000000000001",
+    "request_uuid": "93000000-0000-4000-8000-000000000003",
+    "result": "refused",
+    "reason": "conflict",
+    "run_revision": 4
+  },
+  "terminal_conflict_http_status": 409,
+  "command_digest": "dfbbd2d1c867148a1c55ec280195fe6d8823d912657cad6b5944fb86f35f8c93"
+}

@@ -350,6 +350,91 @@ class QuestV2LoaderTest {
     }
 
     @Test
+    void giverWithoutPublicIdWithdrawsTheSessionClearsTheClientAndRejectsALateResponse() throws Exception {
+        UUID player = UUID.randomUUID(); UUID giver = UUID.randomUUID();
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+        QuestV2Loader loader = new QuestV2Loader(temp.resolve("missing-giver-session"),
+                new QuestV2Client(http), sink, Clock.systemUTC(),
+                (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        initial(http);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertTrue(loader.interact(null, player, giver, () -> true));
+        UUID oldToken = sink.offerTokens.getLast();
+
+        assertTrue(loader.interact(null, player, null, () -> true));
+        assertEquals(List.of(1, 0), sink.offerCounts,
+                "the missing public id must replace the visible offers with an empty set");
+        assertFalse(loader.accept(null, player, oldToken, 0));
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        assertFalse(offerSessionExists(loader, player));
+
+        UUID latePlayer = UUID.randomUUID();
+        FakeExchange lateHttp = new FakeExchange(); RecordingSink lateSink = new RecordingSink();
+        QuestV2Loader lateLoader = new QuestV2Loader(temp.resolve("missing-giver-late-response"),
+                new QuestV2Client(lateHttp), lateSink, Clock.systemUTC(),
+                (pending, status, reason) -> {}, Set.of(latePlayer), QuestV2Feature.ServerState.ENABLED);
+        initial(lateHttp);
+        lateLoader.login(null, latePlayer, true);
+        lateLoader.confirmHello(null, latePlayer,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+        CompletableFuture<QuestV2Client.Response> late =
+                lateHttp.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS);
+        assertTrue(lateLoader.interact(null, latePlayer, giver, () -> true));
+        assertTrue(lateLoader.interact(null, latePlayer, null, () -> true));
+        late.complete(new QuestV2Client.Response(200,
+                QuestV2TestJson.offers().getBytes(StandardCharsets.UTF_8), null));
+
+        assertEquals(List.of(0), lateSink.offerCounts,
+                "the invalidation frame must be the only offer frame installed");
+        assertFalse(offerSessionExists(lateLoader, latePlayer));
+        assertFalse(lateLoader.accept(null, latePlayer, lateSink.offerTokens.getFirst(), 0));
+        assertEquals(0, lateHttp.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+    }
+
+    @Test
+    void releasedRevisionSixOfferCasesDriveLoaderRequestAndResponseHandling() throws Exception {
+        JsonArray cases;
+        try (var stream = QuestV2LoaderTest.class.getResourceAsStream(
+                "/quest_platform_contract/v2-r6/offers.json")) {
+            assertNotNull(stream);
+            cases = JsonParser.parseString(new String(stream.readAllBytes(), StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonArray("cases");
+        }
+        assertEquals(List.of("known_giver", "unbound_giver", "malformed_giver", "no_giver"),
+                cases.asList().stream().map(value -> value.getAsJsonObject().get("name").getAsString()).toList());
+
+        for (var value : cases) {
+            JsonObject testCase = value.getAsJsonObject();
+            String name = testCase.get("name").getAsString();
+            String fixtureQuery = testCase.getAsJsonObject("request").get("query").getAsString();
+            UUID giver = fixtureQuery.contains("giver_public_id=")
+                    ? firstGiverPublicId(fixtureQuery) : UUID.randomUUID();
+            int status = testCase.get("http_status").getAsInt();
+            JsonObject response = testCase.getAsJsonObject("response");
+            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, status, response.toString());
+            QuestV2Loader loader = new QuestV2Loader(temp.resolve("v2-r6-" + name),
+                    new QuestV2Client(http), sink);
+
+            List<QuestV2Loader.Offer> installed = loader.offers(null, UUID.randomUUID(), giver).join();
+            int expectedCount = status == 200 ? response.getAsJsonArray("offers").size() : 0;
+            assertEquals(expectedCount, installed.size(), name);
+            assertEquals(Map.of("contract_version", "2", "giver_public_id", giver.toString()),
+                    http.queries.getLast(), name);
+            if (name.equals("malformed_giver")) {
+                assertEquals(2, fixtureQuery.split("giver_public_id=", -1).length - 1,
+                        "the released malformed case has two giver values, while the UUID client emits one");
+            } else if (name.equals("no_giver")) {
+                assertFalse(fixtureQuery.contains("giver_public_id="),
+                        "the released compatibility case has no giver, while production reads always name one");
+            }
+        }
+    }
+
+    @Test
     void listedProductionSessionInstallsACompleteEmptyJournalWithoutGrantingDurableMode() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, Clock.systemUTC(),
@@ -2606,6 +2691,12 @@ class QuestV2LoaderTest {
                 .getResource("quest_platform_contract/v2-r2/" + name);
         assertNotNull(url);
         return JsonParser.parseString(Files.readString(Path.of(url.toURI()), StandardCharsets.UTF_8)).getAsJsonObject();
+    }
+
+    private static UUID firstGiverPublicId(String query) {
+        String value = query.substring(query.indexOf("giver_public_id=") + "giver_public_id=".length());
+        int separator = value.indexOf('&');
+        return UUID.fromString(separator < 0 ? value : value.substring(0, separator));
     }
 
     private static final class FakeExchange implements QuestV2Client.Exchange {
