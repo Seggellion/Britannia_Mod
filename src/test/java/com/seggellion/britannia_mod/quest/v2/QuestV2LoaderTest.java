@@ -298,7 +298,8 @@ class QuestV2LoaderTest {
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
         UUID giver = UUID.randomUUID();
         assertTrue(loader.interact(null, player, giver, () -> true));
-        assertEquals(Map.of("contract_version", "2"), http.queries.getLast());
+        assertEquals(Map.of("contract_version", "2", "giver_public_id", giver.toString()),
+                http.queries.getLast());
         assertEquals(1, sink.offerCounts.getLast());
 
         CompletableFuture<QuestV2Client.Response> accepted = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
@@ -307,6 +308,45 @@ class QuestV2LoaderTest {
         assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
         assertEquals(1, loader.queue().all().size());
         accepted.complete(new QuestV2Client.Response(503, new byte[0], null));
+    }
+
+    @Test
+    void onlyTheCurrentGiversOfferedDefinitionCanBeAccepted() throws Exception {
+        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
+        QuestV2Loader loader = new QuestV2Loader(temp, new QuestV2Client(http), sink, Clock.systemUTC(),
+                (pending, status, reason) -> {}, Set.of(player), QuestV2Feature.ServerState.ENABLED);
+        initial(http);
+        loader.login(null, player, true);
+        loader.confirmHello(null, player,
+                com.seggellion.britannia_mod.network.payload.QuestV2HelloPayload.PROTOCOL);
+
+        UUID firstGiver = UUID.randomUUID();
+        UUID secondGiver = UUID.randomUUID();
+        UUID firstDefinition = UUID.fromString("20000000-0000-4000-8000-000000000001");
+        UUID secondDefinition = UUID.fromString("20000000-0000-4000-8000-000000000099");
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+        assertTrue(loader.interact(null, player, firstGiver, () -> true));
+        UUID firstToken = sink.offerTokens.getLast();
+        assertEquals(Map.of("contract_version", "2", "giver_public_id", firstGiver.toString()),
+                http.queries.getLast());
+
+        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200,
+                QuestV2TestJson.offers().replace(firstDefinition.toString(), secondDefinition.toString()));
+        assertTrue(loader.interact(null, player, secondGiver, () -> true));
+        UUID secondToken = sink.offerTokens.getLast();
+        assertEquals(Map.of("contract_version", "2", "giver_public_id", secondGiver.toString()),
+                http.queries.getLast());
+
+        assertFalse(loader.accept(null, player, firstToken, 0),
+                "an offer from the replaced giver session must be refused locally");
+        assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        CompletableFuture<QuestV2Client.Response> held = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
+        assertTrue(loader.accept(null, player, secondToken, 0));
+        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        JsonObject request = JsonParser.parseString(new String(http.bodies.getLast(), StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        assertEquals(secondDefinition.toString(), request.get("quest_definition_public_id").getAsString());
+        held.complete(new QuestV2Client.Response(503, new byte[0], null));
     }
 
     @Test
@@ -360,7 +400,7 @@ class QuestV2LoaderTest {
                 "{\"contract_version\":2,\"offers\":[]}");
         QuestV2Loader omitted = new QuestV2Loader(temp.resolve("prerequisite-omitted"),
                 new QuestV2Client(omittedHttp), omittedSink);
-        assertTrue(omitted.offers(null, player).join().isEmpty(),
+        assertTrue(omitted.offers(null, player, UUID.randomUUID()).join().isEmpty(),
                 "an unmet prerequisite is omitted by the authoritative offers response");
         assertFalse(omitted.accept(null, player, definition),
                 "a definition absent from authoritative offers must not be accepted");
@@ -373,7 +413,7 @@ class QuestV2LoaderTest {
                 "{\"contract_version\":2,\"result\":\"refused\",\"reason\":\"not_found\"}");
         QuestV2Loader refused = new QuestV2Loader(temp.resolve("generic-not-found-race"),
                 new QuestV2Client(refusedHttp), refusedSink);
-        assertEquals(1, refused.offers(null, player).join().size());
+        assertEquals(1, refused.offers(null, player, UUID.randomUUID()).join().size());
         assertTrue(refused.accept(null, player, definition));
         assertTrue(refused.queue().all().isEmpty(), "the terminal generic refusal must retire durably");
         assertTrue(refusedSink.messages.contains(
@@ -428,8 +468,8 @@ class QuestV2LoaderTest {
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 422,
                 QuestV2TestJson.refusal("unsupported_capability", 0));
         QuestV2Loader loader = loader(http, sink);
-        CompletableFuture<List<QuestV2Loader.Offer>> oldRead = loader.offers(null, player);
-        assertTrue(loader.offers(null, player).join().isEmpty());
+        CompletableFuture<List<QuestV2Loader.Offer>> oldRead = loader.offers(null, player, UUID.randomUUID());
+        assertTrue(loader.offers(null, player, UUID.randomUUID()).join().isEmpty());
         older.complete(new QuestV2Client.Response(200,
                 QuestV2TestJson.offers().getBytes(StandardCharsets.UTF_8), null));
         assertTrue(oldRead.join().isEmpty());
@@ -445,8 +485,8 @@ class QuestV2LoaderTest {
                 "20000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000099");
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, newerJson);
         QuestV2Loader loader = loader(http, sink);
-        CompletableFuture<List<QuestV2Loader.Offer>> oldRead = loader.offers(null, player);
-        List<QuestV2Loader.Offer> newer = loader.offers(null, player).join();
+        CompletableFuture<List<QuestV2Loader.Offer>> oldRead = loader.offers(null, player, UUID.randomUUID());
+        List<QuestV2Loader.Offer> newer = loader.offers(null, player, UUID.randomUUID()).join();
         older.complete(new QuestV2Client.Response(200,
                 QuestV2TestJson.offers().getBytes(StandardCharsets.UTF_8), null));
         assertTrue(oldRead.join().isEmpty());
@@ -466,7 +506,7 @@ class QuestV2LoaderTest {
         root.add("offers", excessive);
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, root.toString());
         QuestV2Loader loader = loader(http, sink);
-        assertTrue(loader.offers(null, player).join().isEmpty());
+        assertTrue(loader.offers(null, player, UUID.randomUUID()).join().isEmpty());
         assertFalse(loader.accept(null, player,
                 UUID.fromString("20000000-0000-4000-8000-000000000001")));
     }
@@ -504,7 +544,7 @@ class QuestV2LoaderTest {
             http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, response.toString());
             QuestV2Loader loader = new QuestV2Loader(temp.resolve("offer-uuid-" + index),
                     new QuestV2Client(http), sink);
-            assertTrue(loader.offers(null, UUID.randomUUID()).join().isEmpty(), malformed.get(index));
+            assertTrue(loader.offers(null, UUID.randomUUID(), UUID.randomUUID()).join().isEmpty(), malformed.get(index));
         }
 
         FakeExchange uppercaseHttp = new FakeExchange(); RecordingSink uppercaseSink = new RecordingSink();
@@ -515,7 +555,7 @@ class QuestV2LoaderTest {
         QuestV2Loader uppercaseLoader = new QuestV2Loader(temp.resolve("offer-uuid-uppercase"),
                 new QuestV2Client(uppercaseHttp), uppercaseSink);
         assertEquals(UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"),
-                uppercaseLoader.offers(null, UUID.randomUUID()).join().getFirst().questDefinitionPublicId());
+                uppercaseLoader.offers(null, UUID.randomUUID(), UUID.randomUUID()).join().getFirst().questDefinitionPublicId());
     }
 
     @Test
@@ -523,7 +563,7 @@ class QuestV2LoaderTest {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink(); UUID player = UUID.randomUUID();
         CompletableFuture<QuestV2Client.Response> held = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS);
         QuestV2Loader loader = loader(http, sink);
-        CompletableFuture<List<QuestV2Loader.Offer>> oldRead = loader.offers(null, player);
+        CompletableFuture<List<QuestV2Loader.Offer>> oldRead = loader.offers(null, player, UUID.randomUUID());
         loader.logout(player);
         held.complete(new QuestV2Client.Response(200,
                 QuestV2TestJson.offers().getBytes(StandardCharsets.UTF_8), null));
@@ -604,8 +644,8 @@ class QuestV2LoaderTest {
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 422,
                 QuestV2TestJson.refusal("unsupported_capability", 0));
         QuestV2Loader loader = loader(http, sink);
-        assertEquals(1, loader.offers(null, player).join().size());
-        assertTrue(loader.offers(null, player).join().isEmpty());
+        assertEquals(1, loader.offers(null, player, UUID.randomUUID()).join().size());
+        assertTrue(loader.offers(null, player, UUID.randomUUID()).join().isEmpty());
         assertFalse(loader.accept(null, player, definition));
         assertEquals(0, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
     }
@@ -616,7 +656,7 @@ class QuestV2LoaderTest {
         UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
         CompletableFuture<QuestV2Client.Response> held = http.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
-        QuestV2Loader loader = loader(http, sink); assertEquals(1, loader.offers(null, player).join().size());
+        QuestV2Loader loader = loader(http, sink); assertEquals(1, loader.offers(null, player, UUID.randomUUID()).join().size());
         assertTrue(loader.accept(null, player, definition));
         assertEquals(1, loader.queue().all().size());
         UUID durableIdentity = loader.queue().all().getFirst().replayIdentity();
@@ -631,7 +671,7 @@ class QuestV2LoaderTest {
         UUID definition = UUID.fromString("20000000-0000-4000-8000-000000000001");
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
         QuestV2Loader loader = loader(http, sink);
-        assertEquals(1, loader.offers(null, player).join().size());
+        assertEquals(1, loader.offers(null, player, UUID.randomUUID()).join().size());
         Files.createDirectory(temp.resolve("queue").resolve("pending.json.tmp"));
 
         assertThrows(java.io.IOException.class, () -> loader.accept(null, player, definition));
@@ -1034,7 +1074,7 @@ class QuestV2LoaderTest {
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, QuestV2TestJson.requirements(false));
         initial(http);
         QuestV2Loader loader = loader(http, sink);
-        assertEquals(1, loader.offers(null, player).join().size());
+        assertEquals(1, loader.offers(null, player, UUID.randomUUID()).join().size());
         assertTrue(loader.accept(null, player, definition));
         assertTrue(loader.isV2Player(player));
         assertTrue(loader.queue().all().isEmpty());
@@ -1250,7 +1290,7 @@ class QuestV2LoaderTest {
         firstHttp.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
         firstHttp.hold(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES);
         QuestV2Loader first = loader(firstHttp, new RecordingSink());
-        first.offers(null, player).join();
+        first.offers(null, player, UUID.randomUUID()).join();
         assertTrue(first.accept(null, player, definition));
         QuestV2QueueStore.Pending durable = first.queue().all().getFirst();
 
@@ -1410,7 +1450,7 @@ class QuestV2LoaderTest {
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 200, "{}");
         QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink);
-        assertEquals(1, loader.offers(null, player).join().size());
+        assertEquals(1, loader.offers(null, player, UUID.randomUUID()).join().size());
         assertTrue(loader.accept(null, player,
                 UUID.fromString("20000000-0000-4000-8000-000000000001")));
         QuestV2QueueStore.Pending held = loader.queue().all().getFirst();
@@ -1622,7 +1662,7 @@ class QuestV2LoaderTest {
         assertTrue(dispatchBlocked(loader, original.localId()));
 
         http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
-        assertEquals(1, loader.offers(null, player).join().size(), "a successful offers read does not unblock");
+        assertEquals(1, loader.offers(null, player, UUID.randomUUID()).join().size(), "a successful offers read does not unblock");
         initial(http); assertTrue(loader.refresh(null, player).join(), "journal and requirements reads may succeed");
         loader.logout(player);
         initial(http); loader.login(null, player, true);
@@ -1765,7 +1805,7 @@ class QuestV2LoaderTest {
                 if (kind == QuestV2QueueStore.Kind.ACCEPTANCE) {
                     endpoint = RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES;
                     http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
-                    assertEquals(1, loader.offers(null, player).join().size());
+                    assertEquals(1, loader.offers(null, player, UUID.randomUUID()).join().size());
                     http.answer(endpoint, status, response);
                     assertTrue(loader.accept(null, player,
                             UUID.fromString("20000000-0000-4000-8000-000000000001")));

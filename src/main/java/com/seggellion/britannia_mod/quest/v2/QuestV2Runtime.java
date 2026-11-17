@@ -112,13 +112,17 @@ public final class QuestV2Runtime {
             }
             return false;
         }
-        return loader.interact(server, player.getUUID(), giverUuid, () -> validGiver(player, giverUuid));
+        Entity entity = player.serverLevel().getEntity(giverUuid);
+        UUID giverPublicId = entity instanceof QuestGiverEntity giver ? giver.getWorldNpcPublicId() : null;
+        return loader.interact(server, player.getUUID(), giverPublicId,
+                () -> giverPublicId != null && validGiver(player, giverUuid, giverPublicId));
     }
 
-    private static boolean validGiver(ServerPlayer player, UUID giverUuid) {
+    private static boolean validGiver(ServerPlayer player, UUID giverUuid, UUID giverPublicId) {
         Entity entity = player.serverLevel().getEntity(giverUuid);
-        return entity instanceof QuestGiverEntity && entity.isAlive()
-                && entity.getUUID().equals(giverUuid) && player.distanceToSqr(entity) <= 64.0D;
+        return entity instanceof QuestGiverEntity giver && entity.isAlive()
+                && entity.getUUID().equals(giverUuid) && player.distanceToSqr(entity) <= 64.0D
+                && giverPublicId.equals(giver.getWorldNpcPublicId());
     }
 
     public static void login(ServerPlayer player) {

@@ -1012,6 +1012,14 @@ public final class QuestV2ConsumerGameTests {
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 entry setup failed: " + failure.getMessage()); }
     }
 
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_giver_specific_offers", timeoutTicks = 500)
+    public static void eachGiverOffersOnlyItsBoundQuestAndAnUnboundGiverOffersNothing(GameTestHelper helper) {
+        try { new GiverSpecificOfferScenario(helper).start(); }
+        catch (Throwable failure) {
+            throw new GameTestAssertException("quest v2 giver-specific offer setup failed: " + failure.getMessage());
+        }
+    }
+
     @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_prerequisite", timeoutTicks = 600)
     public static void prerequisiteCapabilityOmitsRefusesAndAcceptsWithoutClientClaims(GameTestHelper helper) {
         try { new PrerequisiteAcceptanceScenario(helper).start(); }
@@ -1468,6 +1476,7 @@ public final class QuestV2ConsumerGameTests {
             this.helper = helper; this.server = helper.getLevel().getServer(); this.rails = new LoopbackRails();
             this.player = helper.makeMockServerPlayerInLevel();
             this.giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
+            giver.setWorldNpcPublicId(UUID.fromString("91000000-0000-4000-8000-000000000005"));
             giver.setQuestGiverApiId("reconnect-giver"); player.teleportTo(giver.getX() + 1.0D, giver.getY(), giver.getZ());
             this.sink = new RecordingSink(server, Map.of(player.getUUID(), player));
             this.loader = QuestV2Loader.forGameTesting(Files.createTempDirectory("quest-v2-reconnect-"),
@@ -1683,6 +1692,132 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
+    private static final class GiverSpecificOfferScenario {
+        private final GameTestHelper helper;
+        private final MinecraftServer server;
+        private final ServerPlayer player;
+        private final QuestGiverEntity firstGiver;
+        private final QuestGiverEntity secondGiver;
+        private final QuestGiverEntity unboundGiver;
+        private final UUID firstGiverPublicId = UUID.fromString("91000000-0000-4000-8000-000000000001");
+        private final UUID secondGiverPublicId = UUID.fromString("91000000-0000-4000-8000-000000000002");
+        private final UUID unboundGiverPublicId = UUID.fromString("91000000-0000-4000-8000-000000000003");
+        private final UUID firstDefinition = UUID.fromString("10000000-0000-4000-8000-000000000001");
+        private final UUID secondDefinition = UUID.fromString("10000000-0000-4000-8000-000000000002");
+        private final LoopbackRails rails;
+        private final RecordingSink sink;
+        private final QuestV2Loader loader;
+        private final Optional<ServerCredentials> priorCredentials;
+        private UUID firstToken;
+
+        private GiverSpecificOfferScenario(GameTestHelper helper) throws Exception {
+            this.helper = helper; this.server = helper.getLevel().getServer();
+            this.firstGiver = giver(new BlockPos(1, 1, 1), firstGiverPublicId);
+            this.secondGiver = giver(new BlockPos(3, 1, 1), secondGiverPublicId);
+            this.unboundGiver = giver(new BlockPos(5, 1, 1), unboundGiverPublicId);
+            this.player = playerBy(firstGiver, helper);
+            this.rails = new LoopbackRails();
+            this.sink = new RecordingSink(server, Map.of(player.getUUID(), player));
+            this.loader = QuestV2Loader.forGameTesting(Files.createTempDirectory("quest-v2-giver-specific-"),
+                    new QuestV2Client(rails), sink, (pending, status, reason) -> {}, Set.of(player.getUUID()),
+                    QuestV2Feature.ServerState.ENABLED);
+            sink.loader = loader; QuestV2Runtime.installForGameTesting(server, loader);
+            QuestV2Runtime.setChannelSupportForGameTesting(server, player.getUUID(), true);
+            this.priorCredentials = ServerAuthRegistry.credentials(server);
+            ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                    rails.origin(), UUID.randomUUID(), "quest_v2_giver_specific", true, Set.of(player.getUUID())));
+        }
+
+        private QuestGiverEntity giver(BlockPos position, UUID publicId) {
+            QuestGiverEntity giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), position);
+            giver.setNoAi(true); giver.setWorldNpcPublicId(publicId);
+            giver.setQuestGiverApiId(""); giver.setPersonalName("");
+            return giver;
+        }
+
+        private void start() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, ignored -> emptyJournal());
+            productionLogin(player);
+            await(() -> loader.journal(player.getUUID()) != null, this::firstOffer, 80);
+        }
+
+        private void firstOffer() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, ignored -> oneOffer(0));
+            interact(player, firstGiver, 201L);
+            await(() -> sink.offerCounts.size() == 1, () -> {
+                assertOffer(firstDefinition, firstGiverPublicId, 0);
+                firstToken = sink.offerTokens.getLast();
+                secondOffer();
+            }, 80);
+        }
+
+        private void secondOffer() {
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, ignored -> oneOffer(1));
+            interact(player, secondGiver, 202L);
+            await(() -> sink.offerCounts.size() == 2, () -> {
+                assertOffer(secondDefinition, secondGiverPublicId, 1);
+                NetworkHandler.handleQuestV2Accept(player, new ServerboundQuestV2AcceptPayload(firstToken, 0));
+                helper.runAfterDelay(1, this::unboundOffer);
+            }, 80);
+        }
+
+        private void unboundOffer() {
+            check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES) == 0,
+                    "the replaced giver's offer was sent for acceptance");
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200,
+                    ignored -> "{\"contract_version\":2,\"offers\":[]}");
+            interact(player, unboundGiver, 203L);
+            await(() -> sink.offerCounts.size() == 3, this::finish, 80);
+        }
+
+        private void finish() {
+            check(sink.offerCounts.equals(List.of(1, 1, 0)),
+                    "givers did not install their own, own, empty offer sets: " + sink.offerCounts);
+            check(QuestV2ClientOffers.state() != null && QuestV2ClientOffers.state().offers().isEmpty(),
+                    "the unbound giver did not replace the client session with an empty offer set");
+            check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS) == 3,
+                    "production giver interactions did not make exactly three offer reads");
+            check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES) == 0,
+                    "a definition outside the current giver session reached acceptance");
+            cleanup(); helper.succeed();
+        }
+
+        private void assertOffer(UUID definition, UUID giverPublicId, int queryIndex) {
+            QuestV2ClientOffers.State state = QuestV2ClientOffers.state();
+            check(state != null && state.offers().size() == 1
+                            && state.offers().getFirst().questDefinitionPublicId().equals(definition),
+                    "giver installed another giver's offer");
+            String query = rails.queries(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS).get(queryIndex);
+            check(query != null && query.contains("contract_version=2")
+                            && query.contains("giver_public_id=" + giverPublicId),
+                    "offer read did not name the observing giver: " + query);
+        }
+
+        private static String oneOffer(int index) {
+            JsonObject root = fixture("offers.json").deepCopy();
+            com.google.gson.JsonArray offers = new com.google.gson.JsonArray();
+            offers.add(root.getAsJsonArray("offers").get(index).deepCopy());
+            root.add("offers", offers); return root.toString();
+        }
+
+        private void await(Supplier<Boolean> ready, Runnable next, int attempts) {
+            helper.runAfterDelay(1, () -> {
+                try {
+                    if (ready.get()) next.run();
+                    else if (attempts == 0) { cleanup(); helper.fail("timed out waiting for giver-specific offers"); }
+                    else await(ready, next, attempts - 1);
+                } catch (Throwable failure) { cleanup(); helper.fail(failure.getMessage()); }
+            });
+        }
+
+        private void cleanup() {
+            rails.close(); removePlayers(server, player); firstGiver.discard(); secondGiver.discard(); unboundGiver.discard();
+            QuestV2Runtime.remove(server); QuestV2ClientOffers.clear();
+            if (priorCredentials.isPresent()) ServerAuthRegistry.installForGameTesting(server, priorCredentials.get());
+            else ServerAuthRegistry.clear(server);
+        }
+    }
+
     private static final class OfferAcceptanceScenario {
         private final GameTestHelper helper;
         private final MinecraftServer server;
@@ -1698,6 +1833,7 @@ public final class QuestV2ConsumerGameTests {
             this.helper = helper; this.server = helper.getLevel().getServer();
             this.player = helper.makeMockServerPlayerInLevel();
             this.giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
+            giver.setWorldNpcPublicId(UUID.fromString("91000000-0000-4000-8000-000000000004"));
             giver.setQuestGiverApiId(""); giver.setPersonalName("");
             player.teleportTo(giver.getX() + 1.0D, giver.getY(), giver.getZ());
             this.rails = new LoopbackRails(); this.sink = new RecordingSink(server, Map.of(player.getUUID(), player));
@@ -1837,6 +1973,7 @@ public final class QuestV2ConsumerGameTests {
             this.server = helper.getLevel().getServer();
             this.player = helper.makeMockServerPlayerInLevel();
             this.giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
+            giver.setWorldNpcPublicId(UUID.fromString("91000000-0000-4000-8000-000000000006"));
             giver.setQuestGiverApiId("");
             giver.setPersonalName("");
             player.teleportTo(giver.getX() + 1.0D, giver.getY(), giver.getZ());
@@ -2098,6 +2235,7 @@ public final class QuestV2ConsumerGameTests {
             this.secondPlayer = helper.makeMockServerPlayerInLevel();
             this.lockedPlayer = helper.makeMockServerPlayerInLevel();
             this.giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
+            giver.setWorldNpcPublicId(UUID.fromString("91000000-0000-4000-8000-000000000007"));
             giver.setQuestGiverApiId("matrix-giver");
             firstPlayer.teleportTo(giver.getX() + 1.0D, giver.getY(), giver.getZ());
             this.first = firstPlayer.getUUID(); this.second = secondPlayer.getUUID();
@@ -2719,6 +2857,7 @@ public final class QuestV2ConsumerGameTests {
                 new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
         private final Map<RailsApiUrlResolver.Endpoint, Integer> calls = new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
         private final Map<RailsApiUrlResolver.Endpoint, List<byte[]>> bodies = new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
+        private final Map<RailsApiUrlResolver.Endpoint, List<String>> queries = new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
 
         LoopbackRails() throws IOException {
             server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
@@ -2747,6 +2886,9 @@ public final class QuestV2ConsumerGameTests {
         synchronized List<byte[]> bodies(RailsApiUrlResolver.Endpoint endpoint) {
             return bodies.getOrDefault(endpoint, List.of()).stream().map(byte[]::clone).toList();
         }
+        synchronized List<String> queries(RailsApiUrlResolver.Endpoint endpoint) {
+            return List.copyOf(queries.getOrDefault(endpoint, List.of()));
+        }
 
         @Override public CompletableFuture<QuestV2Client.Response> exchange(MinecraftServer minecraftServer,
                 RailsApiUrlResolver.Endpoint endpoint, Map<String, String> query, byte[] body) {
@@ -2765,6 +2907,8 @@ public final class QuestV2ConsumerGameTests {
             synchronized (this) {
                 calls.merge(endpoint, 1, Integer::sum);
                 bodies.computeIfAbsent(endpoint, ignored -> new ArrayList<>()).add(requestBody.clone());
+                queries.computeIfAbsent(endpoint, ignored -> new ArrayList<>())
+                        .add(exchange.getRequestURI().getRawQuery());
                 ArrayDeque<Reply> queue = replies.get(endpoint);
                 if (endpoint == RailsApiUrlResolver.Endpoint.QUEST_REWARD_DELIVERIES_PENDING && pendingListing != null) {
                     String query = exchange.getRequestURI().getRawQuery();

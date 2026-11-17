@@ -169,7 +169,7 @@ class QuestV2OversizedResponseTest {
             assertTrue(loader.refresh(null, player).join());
             assertTrue(loader.choose(null, player, QuestV2TestJson.RUN, QuestV2TestJson.CHOICE));
         } else {
-            assertEquals(1, loader.offers(null, player).join().size());
+            assertEquals(1, loader.offers(null, player, UUID.randomUUID()).join().size());
             assertTrue(loader.accept(null, player,
                     UUID.fromString("20000000-0000-4000-8000-000000000001")));
         }

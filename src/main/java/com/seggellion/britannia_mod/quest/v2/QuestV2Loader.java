@@ -117,7 +117,7 @@ public final class QuestV2Loader {
     }
     private static final class OfferSession {
         private final UUID token;
-        private final UUID giverUuid;
+        private final UUID giverPublicId;
         private final BooleanSupplier giverValid;
         private final List<Offer> offers;
         private final UUID epoch;
@@ -125,10 +125,10 @@ public final class QuestV2Loader {
         private final long expiresAt;
         private final Map<Integer, QuestV2QueueStore.Pending> retainedAcceptances = new HashMap<>();
 
-        private OfferSession(UUID token, UUID giverUuid, BooleanSupplier giverValid, List<Offer> offers,
+        private OfferSession(UUID token, UUID giverPublicId, BooleanSupplier giverValid, List<Offer> offers,
                              UUID epoch, long generation, long expiresAt) {
             this.token = token;
-            this.giverUuid = giverUuid;
+            this.giverPublicId = giverPublicId;
             this.giverValid = giverValid;
             this.offers = offers;
             this.epoch = epoch;
@@ -352,7 +352,7 @@ public final class QuestV2Loader {
     }
 
     /** Production giver entry. Returns true whenever the player belongs to the v2 cohort. */
-    public boolean interact(MinecraftServer server, UUID playerUuid, UUID giverUuid, BooleanSupplier giverValid) {
+    public boolean interact(MinecraftServer server, UUID playerUuid, UUID giverPublicId, BooleanSupplier giverValid) {
         QuestV2Feature.Cohort cohort = cohort(playerUuid);
         if (cohort == QuestV2Feature.Cohort.LEGACY) return false;
         if (cohort == QuestV2Feature.Cohort.RETAINED) {
@@ -362,9 +362,12 @@ public final class QuestV2Loader {
         if (serverState != QuestV2Feature.ServerState.ENABLED || epoch == null) {
             sink.message(playerUuid, "Quests are unavailable right now."); return true;
         }
+        if (giverPublicId == null) {
+            sink.message(playerUuid, "No new quests are available here."); return true;
+        }
         final long generation;
         synchronized (this) { generation = offerGenerations.getOrDefault(playerUuid, 0L) + 1L; }
-        offers(server, playerUuid).whenCompleteAsync((result, failure) -> {
+        offers(server, playerUuid, giverPublicId).whenCompleteAsync((result, failure) -> {
             if (failure != null) {
                 if (sessionApplies(playerUuid, epoch)) sink.message(playerUuid, "Quest offers are unavailable right now.");
                 return;
@@ -375,7 +378,7 @@ public final class QuestV2Loader {
                         || successfulOfferGenerations.getOrDefault(playerUuid, 0L) != generation) return;
                 if (result == null) result = List.of();
                 UUID token = UUID.randomUUID();
-                offerSessions.put(playerUuid, new OfferSession(token, giverUuid, giverValid, List.copyOf(result),
+                offerSessions.put(playerUuid, new OfferSession(token, giverPublicId, giverValid, List.copyOf(result),
                         epoch, generation, clock.millis() + 300_000L));
                 sink.offers(playerUuid, token, result);
             }
@@ -428,7 +431,7 @@ public final class QuestV2Loader {
         return true;
     }
 
-    public CompletableFuture<List<Offer>> offers(MinecraftServer server, UUID playerUuid) {
+    public CompletableFuture<List<Offer>> offers(MinecraftServer server, UUID playerUuid, UUID giverPublicId) {
         final long generation;
         synchronized (this) {
             generation = offerGenerations.merge(playerUuid, 1L, Long::sum);
@@ -436,7 +439,7 @@ public final class QuestV2Loader {
             dropOfferSession(playerUuid, "a new interaction replaced the offer session");
             successfulOfferGenerations.remove(playerUuid);
         }
-        return client.offers(server, playerUuid).thenApplyAsync(response -> {
+        return client.offers(server, giverPublicId).thenApplyAsync(response -> {
             synchronized (this) {
                 if (offerGenerations.getOrDefault(playerUuid, 0L) != generation) return List.of();
             }

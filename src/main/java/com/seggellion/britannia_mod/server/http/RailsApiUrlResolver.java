@@ -293,7 +293,7 @@ public final class RailsApiUrlResolver {
          * down a second path.
          */
         QUEST_EQUIPMENT_REISSUES("v2/quest_equipment_reissues"),
-        QUEST_V2_OFFERS("v2/quests/offers", "contract_version"),
+        QUEST_V2_OFFERS("v2/quests/offers", "contract_version", "giver_public_id"),
         QUEST_V2_ACCEPTANCES("v2/quests/acceptances"),
         QUEST_V2_COMMANDS("v2/quests/commands"),
         QUEST_V2_OBSERVATIONS("v2/quests/observations"),

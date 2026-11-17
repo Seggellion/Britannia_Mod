@@ -40,9 +40,9 @@ public final class QuestV2Client {
     public QuestV2Client() { this(new SignedExchange()); }
     public QuestV2Client(Exchange exchange) { this.exchange = Objects.requireNonNull(exchange); }
 
-    public CompletableFuture<Response> offers(MinecraftServer server, UUID playerUuid) {
+    public CompletableFuture<Response> offers(MinecraftServer server, UUID giverPublicId) {
         return exchange.exchange(server, RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS,
-                Map.of("contract_version", "2"), null);
+                Map.of("contract_version", "2", "giver_public_id", giverPublicId.toString()), null);
     }
 
     CompletableFuture<Response> accept(MinecraftServer server, byte[] durableBody) {
