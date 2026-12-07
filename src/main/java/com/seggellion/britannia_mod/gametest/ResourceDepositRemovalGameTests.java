@@ -40,7 +40,11 @@ public final class ResourceDepositRemovalGameTests {
 
     private ResourceDepositRemovalGameTests() {}
 
-    @GameTest(template = TEMPLATE)
+    // The preview and removal deliberately mutate the world-level DepositLedger, restoration debt
+    // and mining provenance across a footprint wider than the structure. In the default batch,
+    // neighbouring deposit tests can register overlapping ownership or change a planned cell
+    // between this test's preview and materialization.
+    @GameTest(template = TEMPLATE, batch = "resource_deposit_removal_provenance")
     public static void previewIsNonMutatingAndRemovalUsesExactProvenanceThenReplays(
             GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -65,6 +69,8 @@ public final class ResourceDepositRemovalGameTests {
 
         ResourceDepositPreviewProtocol.Evaluation initial = evaluation(
                 ResourceDepositPreviewEvaluator.evaluate(level.getServer(), request, SERVER));
+        check(initial.conflicts().isEmpty(),
+                "isolated removal fixture unexpectedly overlaps shared state: " + initial.conflicts());
         ResourceDefinition resource = ResourceCatalog.instance().byPath("gold").orElseThrow();
         PlannedDeposit planned = PlacementPlanner.plan(resource,
                 level.dimension().location().toString(),
@@ -79,6 +85,8 @@ public final class ResourceDepositRemovalGameTests {
 
         ResourceDepositPreviewProtocol.Evaluation approved = evaluation(
                 ResourceDepositPreviewEvaluator.evaluate(level.getServer(), request, SERVER));
+        check(approved.valid(), "isolated removal fixture preview is invalid: warnings="
+                + approved.warnings() + " conflicts=" + approved.conflicts());
         ResourceDepositMaterializationProtocol.Operation materialization =
                 new ResourceDepositMaterializationProtocol.Operation(
                         materializationUuid, depositUuid, 7, request.previewUuid(), "a".repeat(64),
