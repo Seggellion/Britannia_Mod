@@ -264,7 +264,8 @@ public final class QuestV2Protocol {
         return switch (status) {
             case 400 -> Set.of("unsupported_version", "invalid_request", "invalid_identity").contains(reason);
             case 404 -> reason.equals("not_found");
-            case 409 -> Set.of("conflict", "already_active", "already_completed").contains(reason);
+            case 409 -> Set.of("conflict", "already_active", "already_completed", "prerequisite_unmet")
+                    .contains(reason);
             case 422 -> reason.equals("unsupported_capability");
             default -> false;
         };

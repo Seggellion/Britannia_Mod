@@ -2024,8 +2024,10 @@ public final class QuestV2ConsumerGameTests {
         }
 
         private void refuseUnmetRace() {
-            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 404,
-                    ignored -> "{\"contract_version\":2,\"result\":\"refused\",\"reason\":\"not_found\"}");
+            JsonObject unmet = revisionSixFixture("prerequisite_acceptance.json").getAsJsonObject("unmet");
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES,
+                    unmet.get("http_status").getAsInt(),
+                    ignored -> unmet.getAsJsonObject("response").toString());
             NetworkHandler.handleQuestV2Accept(player,
                     new ServerboundQuestV2AcceptPayload(sink.offerTokens.getLast(), 0));
             await(() -> rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES) == 1
@@ -2034,9 +2036,13 @@ public final class QuestV2ConsumerGameTests {
 
         private void readSatisfiedOffer() {
             check(sink.messages.contains(
-                            "That quest is not available. You may need to complete prerequisite quests, "
-                                    + "or the offer may have changed. Try again."),
-                    "the generic refusal did not give conditional prerequisite guidance: " + sink.messages);
+                            "You need to complete other quests before you can accept that quest."),
+                    "the fixture refusal did not give prerequisite guidance: " + sink.messages);
+            check(loader.queue().all().isEmpty(), "the prerequisite refusal was not retired");
+            check(loader.queue().all().stream().noneMatch(QuestV2QueueStore.Pending::held),
+                    "the prerequisite refusal was held");
+            check(!loader.isV2Player(player.getUUID()),
+                    "the prerequisite refusal created local accepted-run state");
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200,
                     ignored -> OfferAcceptanceScenario.offersJson());
             interact(player, giver, 33L);
@@ -2733,7 +2739,15 @@ public final class QuestV2ConsumerGameTests {
     private static JsonObject capabilityMatrix() { return fixture("capability_matrix.json"); }
 
     static JsonObject fixture(String name) {
-        String path = "/quest_platform_contract/v2-r3/" + name;
+        return fixture("v2-r3", name);
+    }
+
+    private static JsonObject revisionSixFixture(String name) {
+        return fixture("v2-r6", name);
+    }
+
+    private static JsonObject fixture(String revision, String name) {
+        String path = "/quest_platform_contract/" + revision + "/" + name;
         try (InputStream stream = QuestV2ConsumerGameTests.class.getResourceAsStream(path)) {
             if (stream != null) {
                 return JsonParser.parseString(new String(stream.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
@@ -2743,7 +2757,8 @@ public final class QuestV2ConsumerGameTests {
         }
         Path current = Path.of("").toAbsolutePath();
         for (int depth = 0; depth < 6 && current != null; depth++, current = current.getParent()) {
-            Path candidate = current.resolve("src/test/resources/quest_platform_contract/v2-r3").resolve(name);
+            Path candidate = current.resolve("src/test/resources/quest_platform_contract")
+                    .resolve(revision).resolve(name);
             if (Files.isRegularFile(candidate)) {
                 try {
                     return JsonParser.parseString(Files.readString(candidate, StandardCharsets.UTF_8)).getAsJsonObject();

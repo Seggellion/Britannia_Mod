@@ -1530,22 +1530,36 @@ class QuestV2LoaderTest {
 
     @Test
     void malformedAcceptanceIsHeldWithoutChangingItsIdentityOrRequestBytes() throws Exception {
-        FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
-        UUID player = UUID.randomUUID(); Path durable = temp.resolve("held-acceptance");
-        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
-        http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, 200, "{}");
-        QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink);
-        assertEquals(1, loader.offers(null, player, UUID.randomUUID()).join().size());
-        assertTrue(loader.accept(null, player,
-                UUID.fromString("20000000-0000-4000-8000-000000000001")));
-        QuestV2QueueStore.Pending held = loader.queue().all().getFirst();
-        assertTrue(held.held()); assertEquals(0, held.attempts());
-        assertArrayEquals(http.bodies.getLast(), held.body());
-        JsonObject request = JsonParser.parseString(new String(held.body(), StandardCharsets.UTF_8)).getAsJsonObject();
-        assertEquals(held.replayIdentity().toString(),
-                request.get("acceptance_replay_identity").getAsString());
-        loader.maintain(null, player);
-        assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        record MalformedAcceptance(int status, String body) {}
+        List<MalformedAcceptance> cases = List.of(
+                new MalformedAcceptance(200, "{}"),
+                new MalformedAcceptance(422,
+                        "{\"contract_version\":2,\"result\":\"refused\",\"reason\":\"prerequisite_unmet\"}"),
+                new MalformedAcceptance(409,
+                        "{\"contract_version\":2,\"result\":\"refused\",\"reason\":\"undefined_acceptance_reason\"}"));
+
+        for (int index = 0; index < cases.size(); index++) {
+            MalformedAcceptance malformed = cases.get(index);
+            FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
+            UUID player = UUID.randomUUID(); Path durable = temp.resolve("held-acceptance-" + index);
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS, 200, QuestV2TestJson.offers());
+            http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES, malformed.status(), malformed.body());
+            QuestV2Loader loader = new QuestV2Loader(durable, new QuestV2Client(http), sink);
+            assertEquals(1, loader.offers(null, player, UUID.randomUUID()).join().size());
+            assertTrue(loader.accept(null, player,
+                    UUID.fromString("20000000-0000-4000-8000-000000000001")));
+            QuestV2QueueStore.Pending held = loader.queue().all().getFirst();
+            assertTrue(held.held()); assertEquals(0, held.attempts());
+            assertArrayEquals(http.bodies.getLast(), held.body());
+            JsonObject request = JsonParser.parseString(
+                    new String(held.body(), StandardCharsets.UTF_8)).getAsJsonObject();
+            assertEquals(held.replayIdentity().toString(),
+                    request.get("acceptance_replay_identity").getAsString());
+            assertTrue(sink.messages.contains(
+                    "A quest request could not be confirmed and is waiting for review."));
+            loader.maintain(null, player);
+            assertEquals(1, http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES));
+        }
     }
 
     @Test

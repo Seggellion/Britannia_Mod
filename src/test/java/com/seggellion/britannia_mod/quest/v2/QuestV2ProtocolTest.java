@@ -12,6 +12,38 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class QuestV2ProtocolTest {
     @Test
+    void revisionSixPrerequisiteUnmetFixtureIsAnExactTerminalAcceptanceRefusal() throws Exception {
+        JsonObject unmet;
+        try (var input = QuestV2ProtocolTest.class.getClassLoader()
+                .getResourceAsStream("quest_platform_contract/v2-r6/prerequisite_acceptance.json")) {
+            assertNotNull(input);
+            unmet = JsonParser.parseString(new String(input.readAllBytes(), StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonObject("unmet");
+        }
+
+        JsonObject request = unmet.getAsJsonObject("request");
+        JsonObject response = unmet.getAsJsonObject("response");
+        int status = unmet.get("http_status").getAsInt();
+        QuestV2Protocol.TerminalAnswer answer = QuestV2Protocol.terminalAnswer(
+                QuestV2QueueStore.Kind.ACCEPTANCE, bytes(request), status, bytes(response));
+
+        assertFalse(answer.success());
+        assertEquals("prerequisite_unmet", answer.reason());
+        assertNull(answer.runPublicId());
+
+        for (int wrongStatus : List.of(200, 400, 404, 410, 422)) {
+            assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.terminalAnswer(
+                    QuestV2QueueStore.Kind.ACCEPTANCE, bytes(request), wrongStatus, bytes(response)),
+                    "prerequisite_unmet must be closed to its fixture's 409 status");
+        }
+        JsonObject undefined = response.deepCopy();
+        undefined.addProperty("reason", "undefined_acceptance_reason");
+        assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.terminalAnswer(
+                QuestV2QueueStore.Kind.ACCEPTANCE, bytes(request), 409, bytes(undefined)),
+                "an undefined 409 reason must remain malformed");
+    }
+
+    @Test
     void genericNotFoundAcceptanceRefusalCoversUnmetPrerequisiteWithoutClientClaims() {
         JsonObject request = new JsonObject();
         request.addProperty("contract_version", 2);

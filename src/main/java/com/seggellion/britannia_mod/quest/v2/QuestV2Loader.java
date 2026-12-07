@@ -1010,6 +1010,7 @@ public final class QuestV2Loader {
                     + "or the offer may have changed. Try again.";
             case "already_active" -> "You already have that quest active.";
             case "already_completed" -> "You have already completed that quest.";
+            case "prerequisite_unmet" -> "You need to complete other quests before you can accept that quest.";
             case "unsupported_capability" -> "This server does not support that quest.";
             case "unauthorized", "server_not_authorized" ->
                     "That quest could not be authorized (" + answer.reason() + ").";
