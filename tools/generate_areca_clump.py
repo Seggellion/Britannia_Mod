@@ -30,8 +30,8 @@ MAIN = (
 SHOOT = (
     (-34, 1.09, 1.17, .58, .56, -22, .43),
     (66, 1.39, 1.24, 1.01, .76, 19, .41),
-    # Carry the broad inward blade across the middle of the clump.
-    (153, 2.62, 1.95, .85, 1.10, 24, .32),
+    # Raise the inward shoot feather and expose its folded middle beneath the older fronds.
+    (153, 2.58, 2.44, 1.16, 1.54, -46, .37),
     (-112, 1.58, 1.18, 1.71, .79, -26, .44),
     # Sweep the next arch into that blade at a lower height.
     (110, 1.98, .91, 1.50, .82, -30, .50),
@@ -39,29 +39,34 @@ SHOOT = (
 )
 
 
-def feather(mesh, put, spec, scale):
+def feather(mesh, put, spec, scale, *, inward=False):
     _, length, rise, drop, width, roll, fold = spec
     roll = radians(roll)
     stations = (0, .12, .38, .65, 1)
+    # The inward frond rises first, then sweeps across the gap with its widest leaflets.
+    travel = (0, .10, .27, .51, 1) if inward else stations
+    span = (1, .88, 1.10, 1.16, .88) if inward else (1,) * len(stations)
 
-    def mid(t):
-        return scale * (.045 + t * length), scale * (.014 + rise * t * (2 - .95*t) - drop * t**3)
+    def mid(index):
+        t = stations[index]
+        return scale * (.045 + travel[index] * length), scale * (.014 + rise * t * (2 - .95*t) - drop * t**3)
 
     mesh.lines.append("usemtl stalk")
-    mesh.tube([(*mid(t), scale * (.038 * (1-t) + .006)) for t in stations], put)
+    mesh.tube([(*mid(i), scale * (.038 * (1-t) + .006)) for i, t in enumerate(stations)], put)
 
-    def point(side, t):
-        reach, y = mid(t)
-        across = side * width * scale
-        return put(reach, y + across*sin(roll) - abs(across)*fold*(.65 + .35*t), across*cos(roll))
+    def point(side, index):
+        reach, y = mid(index)
+        across = side * width * scale * span[index]
+        return put(reach, y + across*sin(roll) - abs(across)*fold*(.65 + .35*stations[index]), across*cos(roll))
 
     # Keep the full feather artwork aligned with the rachis. The two planes
     # catch light differently and carry the leaflet silhouette into the bend.
-    for start, end in zip((.12, .38, .65), (.38, .65, 1)):
+    for start in range(1, len(stations) - 1):
+        end = start + 1
         for left, right in ((-.5, 0), (0, .5)):
             a, b, c, d = point(left,start), point(right,start), point(right,end), point(left,end)
             u0, u1 = left + .5, right + .5
-            v0, v1 = 1 - (start - .12)/.88, 1 - (end - .12)/.88
+            v0, v1 = 1 - (stations[start] - .12)/.88, 1 - (stations[end] - .12)/.88
             mesh.lines.append("usemtl upper")
             mesh.face((a,b,c,d), "leaf_top", (u0,v0,u1,v1))
             mesh.lines.append("usemtl underside")
@@ -74,14 +79,14 @@ def crown(role, facing, fronds, scale, satellite):
     outward = radians(facing)
     # Matches the final radial offset in ArecaClumpLayout.Lean.
     shift = -.34 if satellite else 0
-    for spec in fronds:
+    for index, spec in enumerate(fronds):
         bearing = world_put(radians(spec[0] + facing))
 
         def put(radius, height, across):
             x, y, z = bearing(radius, height, across)
             return x + shift*sin(outward), y, z - shift*cos(outward)
 
-        feather(mesh, put, spec, scale)
+        feather(mesh, put, spec, scale, inward=satellite and index == 2)
     return mesh
 
 
