@@ -31,7 +31,7 @@ SHOOT = (
     (-34, 1.09, 1.17, .58, .56, -22, .43),
     (66, 1.39, 1.24, 1.01, .76, 19, .41),
     # Raise the inward shoot feather and expose its folded middle beneath the older fronds.
-    (153, 2.58, 2.44, 1.16, 1.54, -46, .37),
+    (153, 2.58, 2.78, 1.16, 1.54, -55, .37),
     (-112, 1.58, 1.18, 1.71, .79, -26, .44),
     # Sweep the next arch into that blade at a lower height.
     (110, 1.98, .91, 1.50, .82, -30, .50),
@@ -44,7 +44,7 @@ def feather(mesh, put, spec, scale, *, inward=False):
     roll = radians(roll)
     stations = (0, .12, .38, .65, 1)
     # The inward frond rises first, then sweeps across the gap with its widest leaflets.
-    travel = (0, .10, .27, .51, 1) if inward else stations
+    travel = (0, .10, .225, .45, 1) if inward else stations
     span = (1, .88, 1.10, 1.16, .88) if inward else (1,) * len(stations)
 
     def mid(index):
