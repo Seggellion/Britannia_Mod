@@ -34,7 +34,9 @@ import static com.seggellion.britannia_mod.palm.PalmVisualBlock.FORM;
 public final class ArecaClumpModels extends BakedModelWrapper<BakedModel> {
     private static final ModelProperty<Section> SECTION = new ModelProperty<>();
     private static final Section HIDDEN = new Section(null, null);
-    private static final List<String> CROWNS = List.of("main_young", "main_full", "shoot_young", "shoot_full");
+    private static final List<String> CROWNS = List.of(
+            "main_young", "main_full", "shoot_young", "shoot_full",
+            "main_adult", "shoot_adult", "shoot_adult_short");
     private final boolean stem;
     private final Map<ModelResourceLocation, BakedModel> crowns;
     private final Map<QuadKey, List<BakedQuad>> bentQuads = new ConcurrentHashMap<>();
@@ -100,9 +102,16 @@ public final class ArecaClumpModels extends BakedModelWrapper<BakedModel> {
         if (!ArecaClumpLayout.isCenter(centerState)) return data;
         var cane = ArecaClumpLayout.atCrown(level, center, centerState.getValue(FACING));
         if (cane == null) return data;
-        String name = cane.satellite()
-                ? centerState.getValue(FORM) == 0 ? "shoot_young" : "shoot_full"
-                : cane.growthForm() == 3 ? "main_young" : "main_full";
+        int growthForm = cane.growthForm();
+        boolean shortShoot = centerState.getValue(FORM) == 0;
+        String name;
+        if (growthForm == PalmGeometry.ADULT) {
+            name = cane.satellite() ? (shortShoot ? "shoot_adult_short" : "shoot_adult") : "main_adult";
+        } else if (cane.satellite()) {
+            name = shortShoot ? "shoot_young" : "shoot_full";
+        } else {
+            name = growthForm == 3 ? "main_young" : "main_full";
+        }
         var model = crowns.get(crownModel(name, cane.facing()));
         if (model == null) return data;
 

@@ -39,13 +39,48 @@ SHOOT = (
 )
 
 
-def feather(mesh, put, spec, scale, *, inward=False):
+# The mature clump has upright new growth, broad shoulders, and older
+# descending leaves occupying the space between neighboring canes.
+MAIN_ADULT = (
+    (-14, 1.36, 1.68, .44, .87, -15, .34),
+    (116, 1.46, 1.57, .52, .90, 26, .37),
+    (224, 1.48, 1.44, .62, .91, -22, .40),
+    (34, 2.32, 1.36, 1.63, 1.24, -29, .39),
+    (-55, 2.47, 1.10, 1.66, 1.25, 34, .38),
+    (139, 2.28, 1.18, 1.39, 1.18, 19, .36),
+    (-130, 2.25, 1.14, 1.62, 1.19, -28, .36),
+    (78, 2.30, .65, 2.27, 1.29, -51, .32),
+    (-94, 2.10, .72, 2.07, 1.22, 47, .36),
+    (166, 2.08, .62, 1.96, 1.15, 33, .32),
+    (-9, 2.15, .73, 1.95, 1.18, -34, .35),
+)
+
+# Several full feathers carry the shorter shoot into the canopy. The two
+# inward arches turn toward the taller canes at different heights and azimuths.
+SHOOT_ADULT = (
+    (17, 1.48, 1.43, .71, .89, -23, .37),
+    (-49, 1.62, 1.49, .79, .98, 24, .36),
+    (151, 2.57, 2.13, 1.04, 1.38, -62, .34),
+    (-151, 2.37, 1.95, 1.15, 1.28, 54, .35),
+    (111, 2.41, 1.27, 1.52, 1.31, -41, .36),
+    (-109, 2.36, 1.20, 1.51, 1.25, 37, .38),
+    (58, 1.88, .68, 1.65, 1.16, -39, .37),
+    (-27, 1.72, .71, 1.65, 1.14, 35, .40),
+    (190, 2.25, 1.24, 1.57, 1.15, -39, .40),
+)
+
+
+def feather(mesh, put, spec, scale, *, inward=False, adult=False):
     _, length, rise, drop, width, roll, fold = spec
     roll = radians(roll)
     stations = (0, .12, .38, .65, 1)
     # The inward frond rises first, then sweeps across the gap with its widest leaflets.
     travel = (0, .10, .225, .45, 1) if inward else stations
-    span = (1, .88, 1.10, 1.16, .88) if inward else (1,) * len(stations)
+    span = (1,) * len(stations)
+    if inward:
+        span = (1, .88, 1.10, 1.16, .88)
+    elif adult:
+        span = (1, .72, 1, 1.11, .86)
 
     def mid(index):
         t = stations[index]
@@ -73,7 +108,7 @@ def feather(mesh, put, spec, scale, *, inward=False):
             mesh.face((b,a,d,c), "leaf_bottom", (u1,v0,u0,v1))
 
 
-def crown(role, facing, fronds, scale, satellite):
+def crown(role, facing, fronds, scale, satellite, *, adult=False):
     mesh = Mesh(role)
     mesh.lines = [f"o {role}", f"mtllib {MATERIAL}.mtl"]
     outward = radians(facing)
@@ -86,24 +121,27 @@ def crown(role, facing, fronds, scale, satellite):
             x, y, z = bearing(radius, height, across)
             return x + shift*sin(outward), y, z - shift*cos(outward)
 
-        feather(mesh, put, spec, scale, inward=satellite and index == 2)
+        feather(mesh, put, spec, scale, inward=satellite and not adult and index == 2, adult=adult)
     return mesh
 
 
 def production():
     plans = {
-        "main_young": (MAIN[:5], .69, False),
-        "main_full": (MAIN, 1.0, False),
-        "shoot_young": (SHOOT[:4], .63, True),
-        "shoot_full": (SHOOT, .86, True),
+        "main_young": (MAIN[:5], .69, False, False),
+        "main_full": (MAIN, 1.0, False, False),
+        "shoot_young": (SHOOT[:4], .63, True, False),
+        "shoot_full": (SHOOT, .86, True, False),
+        "main_adult": (MAIN_ADULT, 1.0, False, True),
+        "shoot_adult": (SHOOT_ADULT, .92, True, True),
+        "shoot_adult_short": (SHOOT_ADULT, .72, True, True),
     }
     textures = {side: f"{PREFIX}/{SPECIES}/{tex}"
                 for side, tex in (("upper", "leaf"), ("underside", "back"), ("stalk", "shaft"))}
     write_materials(MODELS, MATERIAL)
-    for plan, (fronds, scale, satellite) in plans.items():
+    for plan, (fronds, scale, satellite, adult) in plans.items():
         for direction, facing in FACING.items():
             name = f"clump_{plan}_{direction}"
-            write_mesh(MODELS, name, crown(name, facing, fronds, scale, satellite))
+            write_mesh(MODELS, name, crown(name, facing, fronds, scale, satellite, adult=adult))
             emit(MODELS / f"{name}.json", foliage_model(SPECIES, name, textures))
 
 
