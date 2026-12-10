@@ -125,7 +125,7 @@ public final class ArecaClumpModels extends BakedModelWrapper<BakedModel> {
 
     private static BakedQuad bend(BakedQuad quad, ArecaClumpLayout.Lean lean) {
         int[] vertices = quad.getVertices().clone();
-        int stride = DefaultVertexFormat.BLOCK.getIntegerSize();
+        int stride = DefaultVertexFormat.BLOCK.getVertexSize() / Integer.BYTES;
         for (int vertex = 0; vertex < vertices.length; vertex += stride) {
             float x = Float.intBitsToFloat(vertices[vertex]);
             float y = Float.intBitsToFloat(vertices[vertex + 1]);
