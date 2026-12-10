@@ -21,6 +21,12 @@ PROFILES = {
 }
 NEEDLE, SAW, MED, LADY, PAUROTIS = PROFILES
 SAW_RUNNER_TIP = (.87, .60, -.055)
+PAUROTIS_CROWN = (
+    # Bearing, pitch, blade scale, roll and petiole length.
+    (-46, 34, 1.03, -12, .42), (23, 61, .87, -15, .34),
+    (91, 16, 1.08, 19, .52), (153, 47, .94, -11, .38),
+    (216, -24, 1.06, 17, .59), (293, -32, .96, -19, .55),
+)
 
 
 def point(origin, bearing, radial, height, width):
@@ -250,6 +256,30 @@ def trunk(mesh, species, form, base=False):
         return
     radius = PROFILES[species][0]
     mesh.lines.append("usemtl stalk")
+    if species == PAUROTIS and form == 5:
+        if base:
+            twig(mesh, (.5,0,.5), (.5,1.04,.5), radius*1.75, radius*1.15)
+            # A shorter cane from the same foot fills the space below the older crowns.
+            bend = (.24, .87, .73)
+            intermediate_tip = (.05, 2.08, .87)
+            twig(mesh, (.34,.01,.64), bend, .069, .061)
+            twig(mesh, bend, intermediate_tip, .061, .043)
+            # Open one blade toward the outside and send its neighbor through the cane gap.
+            fan(mesh, species, intermediate_tip, 218, .99, 54, 4, stalk_span=.48)
+            fan(mesh, species, intermediate_tip, 88, .88, 31, -30, stalk_span=.66)
+
+            # The younger shoot retains its own growing point close to the soil.
+            young_tip = (.79, .49, .76)
+            mesh.lines.append("usemtl stalk")
+            twig(mesh, (.64,.01,.63), young_tip, .062, .036)
+            fan(mesh, species, young_tip, 163, .66, 54, -7)
+            fan(mesh, species, young_tip, 232, .48, 33, 16)
+        else:
+            # Each peripheral cane faces out. Its foot starts toward the clump
+            # and joins the existing straight upper stem at the block seam.
+            twig(mesh, (.50,-.01,.80), (.50,.48,.57), radius*1.27, radius)
+            twig(mesh, (.50,.48,.57), (.50,1.045,.50), radius, radius)
+        return
     if base:
         twig(mesh, (.5,0,.5), (.5,1.04,.5),
              radius*1.75, radius*1.15)
@@ -276,6 +306,11 @@ def crown(mesh, species, form):
         saw_crown(mesh, form)
         return
     origin = (.5, -.04, .5)
+    if species == PAUROTIS and form in (2, 5):
+        offset = 18 if form == 5 else 0
+        for bearing, pitch, scale, roll, stalk in PAUROTIS_CROWN:
+            fan(mesh, species, origin, bearing+offset, scale, pitch, roll, stalk_span=stalk)
+        return
     if species == MED and form in (3,4):
         origin = (.5,-.04,.33 if form == 3 else .16)
     scale = .67 if form == 0 else .87 if form == 1 else 1
@@ -292,6 +327,19 @@ def crown(mesh, species, form):
     rolls = (21, -20, 28, -18, 10, -15) if species == LADY else (12, -18, 20, -12, 5, -15)
     for index,(bearing,pitch,weight) in enumerate(layout):
         fan(mesh,species,origin,bearing+ (18 if form == 5 else 0),scale*weight,pitch,rolls[index % len(rolls)])
+
+
+def emit_paurotis_clump(assets):
+    models = assets / "models/block/palms/tier1" / PAUROTIS
+    models.mkdir(parents=True, exist_ok=True)
+    for role, form in (("base", 5), ("stem", 5), ("leaf", 2), ("leaf", 5)):
+        name = f"{role}_{form}"
+        mesh = CrownMesh(name)
+        if role == "leaf":
+            crown(mesh, PAUROTIS, form)
+        else:
+            trunk(mesh, PAUROTIS, form, base=role == "base")
+        write_mesh(models, name, mesh)
 
 
 def materials(species, neutral, destination):
@@ -379,5 +427,9 @@ if __name__ == "__main__":
     parser.add_argument("--output",type=Path,default=ASSETS)
     parser.add_argument("--neutral",action="store_true")
     parser.add_argument("--species", nargs="+", choices=PROFILES, default=list(PROFILES))
+    parser.add_argument("--paurotis-clump-only", action="store_true")
     args=parser.parse_args()
-    generate(args.output,args.neutral,args.species)
+    if args.paurotis_clump_only:
+        emit_paurotis_clump(args.output)
+    else:
+        generate(args.output,args.neutral,args.species)
