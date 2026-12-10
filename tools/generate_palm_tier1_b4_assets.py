@@ -77,6 +77,29 @@ MEDJOOL_ACROSS_DEPTH = {
 }
 
 
+# Sylvester keeps a low rounded center with gently arched shoulders. The older
+# rachises occupy the underside without the long hanging sweep on Medjool.
+SYLVESTER_CROWN_CURVES = (
+    ((0,.15,.36,.58,.76,.90,1), (0,.39,.77,1.06,1.29,1.41,1.42), .65),
+    ((0,.19,.39,.59,.79,.94,1.04), (0,.20,.48,.66,.69,.56,.31), 1.00),
+    ((0,.20,.41,.61,.81,.94,1.02), (0,.10,.26,.24,.04,-.41,-1.21), .91),
+    # Shorter rising feathers cross the center without extending the shoulders.
+    ((0,.11,.28,.50,.72,.88,1), (0,.46,.76,.97,1.08,1.02,.87), .58),
+    # The older inner rachises turn down at different distances. Most of the
+    # descent takes place while the rib still carries full-length leaflets.
+    ((0,.23,.46,.60,.70,.77,.84), (0,.09,.10,-.53,-1.53,-2.53,-2.98), .76),
+    ((0,.22,.43,.61,.74,.80,.87), (0,.12,.18,-.33,-1.02,-1.92,-2.66), .78),
+    ((0,.19,.42,.63,.76,.84,.89), (0,.14,.20,-.09,-.81,-1.58,-2.30), .83),
+)
+SYLVESTER_CROWN = (
+    (-24,3,.96,.30), (119,0,.83,.24), (242,3,.90,-.32),
+    (22,1,.94,.21), (90,1,.99,-.31), (159,1,.91,.27),
+    (230,1,.92,-.23), (301,1,.97,.28),
+    (64,6,.88,-.24), (131,4,.85,.37), (210,5,.90,-.39), (274,2,.92,.30),
+    (183,3,.92,-.31),
+)
+
+
 def interpolate(values, t):
     for i, end in enumerate(STEPS[1:]):
         if t <= end:
@@ -127,6 +150,7 @@ def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_c
 
 
 def crown(mesh, species, p, form, study):
+    sylvester_crown = species == SYLVESTER and form in (2, 5)
     if study and form in (0, 1):
         leaves = [(22, 1, 1, -.13)]
         if form == 1:
@@ -153,6 +177,12 @@ def crown(mesh, species, p, form, study):
         leaves = [(i*137.5, i%3 if species in (PINDO,CANARY) else i%2, .54+(i%3)*.045, (-1)**i*.15)
                   for i in range(count)]
         origin = (.5, .012, .5)
+    elif sylvester_crown:
+        leaves = SYLVESTER_CROWN if form == 5 else [
+            (bearing + 13, rank, size * .94, -roll) for bearing, rank, size, roll in SYLVESTER_CROWN
+        ]
+        origin = (.5, .027, .5)
+        p = replace(p, pairs=13, spacing=.86)
     else:
         count = {CANARY:7, SYLVESTER:4, MEDJOOL:7, ROEBELENII:6, PINDO:4}[species]
         upright = {CANARY:5, SYLVESTER:2, MEDJOOL:6, ROEBELENII:3, PINDO:3}[species]
@@ -162,7 +192,23 @@ def crown(mesh, species, p, form, study):
     for index, (angle, age, size, roll) in enumerate(leaves):
         # Offset the heel a short way along each bearing. It still intersects the stem.
         heel = point(origin, radians(angle), 0 if form == 0 else p.radius*.50, .016*(index%3), 0)
-        frond(mesh,species,p,heel,angle,age,size,roll)
+        curve = SYLVESTER_CROWN_CURVES[age] if sylvester_crown else None
+        leaf_profile = p
+        if sylvester_crown and age == 3:
+            leaf_profile = replace(p, pinna=.87, spacing=.95)
+        elif sylvester_crown and age >= 4:
+            leaf_profile = replace(p, pinna=.74)
+        frond(mesh, species, leaf_profile, heel, angle, age, size, roll, mature_curve=curve)
+
+
+def emit_sylvester_crown(assets):
+    models = assets / "models/block/palms/tier1" / SYLVESTER
+    models.mkdir(parents=True, exist_ok=True)
+    for form in (2, 5):
+        name = f"leaf_{form}"
+        mesh = CrownMesh(name)
+        crown(mesh, SYLVESTER, PROFILES[SYLVESTER], form, study=False)
+        write_mesh(models, name, mesh)
 
 
 def emit_medjool_crown(assets):
@@ -412,9 +458,13 @@ if __name__=="__main__":
     parser.add_argument("--neutral",action="store_true")
     parser.add_argument("--leaf-studies",action="store_true")
     parser.add_argument("--medjool-only", "--medjool-crown-only", dest="medjool_only",action="store_true")
+    parser.add_argument("--sylvester-crown-only", action="store_true")
     options=parser.parse_args()
-    if not options.medjool_only:
-        generate(options.output,options.neutral,options.leaf_studies)
-    if not (options.neutral or options.leaf_studies):
-        emit_medjool_crown(options.output)
-        emit_medjool_stipe(options.output)
+    if options.sylvester_crown_only:
+        emit_sylvester_crown(options.output)
+    else:
+        if not options.medjool_only:
+            generate(options.output,options.neutral,options.leaf_studies)
+        if not (options.neutral or options.leaf_studies):
+            emit_medjool_crown(options.output)
+            emit_medjool_stipe(options.output)
