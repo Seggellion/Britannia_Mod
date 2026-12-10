@@ -93,13 +93,13 @@ class QuestV2CapabilityMatrixTest {
     private static final Map<String, Map<String, String>> PUBLICATION_REFUSAL_CASES = Map.of(
             "X3", Map.of("outside_policy_enabled", "unsupported_capability",
                     "enabled_token_absent_from_pinned_evidence", "unsupported_shard_capability"),
-            "Slay", Map.of("outside_policy_enabled", "unsupported_capability"),
+            "Slay", Map.of("unresolved_entity_reference", "unresolved_authority"),
             "Possession", Map.of("outside_policy_enabled", "unsupported_capability"),
             "Escort", Map.of("outside_policy_enabled", "unsupported_capability"));
     private static final Map<String, Map<String, String>> PUBLICATION_REFUSAL_TOKENS = Map.of(
             "X3", Map.of("outside_policy_enabled", "group:optional:1",
                     "enabled_token_absent_from_pinned_evidence", "objective:action:1"),
-            "Slay", Map.of("outside_policy_enabled", "objective:slay:1"),
+            "Slay", Map.of("unresolved_entity_reference", "objective:slay:1"),
             "Possession", Map.of("outside_policy_enabled", "objective:obtain:1"),
             "Escort", Map.of("outside_policy_enabled", "objective:escort:1"));
     private static final Map<String, Map<String, String>> AUTHORING_REFUSAL_CASES = Map.of(
@@ -447,6 +447,60 @@ class QuestV2CapabilityMatrixTest {
         assertInvalidProcedure(matrix, runbook, "Craft", procedure ->
                         procedure.getAsJsonArray("proves_absent").remove(new JsonPrimitive("draft_objective")),
                 "authoring-refusal row must prove nothing was created: Craft");
+    }
+
+    @Test
+    void slayRefusalPinsObservedEntityResolutionInBothPassagesAndMatrix() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        JsonObject slay = findProcedure(matrix, "Slay");
+        JsonObject refusal = slay.getAsJsonArray("publication_refusal_cases").get(0).getAsJsonObject();
+        assertEquals("entity", requiredString(refusal, "reference_type"));
+        assertEquals("minecraft:zombie", requiredString(refusal, "reference_key"));
+        assertEquals("reference_key", requiredString(refusal, "semantic_field"));
+
+        String runbook = Files.readString(RUNBOOK);
+        String slayRow = runbook.lines().filter(line -> line.startsWith("| Slay |")).findFirst().orElseThrow();
+        String conclusion = runbook.lines().filter(line -> line.startsWith("The operator conclusion"))
+                .findFirst().orElseThrow();
+        String markdown = Files.readString(MATRIX_MARKDOWN).lines()
+                .filter(line -> line.startsWith("D-0305 corrects the Slay boundary"))
+                .findFirst().orElseThrow();
+        for (String passage : List.of(slayRow, conclusion, markdown, requiredString(slay, "note"))) {
+            String plainText = passage.replace("`", "");
+            for (String expected : List.of("D-0305", "c1be0c1e", "2026-12-08",
+                    "QuestPublishing::PublishCommand", "unresolved_authority",
+                    "while resolving its entity reference", "before any capability check",
+                    "no version or publication was created",
+                    "ultimacraft-artifacts/staging-evidence/questv2-m16-208/2026-12-08/X3-REFUSALS/run-output.log")) {
+                assertTrue(plainText.contains(expected), "Slay refusal observation omits " + expected);
+            }
+        }
+        for (String passage : List.of(slayRow, conclusion, markdown)) {
+            for (String expected : List.of("minecraft:zombie", "reference_type: entity", "semantic_field: reference_key")) {
+                assertTrue(passage.contains(expected), "Slay entity reference omits " + expected);
+            }
+        }
+        assertFalse(slayRow.contains("unsupported_capability"), "Slay must pin the observed earlier refusal");
+        assertInvalidProcedure(matrix, runbook, "Slay", procedure ->
+                        procedure.getAsJsonArray("publication_refusal_cases").get(0).getAsJsonObject()
+                                .addProperty("expected_code", "unsupported_capability"),
+                "publication-refusal cases differ for Slay");
+    }
+
+    @Test
+    void h1AcceptsObservedReconcileRecoveryAsWellAsByteIdenticalRetry() throws Exception {
+        JsonObject matrix = JsonParser.parseString(Files.readString(MATRIX)).getAsJsonObject();
+        String h1Row = Files.readString(RUNBOOK).lines().filter(line -> line.startsWith("| H1 retry |"))
+                .findFirst().orElseThrow();
+        String markdown = Files.readString(MATRIX_MARKDOWN).lines().filter(line -> line.startsWith("For H1,"))
+                .findFirst().orElseThrow();
+        for (String passage : List.of(h1Row, markdown, requiredString(findProcedure(matrix, "H1 retry"), "note"))) {
+            for (String expected : List.of("byte-identical retry", "Recovery by reconcile also meets H1",
+                    "two identical reconcile answers", "no resend", "one inventory removal",
+                    "one terminal consumption", "observed in H1 on 2026-10-28 and accepted by D-0305")) {
+                assertTrue(passage.contains(expected), "H1 recovery criteria omit " + expected);
+            }
+        }
     }
 
     @Test
