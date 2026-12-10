@@ -41,19 +41,25 @@ final class PalmB3Geometry {
             cells.put(root.above(y), stem.form(facing, section));
         }
         var top = root.above(courses + 1);
+        boolean draped = species == PalmSpecies.CHINESE_FAN && form == PalmGeometry.ADULT;
         int center = form == 2 ? 0 : form == 3 ? 1 : form == 4 ? 2 : shape.spread() == 3 ? 5 : 2;
-        cells.put(top, leaf.form(facing, center));
+        cells.put(top, fan(leaf, facing, center, draped));
         if (form >= 4) {
-            cells.put(top.relative(facing), leaf.form(facing, 3));
+            cells.put(top.relative(facing), fan(leaf, facing, 3, draped));
             var side = facing.getClockWise();
-            cells.put(top.relative(side), leaf.form(side, 4));
+            cells.put(top.relative(side), fan(leaf, side, 4, draped));
             if (form == PalmGeometry.ADULT) {
                 var back = facing.getOpposite();
                 var otherSide = side.getOpposite();
-                cells.put(top.relative(back), leaf.form(back, 3));
-                cells.put(top.relative(otherSide), leaf.form(otherSide, shape.spread() == 3 ? 4 : 3));
+                cells.put(top.relative(back), fan(leaf, back, 3, draped));
+                cells.put(top.relative(otherSide), fan(leaf, otherSide, shape.spread() == 3 ? 4 : 3, draped));
             }
         }
+    }
+
+    private static BlockState fan(PalmVisualBlock leaf, Direction facing, int section, boolean draped) {
+        var state = leaf.form(facing, section);
+        return draped && section != 5 ? state.setValue(ChineseFanLeafBlock.DRAPED, true) : state;
     }
 
     static void addIntermediate(Map<BlockPos, BlockState> cells, PalmSpecies species, BlockPos root,

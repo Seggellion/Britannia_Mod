@@ -26,6 +26,84 @@ class Fan:
     bark: tuple[int, int, int]
 
 
+@dataclass(frozen=True)
+class ChineseFanPose:
+    turn: int
+    blade_pitch: int
+    split: float
+    bend_start: float
+    drop: float
+
+
+@dataclass(frozen=True)
+class DrapedChineseFan:
+    bearing: int
+    stalk_reach: float
+    hub_height: float
+    blade_length: float
+    blade_pitch: int
+    roll: int
+    split: float
+    ribbon_drop: float
+
+
+@dataclass(frozen=True)
+class ChineseFanFace:
+    turn: int
+    pitch: int
+    roll: int
+    shoulder: float
+    bend: float
+    hub_reach: float = 0
+    hub_lift: float = 0
+    hub_turn: int = 0
+    ribbon_inset: float = 0
+    stray_angle: float = 0
+
+
+# Per-blade poses for the descending rank. The outer sections rotate with
+# their block states, so the wide face recurs around the plant, not the camera.
+CHINESE_DESCENDING_FACES = {
+    2: (
+        ChineseFanFace(-19, -45, -46, .70, .24, hub_reach=.23, hub_lift=.28,
+                       hub_turn=-20, ribbon_inset=.38, stray_angle=-34),
+        ChineseFanFace(-21, -60, 30, .70, .28, hub_reach=-.10, hub_lift=.13,
+                       hub_turn=15, ribbon_inset=.39, stray_angle=32),
+    ),
+    3: (
+        None,
+        ChineseFanFace(30, -67, 18, .73, .34, hub_reach=.02, hub_lift=-.06,
+                       hub_turn=44, ribbon_inset=.33, stray_angle=-10.667),
+    ),
+    4: (
+        None,
+        ChineseFanFace(35, -48, -31, .72, .23, hub_reach=.05, hub_lift=.28,
+                       hub_turn=-13, ribbon_inset=.39, stray_angle=-43),
+    ),
+}
+
+
+# Each outer cell contributes a shoulder below the existing raised fans
+# and a longer blade beneath it. Bearings and joints differ between the
+# two cell layouts so neighboring leaves occupy different planes.
+CHINESE_LOWER_RANKS = {
+    # Narrower saved shapes have fewer sloping faces on the shoulders.
+    # Fill near the trunk with two smaller descending fans.
+    2: (
+        DrapedChineseFan(121, .81, -1.47, 1.24, -38, 20, .60, 1.58),
+        DrapedChineseFan(301, .74, -1.24, 1.34, -36, -15, .62, 1.68),
+    ),
+    3: (
+        DrapedChineseFan(-36, .95, -.65, 1.62, 6, -21, .61, 1.68),
+        DrapedChineseFan(16, 1.07, -1.18, 1.67, -33, 19, .57, 2.64),
+    ),
+    4: (
+        DrapedChineseFan(41, .87, -.84, 1.55, 4, 25, .64, 1.48),
+        DrapedChineseFan(-26, 1.05, -1.42, 1.73, -39, -16, .55, 2.23),
+    ),
+}
+
+
 THATCH, CHINESE, WINDMILL, SABAL, MEXICAN, CALIFORNIA = (
     "florida_thatch_palm", "chinese_fan_palm", "windmill_palm", "sabal_palm",
     "mexican_fan_palm", "california_fan_palm",
@@ -41,7 +119,7 @@ FANS = {
 SURFACES = ("upper", "underside", "stalk", "bark", "old_leaf")
 
 
-def blade(mesh, profile, origin, bearing, pitch, roll, size, old=False):
+def blade(mesh, profile, origin, bearing, pitch, roll, size, old=False, *, pose=None):
     """The blade starts at the exact end of a two-run petiole."""
     angle, slope = radians(bearing), radians(pitch)
     first_run = profile.stalk * size
@@ -55,33 +133,160 @@ def blade(mesh, profile, origin, bearing, pitch, roll, size, old=False):
     step = 2 * spread / count
     length = profile.blade * size
     tip_bend = profile.droop * (1.18 if old else .6) * size
-    fold = sin(radians(roll))
-    blade_pitch = min(slope*.58, radians(34))
+    roll = radians(roll)
+    fold = sin(roll)
+    blade_pitch = min(slope*.58, radians(34)) if pose is None else radians(pose.blade_pitch)
+    split = (.62 if profile.droop > .7 else .71) if pose is None else pose.split
 
     def tip(theta, t, edge=0):
         ray = length*(.78+.22*cos(theta))*(1+.027*cos(theta*19))
         forward, side = ray*t*cos(theta), ray*t*sin(theta)
         midrib = profile.costa * sin(t*pi*.84) * cos(theta)**2 * size
+        if pose is not None:
+            # Keep the shoulder continuous across neighboring radial sectors.
+            # Roll the whole folded surface about its costa before adding gravity.
+            shoulder = midrib + abs(side)*.13 + edge
+            width = side*cos(roll) - shoulder*sin(roll)
+            ridge = side*fold + shoulder*cos(roll)
+            fall = max(0, (t-pose.bend_start)/(1-pose.bend_start))
+            drop = size*pose.drop*fall**1.45*(.94+.13*cos(theta*2.2+.6))
+            reach = forward*cos(blade_pitch) - ridge*sin(blade_pitch) - .15*size*fall**2
+            rise = forward*sin(blade_pitch) + ridge*cos(blade_pitch) - drop
+            return point(hub, angle, reach, rise, width)
         drop = tip_bend * max(0, (t-.40)/.60)**2
         rise = forward*sin(blade_pitch) + midrib - drop + side*fold + abs(side)*.10 + edge
         return point(hub, angle, forward*cos(blade_pitch), rise, side)
 
     for i in range(count):
         theta = -spread + (i+.5)*step
-        t = .62 if profile.droop > .7 else .71
         # Adjacent shoulders meet before the narrow free segments separate.
-        l = tip(theta + step*.5,t,-.022*size)
-        r = tip(theta - step*.5,t,-.022*size)
-        peak = tip(theta,t,.034*size)
+        l = tip(theta + step*.5,split,-.022*size)
+        r = tip(theta - step*.5,split,-.022*size)
+        peak = tip(theta,split,.034*size)
         root_uv = (.50,.97)
         mesh.lamina([hub,l,peak], [root_uv,(.06,.38),(.50,.38)])
         mesh.lamina([hub,peak,r], [root_uv,(.50,.38),(.94,.38)])
-        bend = .86
+        bend = .86 if pose is None else max(split+.10, pose.bend_start+.14+.026*cos(theta*2))
         left = tip(theta + step*.19,bend,-.011*size)
         right = tip(theta - step*.19,bend,-.011*size)
         edge = tip(theta+(i%3-1)*.07*step,1,.012*size)
         mesh.lamina([l,left,edge,peak],[(.06,.38),(.20,.16),(.50,.025),(.50,.38)],matched_normals=True)
         mesh.lamina([peak,edge,right,r],[(.50,.38),(.50,.025),(.80,.16),(.94,.38)],matched_normals=True)
+
+
+def chinese_draped_blade(mesh, profile, socket, fan, face):
+    bearing = radians(fan.bearing)
+    pitch, roll = radians(fan.blade_pitch), radians(fan.roll)
+    origin = point(socket, bearing, profile.radius*.77, -.05, 0)
+    hub = point(origin, bearing, fan.stalk_reach, fan.hub_height, 0)
+    reach = fan.stalk_reach if face is None else fan.stalk_reach+face.hub_reach
+    height = fan.hub_height if face is None else fan.hub_height+face.hub_lift
+    stalk_bearing = bearing if face is None else bearing+radians(face.hub_turn)
+    elbow = point(origin, stalk_bearing, reach*.43, height*.28, 0)
+    blade_hub = point(origin, stalk_bearing, reach, height, 0)
+    mesh.lines.append("usemtl stalk")
+    twig(mesh, origin, elbow, .035, .027)
+    twig(mesh, elbow, blade_hub, .027, .018)
+
+    opening, rays = radians(80), 15
+    step = 2*opening/rays
+
+    def surface(theta, t, edge=0):
+        # The proximal folds share edges. Past the split, each strip loses
+        # horizontal reach and falls under its own shoulder.
+        radius = fan.blade_length*(.88+.12*cos(theta))
+        sag = max(0, (t-fan.split)/(1-fan.split))
+        span = radius*(t-.49*max(0,t-fan.split))
+        along, across = span*cos(theta), span*sin(theta)*.98
+        ridge = profile.costa*.70*sin(t*pi*.88)*cos(theta)**2 + .08*abs(across) + edge
+        width = across*cos(roll) - ridge*sin(roll)
+        cross_height = across*sin(roll) + ridge*cos(roll)
+        reach = along*cos(pitch) - cross_height*sin(pitch) - .11*sag*sag
+        drop = fan.ribbon_drop*sag**1.27*(.89+.11*cos(theta*2.25+.33*fan.roll/20))
+        rise = along*sin(pitch) + cross_height*cos(pitch) - drop
+        return point(hub, bearing, reach, rise, width)
+
+    def posed_surface(theta, t, edge=0):
+        original = surface(theta, t, edge)
+        if face is None:
+            return original
+        sag = max(0, (t-fan.split)/(1-fan.split))
+        blend = max(0, 1-sag/.75)**1.3
+        vertex = original
+        if blend > 0:
+            # Turn the folded blade around the petiole and blend the new
+            # shoulder into the existing ribbon geometry.
+            radius = fan.blade_length*(.88+.12*cos(theta))*face.shoulder
+            along, across = radius*cos(theta), radius*sin(theta)*.98
+            ridge = profile.costa*.70*sin(face.shoulder*pi*.88)*cos(theta)**2 + .08*abs(across) + edge
+            fold, tilt = radians(face.roll), radians(face.pitch)
+            width = across*cos(fold) - ridge*sin(fold)
+            folded_y = across*sin(fold) + ridge*cos(fold)
+            shoulder = point(blade_hub, bearing+radians(face.turn),
+                             along*cos(tilt)-folded_y*sin(tilt),
+                             along*sin(tilt)+folded_y*cos(tilt), width)
+            old_shoulder = surface(theta, fan.split, edge)
+            vertex = tuple(value+blend*(new-old) for value,new,old in zip(original,shoulder,old_shoulder))
+
+        # Gather the ribbons inward below each fold. A few outer rays keep
+        # more reach near the tip, softening the edge of the lower crown.
+        stray = max(0, min(1, (.30-abs(theta-radians(face.stray_angle)))/.20))
+        release = min(1, sag/.75)**3
+        inset = face.ribbon_inset*sag**.72*(1-stray*release)
+        x,y,z = vertex
+        return x+(socket[0]-x)*inset, y, z+(socket[2]-z)*inset
+
+    root_uv = (.50,.97)
+    for index in range(rays):
+        theta = -opening+(index+.5)*step
+        left = posed_surface(theta+step*.5,fan.split,-.014)
+        center = posed_surface(theta,fan.split,.026)
+        right = posed_surface(theta-step*.5,fan.split,-.014)
+        mesh.lamina([blade_hub,left,center], [root_uv,(.06,.38),(.50,.38)])
+        mesh.lamina([blade_hub,center,right], [root_uv,(.50,.38),(.94,.38)])
+
+        turn = fan.split+(1-fan.split)*(.35 if face is None else face.bend)
+        taper = fan.split+(1-fan.split)*.75
+        drift = (.05*cos(index*2.4+fan.bearing))*step
+        strip = .28 if face is None else .25+.055*cos(index*1.9+fan.bearing*.1)
+        l_turn = posed_surface(theta+step*strip,turn)
+        m_turn = posed_surface(theta,turn,.017)
+        r_turn = posed_surface(theta-step*strip,turn)
+        l_taper = posed_surface(theta+step*.195+drift,taper)
+        r_taper = posed_surface(theta-step*.195+drift,taper)
+        end = posed_surface(theta+drift,1-(index%3)*.019)
+        mesh.lamina([left,l_turn,m_turn,center],
+                    [(.06,.38),(.18,.26),(.50,.26),(.50,.38)],matched_normals=True)
+        mesh.lamina([center,m_turn,r_turn,right],
+                    [(.50,.38),(.50,.26),(.82,.26),(.94,.38)],matched_normals=True)
+        mesh.lamina([l_turn,l_taper,r_taper,r_turn],
+                    [(.18,.26),(.29,.13),(.71,.13),(.82,.26)],matched_normals=True)
+        mesh.lamina([l_taper,end,r_taper], [(.29,.13),(.50,.025),(.71,.13)])
+
+
+def chinese_mature_crown(mesh, profile, form):
+    if form in (3, 4):
+        # The persisted outer cells repeat this pair around the shared trunk.
+        # Let one open toward the shoulder and one fall under it.
+        poses = (
+            (-22, 24, -22, 1.03, ChineseFanPose(-11, 30, .68, .62, .82)),
+            (21, 8, 19, .85, ChineseFanPose(13, -19, .60, .55, .92)),
+        ) if form == 3 else (
+            (-34, 14, -13, 1.07, ChineseFanPose(9, 19, .66, .57, 1.00)),
+            (17, 26, 26, .94, ChineseFanPose(-7, 34, .70, .68, .74)),
+        )
+        socket, inset, lift = (.5,-.02,1.5), .65, 0
+    else:
+        poses = (
+            (-8, 58, -18, .69, ChineseFanPose(-12, 48, .72, .68, .58)),
+            (108, 47, 22, .82, ChineseFanPose(12, 37, .67, .59, .80)),
+            (218, 61, -10, .73, ChineseFanPose(-9, 52, .70, .64, .64)),
+            (166, 48, 15, .80, ChineseFanPose(15, 41, .67, .61, .77)),
+        )
+        socket, inset, lift = (.5,.025,.5), .48, .05
+    for bearing, pitch, roll, size, pose in poses:
+        origin = point(socket, radians(bearing), profile.radius*inset, lift, 0)
+        blade(mesh, profile, origin, bearing+pose.turn, pitch, roll, size, pose=pose)
 
 
 def crown(mesh, profile, form, single=False, overlap=False):
@@ -90,6 +295,8 @@ def crown(mesh, profile, form, single=False, overlap=False):
     elif overlap:
         blade(mesh, profile, (.5,.13,.5), 22, profile.pitch, -14, .91, True)
         blade(mesh, profile, (.56,.09,.54), -25, profile.pitch-11, 15, .86, True)
+    elif profile is FANS[CHINESE] and form >= 3:
+        chinese_mature_crown(mesh, profile, form)
     elif form in (3, 4):
         # Outer blocks sit one cell from the trunk. In local coordinates the same
         # growing point is one block behind their centers.
@@ -111,6 +318,13 @@ def crown(mesh, profile, form, single=False, overlap=False):
             angle=radians(bearing)
             blade(mesh,profile,point((.5,.025,.5),angle,profile.radius*.48,.05,0),
                   bearing,pitch,roll,size)
+
+
+def chinese_draped_crown(mesh, profile, form):
+    crown(mesh, profile, form)
+    socket = (.5,.025,.5) if form == 2 else (.5,-.02,1.5)
+    for fan, face in zip(CHINESE_LOWER_RANKS[form], CHINESE_DESCENDING_FACES[form]):
+        chinese_draped_blade(mesh, profile, socket, fan, face)
 
 
 def ring(radius, y):
@@ -297,7 +511,25 @@ def generate(assets, neutral, studies):
                     if angle:
                         model["transform"]={"origin":"corner","rotation":{"y":-angle}}
                     emit(models/f"{oriented}.json",model)
-                    variants[f"facing={facing},form={form}"]={"model":f"{root}/{oriented}"}
+                    state = f"facing={facing},form={form}"
+                    model_path = {"model":f"{root}/{oriented}"}
+                    if species == CHINESE and role == "leaf":
+                        variants[f"draped=false,{state}"] = model_path
+                        variants[f"draped=true,{state}"] = model_path
+                    else:
+                        variants[state] = model_path
+                if species == CHINESE and role == "leaf" and form in CHINESE_LOWER_RANKS:
+                    draped_name = f"{name}_draped"
+                    draped = CrownMesh(draped_name)
+                    chinese_draped_crown(draped, profile, form)
+                    write_mesh(models, draped_name, draped)
+                    for facing, angle in FACING.items():
+                        oriented = f"{draped_name}_{facing}"
+                        model = foliage_model(species, draped_name, paths)
+                        if angle:
+                            model["transform"] = {"origin":"corner","rotation":{"y":-angle}}
+                        emit(models/f"{oriented}.json", model)
+                        variants[f"draped=true,facing={facing},form={form}"] = {"model":f"{root}/{oriented}"}
             emit(assets/"blockstates"/f"{species}_{role}.json",{"variants":variants})
         if species == SABAL:
             for course,mesh in enumerate(sabal_retained_courses(profile)):

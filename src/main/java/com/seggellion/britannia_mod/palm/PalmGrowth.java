@@ -96,6 +96,10 @@ final class PalmGrowth {
         if (state.is(PalmBlocks.COCONUT_FROND.get())) {
             return state.getValue(CoconutFrondBlock.ART) != CoconutFrondBlock.CrownArt.REFINED;
         }
+        if (state.getBlock() instanceof ChineseFanLeafBlock) {
+            int form = state.getValue(PalmVisualBlock.FORM);
+            return form >= 2 && form <= 4 && !state.getValue(ChineseFanLeafBlock.DRAPED);
+        }
         var saw = PalmBlocks.parts(PalmSpecies.SAW_PALMETTO);
         if (state.is(saw.stem().get())) return state.getValue(PalmVisualBlock.FORM) == 5;
         if (state.is(saw.leaf().get())) {

@@ -204,7 +204,9 @@ public final class PalmBlocks {
                 BLOCKS.register(id + "_stem", () -> species == PalmSpecies.ARECA
                         ? new ArecaStemBlock(partProperties(true)) : part(name + " Stem",
                         Block.box(8 - radius, 0, 8 - radius, 8 + radius, 16, 8 + radius), true, false)),
-                BLOCKS.register(id + "_leaf", () -> part(name + " Frond", Block.box(1, 0, 1, 15, 15, 15), false, false)),
+                BLOCKS.register(id + "_leaf", () -> species == PalmSpecies.CHINESE_FAN
+                        ? new ChineseFanLeafBlock(partProperties(false))
+                        : part(name + " Frond", Block.box(1, 0, 1, 15, 15, 15), false, false)),
                 ITEMS.register(propagationId, () -> new PalmPlanting(species, item(propagationId, propagationName))));
     }
 
