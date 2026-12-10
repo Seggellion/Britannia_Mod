@@ -17,6 +17,9 @@ public final class HandRecipeInteraction {
     public static InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack held = player.getItemInHand(hand);
         if (player.isSpectator()) return InteractionResultHolder.pass(held);
+        if (com.seggellion.britannia_mod.palm.PalmCoconutSplit.matches(player)) {
+            return com.seggellion.britannia_mod.palm.PalmCoconutSplit.use(level, player, hand);
+        }
         var dry = BowlPreparationService.plan(player.getMainHandItem(), player.getOffhandItem());
         var mix = FertileDirtMixingService.plan(player.getMainHandItem(), player.getOffhandItem());
         var baking = com.seggellion.britannia_mod.baking.BakingHandRecipes.attempt(player.getMainHandItem(),player.getOffhandItem());

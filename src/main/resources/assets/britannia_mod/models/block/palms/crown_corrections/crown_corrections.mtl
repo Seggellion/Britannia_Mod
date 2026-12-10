@@ -1,0 +1,8 @@
+newmtl crown
+Kd 1 1 1
+d 1
+map_Kd #surface
+newmtl petiole
+Kd 1 1 1
+d 1
+map_Kd #petiole

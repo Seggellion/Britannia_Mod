@@ -249,6 +249,7 @@ public final class RailsApiUrlResolver {
         BLESSED_ITEM_MATERIALIZATION_RESULT("v2/blessed_item_materializations/:instance_uuid/result"),
         ORE_VEINS("ore_veins", "shard"),
         SHARD_USER_ADJUST_STATS("shard_users/:user_id/adjust_stats"),
+        SHARD_USER_TREE_ESTABLISHMENT("shard_users/:user_id/award_tree_establishment"),
         SERVICE_NPC_SPAWN_OPERATIONS("service_npc_spawn_operations"),
         SERVICE_NPC_STALE_POST_REPORTS("service_npc_stale_post_reports"),
         WORLD_STATE_CHANGES("world_state_changes/:shard", "from_version"),

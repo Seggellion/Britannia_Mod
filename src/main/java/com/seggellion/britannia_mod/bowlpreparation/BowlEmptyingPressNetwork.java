@@ -1,6 +1,7 @@
 package com.seggellion.britannia_mod.bowlpreparation;
 
 import com.seggellion.britannia_mod.BritanniaMod;
+import com.seggellion.britannia_mod.palm.PalmCoconutSplit;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -28,6 +29,7 @@ public final class BowlEmptyingPressNetwork {
     /** Server handler target kept separate so the rejected-press lifecycle is regression-testable. */
     public static void handleRelease(ReleasePayload payload, Player player) {
         BowlEmptyingPressState.release(player);
+        PalmCoconutSplit.release(player);
     }
 
     public record ReleasePayload() implements CustomPacketPayload {

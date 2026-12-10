@@ -1,0 +1,28 @@
+{
+  "multipart": [
+    {"when":{"facing":"north","upper":"false","form":"0"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_green"}},
+    {"when":{"facing":"north","upper":"false","form":"1|2|3|4|5"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_ripe"}},
+    {"when":{"facing":"north","upper":"false"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_stem"}},
+    {"when":{"facing":"east","upper":"false","form":"0"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_green","y":90}},
+    {"when":{"facing":"east","upper":"false","form":"1|2|3|4|5"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_ripe","y":90}},
+    {"when":{"facing":"east","upper":"false"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_stem","y":90}},
+    {"when":{"facing":"south","upper":"false","form":"0"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_green","y":180}},
+    {"when":{"facing":"south","upper":"false","form":"1|2|3|4|5"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_ripe","y":180}},
+    {"when":{"facing":"south","upper":"false"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_stem","y":180}},
+    {"when":{"facing":"west","upper":"false","form":"0"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_green","y":270}},
+    {"when":{"facing":"west","upper":"false","form":"1|2|3|4|5"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_ripe","y":270}},
+    {"when":{"facing":"west","upper":"false"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/previous_stem","y":270}},
+    {"when":{"facing":"north","upper":"true","form":"0"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_green"}},
+    {"when":{"facing":"north","upper":"true","form":"1|2|3|4|5"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_ripe"}},
+    {"when":{"facing":"north","upper":"true"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_stem"}},
+    {"when":{"facing":"east","upper":"true","form":"0"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_green","y":90}},
+    {"when":{"facing":"east","upper":"true","form":"1|2|3|4|5"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_ripe","y":90}},
+    {"when":{"facing":"east","upper":"true"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_stem","y":90}},
+    {"when":{"facing":"south","upper":"true","form":"0"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_green","y":180}},
+    {"when":{"facing":"south","upper":"true","form":"1|2|3|4|5"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_ripe","y":180}},
+    {"when":{"facing":"south","upper":"true"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_stem","y":180}},
+    {"when":{"facing":"west","upper":"true","form":"0"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_green","y":270}},
+    {"when":{"facing":"west","upper":"true","form":"1|2|3|4|5"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_ripe","y":270}},
+    {"when":{"facing":"west","upper":"true"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/upper_stem","y":270}}
+  ]
+}

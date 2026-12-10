@@ -1,0 +1,38 @@
+{
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "britannia_mod:block/palms/palmetto_fan_b",
+    "surface": "britannia_mod:block/palms/palmetto_fan_b"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        4,
+        0
+      ],
+      "to": [
+        16,
+        4.04,
+        16
+      ],
+      "rotation": {
+        "origin": [
+          8,
+          4,
+          8
+        ],
+        "axis": "x",
+        "angle": 22.5
+      },
+      "faces": {
+        "up": {
+          "texture": "#surface"
+        },
+        "down": {
+          "texture": "#surface"
+        }
+      }
+    }
+  ]
+}

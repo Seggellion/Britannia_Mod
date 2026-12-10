@@ -2774,6 +2774,7 @@ public static final DeferredHolder<Block, ChessBoardBlock> CHESS_BOARD =
         BLOCKS.register(modEventBus);
         BLOCK_ENTITY_TYPES.register(modEventBus);
         SignBlockRegistry.register(modEventBus);
+        com.seggellion.britannia_mod.palm.PalmBlocks.register(modEventBus);
 
     }
 }

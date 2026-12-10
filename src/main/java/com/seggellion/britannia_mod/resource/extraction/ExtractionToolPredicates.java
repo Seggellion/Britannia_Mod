@@ -129,6 +129,8 @@ public final class ExtractionToolPredicates {
         }
 
         if (stack.getItem() instanceof TwoHandedAxeItem) {
+            var palms = HolderSet.direct(com.seggellion.britannia_mod.palm.PalmBlocks.axeTargets());
+            predicates.add(blocks(palms));
             for (TagKey<Block> tag : List.of(
                     BlockTags.LOGS, BlockTags.LEAVES, BRITANNIA_LOGS,
                     ModTags.Blocks.FRUIT_TREE_LOGS, ModTags.Blocks.FRUIT_TREE_TRUNKS,

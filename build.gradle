@@ -286,6 +286,8 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
             'generated/gametest/data/britannia_grain/structure/service_npc_spawn_test_empty.nbt')
     def grainLifecycleStructure = layout.buildDirectory.file(
             'generated/gametest/data/britannia_grain_lifecycle/structure/service_npc_spawn_test_empty.nbt')
+    def palmStructure = layout.buildDirectory.file('generated/gametest/data/britannia_palm_tier0/structure/appliance_empty.nbt')
+    def palmTier1Structure = layout.buildDirectory.file('generated/gametest/data/britannia_palm_tier1/structure/appliance_empty.nbt')
     def applianceChecks = ['britannia_cannon_c08', 'britannia_cannon_c01_r1', 'britannia_cannon_c07', 'britannia_cannon_c06', 'britannia_cannon_c05', 'britannia_cannon_c04', 'britannia_cannon_c03', 'britannia_cannon_c02', 'britannia_cannon_art', 'britannia_flour_bags', 'britannia_flour_stacks', 'britannia_appliance_lifecycle', 'britannia_appliance_performance', 'britannia_baking', 'britannia_baking_bread', 'britannia_baking_chunks', 'britannia_grain_performance', 'britannia_native_baseline', 'britannia_native_fixes', 'britannia_appliance_three_baseline', 'britannia_appliance_three_fixes'].collect {
         layout.buildDirectory.file("generated/gametest/data/${it}/structure/appliance_empty.nbt")
     }
@@ -294,6 +296,8 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
     outputs.file applianceStructure
     outputs.file grainStructure
     outputs.file grainLifecycleStructure
+    outputs.file palmStructure
+    outputs.file palmTier1Structure
     applianceChecks.each { outputs.file it }
     doLast {
         def outputFile = generatedStructure.get().asFile
@@ -308,6 +312,12 @@ tasks.register('generateServiceNpcSpawnGameTestStructure') {
         def grainLifecycleFile = grainLifecycleStructure.get().asFile
         grainLifecycleFile.parentFile.mkdirs()
         grainLifecycleFile.bytes = outputFile.bytes
+        def palmFile = palmStructure.get().asFile
+        palmFile.parentFile.mkdirs()
+        palmFile.bytes = outputFile.bytes
+        def palmTier1File = palmTier1Structure.get().asFile
+        palmTier1File.parentFile.mkdirs()
+        palmTier1File.bytes = outputFile.bytes
         applianceChecks.each {
             def fixture = it.get().asFile
             fixture.parentFile.mkdirs()
@@ -429,6 +439,9 @@ tasks.named('jar', Jar) {
     archiveClassifier = 'thin'
     exclude 'data/britannia_wall_pair/**'
     exclude 'com/seggellion/britannia_mod/gametest/**'
+    exclude 'com/seggellion/britannia_mod/palm/PalmTier0GameTests*'
+    exclude 'com/seggellion/britannia_mod/palm/PalmTier1GameTests*'
+    exclude 'com/seggellion/britannia_mod/palm/PalmTier1Review*'
     exclude 'data/britannia_mod/structure/service_npc_spawn_test_empty.nbt'
     exclude 'data/britannia_edge_fence/**'
     exclude 'data/britannia_edge_fence_lifecycle/**'
@@ -438,6 +451,8 @@ tasks.named('jar', Jar) {
 }
 
 tasks.withType(Jar).configureEach {
+    exclude 'data/britannia_palm_tier0/**'
+    exclude 'data/britannia_palm_tier1/**'
     exclude 'data/britannia_cannon_c08/**'
     exclude 'data/britannia_cannon_c02/**'
     exclude 'data/britannia_cannon_c03/**'
@@ -466,6 +481,9 @@ tasks.withType(Jar).configureEach {
     exclude 'data/britannia_appliance_performance/**'
     exclude 'data/britannia_wall_pair/**'
     exclude 'com/seggellion/britannia_mod/gametest/**'
+    exclude 'com/seggellion/britannia_mod/palm/PalmTier0GameTests*'
+    exclude 'com/seggellion/britannia_mod/palm/PalmTier1GameTests*'
+    exclude 'com/seggellion/britannia_mod/palm/PalmTier1Review*'
     exclude 'data/britannia_mod/structure/service_npc_spawn_test_empty.nbt'
     exclude 'data/britannia_edge_fence/**'
     exclude 'data/britannia_edge_fence_lifecycle/**'

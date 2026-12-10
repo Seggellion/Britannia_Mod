@@ -32,7 +32,8 @@ public final class AxeHarvestRules {
     }
 
     public static boolean isAllowedLogBlock(BlockState state) {
-        return state.is(BlockTags.LOGS)
+        return com.seggellion.britannia_mod.palm.PalmBlocks.isBase(state)
+                || state.is(BlockTags.LOGS)
                 || state.is(ModTags.Blocks.FRUIT_TREE_LOGS)
                 || state.is(ModTags.Blocks.FRUIT_TREE_TRUNKS)
                 || state.is(ModTags.Blocks.FRUIT_TREE_BRANCHES)

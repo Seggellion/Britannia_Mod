@@ -1,0 +1,8 @@
+{
+  "multipart": [
+    {"when":{"facing":"north"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/resting"}},
+    {"when":{"facing":"east"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/resting","y":90}},
+    {"when":{"facing":"south"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/resting","y":180}},
+    {"when":{"facing":"west"},"apply":{"model":"britannia_mod:block/palms/crown_corrections/resting","y":270}}
+  ]
+}

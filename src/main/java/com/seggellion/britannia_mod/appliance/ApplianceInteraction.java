@@ -19,7 +19,7 @@ public final class ApplianceInteraction {
     private ApplianceInteraction() {}
     public static ItemInteractionResult use(Level level,BlockPos pos,Player actor,InteractionHand hand,ItemStack held){
         boolean axe=held.getItem() instanceof AxeItem;
-        boolean tinder=held.is(ApplianceRegistry.TINDER.get()),flint=held.is(Items.FLINT_AND_STEEL);
+        boolean tinder=ApplianceEvents.isFuel(held),flint=held.is(Items.FLINT_AND_STEEL);
         if(!axe&&!tinder&&!flint)return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         if(hand!=InteractionHand.MAIN_HAND)return ItemInteractionResult.SUCCESS;
         if(level.isClientSide)return ItemInteractionResult.SUCCESS;

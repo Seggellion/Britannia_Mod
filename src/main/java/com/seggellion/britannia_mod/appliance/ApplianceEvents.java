@@ -29,6 +29,10 @@ public final class ApplianceEvents {
         if(valid)net.neoforged.neoforge.network.PacketDistributor.sendToServer(new AppliancePlacePayload(event.getPos()));
     }
     public static final TagKey<Item> TINDER_WOOD=TagKey.create(Registries.ITEM,ResourceLocation.fromNamespaceAndPath("britannia_mod","tinder_wood"));
+    static boolean isFuel(ItemStack stack) {
+        return stack.is(ApplianceRegistry.TINDER.get())
+                || stack.is(com.seggellion.britannia_mod.palm.PalmBlocks.PALM_WOOD_LOG.get());
+    }
     public static boolean eligibleWood(ItemStack wood){
         if(!wood.is(TINDER_WOOD))return false;
         if(wood.getItem() instanceof com.seggellion.britannia_mod.item.WeightedWoodItem weighted){
@@ -44,7 +48,7 @@ public final class ApplianceEvents {
         var state=event.getLevel().getBlockState(event.getPos());
         if(!(state.getBlock() instanceof AppliancePartBlock||state.getBlock() instanceof ApplianceChimneyBlock||state.getBlock() instanceof ApplianceFragmentBlock))return;
         Player player=event.getEntity();ItemStack held=player.getItemInHand(event.getHand());
-        boolean control=held.getItem() instanceof AxeItem||held.is(ApplianceRegistry.TINDER.get())||held.is(net.minecraft.world.item.Items.FLINT_AND_STEEL);
+        boolean control=held.getItem() instanceof AxeItem||isFuel(held)||held.is(net.minecraft.world.item.Items.FLINT_AND_STEEL);
         boolean empty=event.getHand()==InteractionHand.MAIN_HAND&&held.isEmpty()&&player.isShiftKeyDown();
         if(!control&&!empty)return;
         event.setCanceled(true);

@@ -1,0 +1,7 @@
+{
+  "parent": "britannia_mod:block/palms/coconut_attached",
+  "textures": {
+    "fruit": "britannia_mod:block/palms/coconut_developing",
+    "particle": "britannia_mod:block/palms/coconut_developing"
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "fruit": "britannia_mod:block/palms/coconut_whole",
+    "particle": "britannia_mod:block/palms/coconut_whole"
+  },
+  "elements": [
+    {
+      "from": [
+        4,
+        7,
+        10.9
+      ],
+      "to": [
+        12,
+        15,
+        11.1
+      ],
+      "faces": {
+        "north": {
+          "texture": "#fruit",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#fruit",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        7.9,
+        7,
+        7
+      ],
+      "to": [
+        8.1,
+        15,
+        15
+      ],
+      "faces": {
+        "west": {
+          "texture": "#fruit",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#fruit",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    }
+  ]
+}

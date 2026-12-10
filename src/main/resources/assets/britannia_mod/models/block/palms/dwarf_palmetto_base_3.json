@@ -1,0 +1,49 @@
+{
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "britannia_mod:block/palms/palmetto_collar_b",
+    "surface": "britannia_mod:block/palms/palmetto_collar_b"
+  },
+  "elements": [
+    {
+      "from": [
+        1,
+        0,
+        7.95
+      ],
+      "to": [
+        15,
+        16,
+        8.05
+      ],
+      "faces": {
+        "north": {
+          "texture": "#surface"
+        },
+        "south": {
+          "texture": "#surface"
+        }
+      }
+    },
+    {
+      "from": [
+        7.95,
+        0,
+        1
+      ],
+      "to": [
+        8.05,
+        16,
+        15
+      ],
+      "faces": {
+        "west": {
+          "texture": "#surface"
+        },
+        "east": {
+          "texture": "#surface"
+        }
+      }
+    }
+  ]
+}

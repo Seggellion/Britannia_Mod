@@ -1,0 +1,12 @@
+{
+  "loader": "neoforge:obj",
+  "model": "britannia_mod:models/block/palms/coconut_crown/outer.obj",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "surface": "britannia_mod:block/palms/coconut_crown_b",
+    "particle": "britannia_mod:block/palms/coconut_crown_b"
+  },
+  "automatic_culling": false,
+  "flip_v": true,
+  "shade_quads": false
+}

@@ -1,0 +1,12 @@
+{
+  "loader": "neoforge:obj",
+  "model": "britannia_mod:models/block/palms/transition/stem_15_enter.obj",
+  "render_type": "minecraft:solid",
+  "automatic_culling": false,
+  "flip_v": true,
+  "shade_quads": true,
+  "textures": {
+    "surface": "britannia_mod:block/palms/coconut_trunk_a",
+    "particle": "britannia_mod:block/palms/coconut_trunk_a"
+  }
+}

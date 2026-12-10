@@ -1,0 +1,28 @@
+newmtl upper
+Kd 1 1 1
+d 1
+map_Kd #upper
+newmtl underside
+Kd 1 1 1
+d 1
+map_Kd #underside
+newmtl stalk
+Kd 1 1 1
+d 1
+map_Kd #stalk
+newmtl bark
+Kd 1 1 1
+d 1
+map_Kd #bark
+newmtl shaft
+Kd 1 1 1
+d 1
+map_Kd #shaft
+newmtl young
+Kd 1 1 1
+d 1
+map_Kd #young
+newmtl mid_bark
+Kd 1 1 1
+d 1
+map_Kd #mid_bark

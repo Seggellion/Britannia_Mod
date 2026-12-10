@@ -240,6 +240,26 @@ public final class ApplianceGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true, batch="appliance-palm-fuel")
+    public static void palmLogsLoadAndBurnThroughBothControllers(GameTestHelper helper) {
+        for (var variant : List.of(ApplianceVariant.COBBLESTONE_FIREPLACE, ApplianceVariant.COBBLESTONE_OVEN)) {
+            try (Fixture f = new Fixture(helper)) {
+                var e = f.install(variant, Direction.NORTH);
+                var root = controller(f, e);
+                var log = new ItemStack(com.seggellion.britannia_mod.palm.PalmBlocks.PALM_WOOD_LOG.get(), 2);
+                check(com.seggellion.britannia_mod.appliance.ApplianceEvents.eligibleWood(log), "palm wood must join the normal tinder wood tag");
+                f.click(f.owner, e.root, log);
+                check(log.getCount() == 1 && root.fuel.queuedTinder() == 1, variant + " must consume one palm log");
+                f.click(f.owner, e.root, new ItemStack(Items.FLINT_AND_STEEL));
+                check(root.fuel.ignited() && root.fuel.queuedTinder() == 0
+                        && root.fuel.currentFuelTicks() == ApplianceFuel.TICKS_PER_TINDER, variant + " must ignite the palm fuel unit");
+                root.fuel.tick(true);
+                check(root.fuel.currentFuelTicks() == ApplianceFuel.TICKS_PER_TINDER - 1, variant + " must burn the unit");
+            }
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 100, skyAccess = true, batch="appliance-lit-content")
     public static void realOvenCavityKeepsDistinctPlayerPlacedBlocksAndRefusesOccupiedTeardown(GameTestHelper helper) {
         for(var variant:List.of(ApplianceVariant.COBBLESTONE_OVEN,ApplianceVariant.SANDSTONE_OVEN))

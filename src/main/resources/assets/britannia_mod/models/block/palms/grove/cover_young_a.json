@@ -1,0 +1,12 @@
+{
+  "loader": "neoforge:obj",
+  "model": "britannia_mod:models/block/palms/grove/cover_young.obj",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "surface": "britannia_mod:block/palms/coconut_grove_a",
+    "particle": "britannia_mod:block/palms/coconut_grove_a"
+  },
+  "automatic_culling": false,
+  "flip_v": true,
+  "shade_quads": false
+}

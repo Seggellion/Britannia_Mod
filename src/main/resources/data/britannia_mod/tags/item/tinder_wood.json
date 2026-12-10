@@ -1,4 +1,4 @@
 {
   "replace": false,
-  "values": ["#minecraft:logs_that_burn", "britannia_mod:weighted_wood_item"]
+  "values": ["#minecraft:logs_that_burn", "britannia_mod:weighted_wood_item", "britannia_mod:palm_wood_log"]
 }

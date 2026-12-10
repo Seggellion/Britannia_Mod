@@ -1,0 +1,4 @@
+newmtl crown
+Kd 1 1 1
+d 1
+map_Kd #surface

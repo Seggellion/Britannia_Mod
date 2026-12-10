@@ -1,0 +1,13 @@
+{
+  "loader": "neoforge:obj",
+  "model": "britannia_mod:models/block/palms/crown_corrections/previous_ripe.obj",
+  "render_type": "minecraft:cutout",
+  "automatic_culling": false,
+  "flip_v": true,
+  "shade_quads": true,
+  "textures": {
+    "surface": "britannia_mod:block/palms/coconut_husk_ripe",
+    "particle": "britannia_mod:block/palms/coconut_husk_ripe",
+    "petiole": "britannia_mod:block/palms/palmetto_petiole"
+  }
+}
