@@ -83,6 +83,27 @@ SOLITAIRE_INNER = ((17, 0, .78, -.25), (143, 0, .68, .23),
 SOLITAIRE_LIFT = {2: (0, 0, .03, .23, .28, .25, .12), 3: (0, 0, .11, .15, .11, 0, -.21)}
 SOLITAIRE_FEATHER = (1.32, 1.16, .76, .20)
 
+# Two intermediate leaves rise into the base of King Alexander's central spray.
+# The longer shoulders remain lower, with a continuous leaflet surface through the bend.
+KING_MIDDLE_CURVES = (
+    ((0, .13, .32, .56, .77, .93, 1), (0, .31, .70, .94, .97, .78, .41)),
+    ((0, .17, .35, .57, .76, .92, 1), (0, .24, .57, .74, .74, .60, .29)),
+)
+KING_SHOULDER_CURVE = (CURVES[1][0], (0, .27, .53, .73, .69, .44, .16))
+KING_UPPER_FEATHER = (1.42, 1.04, .75, .09)
+KING_MIDDLE_FEATHER = (1.87, 1.13, .72, .12)
+KING_SHOULDER_FEATHER = (1.61, 1.07, .80, .07)
+# The shorter outer sections turn down sooner and finish closer to the shaft.
+KING_LOWER_CURVES = {
+    3: ((0, .18, .43, .66, .83, .95, .98), (0, .19, .29, .10, -.55, -1.45, -2.23)),
+    4: ((0, .21, .49, .72, .87, .91, .90), (0, .19, .21, -.18, -.84, -1.53, -2.05)),
+}
+KING_LOWER_FEATHERS = {
+    3: (1.73, 1.13, .80, -.19),
+    4: (1.76, 1.17, .83, -.23),
+}
+KING_STEM_RADIUS = .123
+
 
 def frond(mesh, profile, origin, bearing, age, scale, roll, *, curve=None, feather=None):
     horizontal, vertical = CURVES[age] if curve is None else curve
@@ -161,7 +182,23 @@ def crown(mesh, species, profile, form, study):
                   for i in range(profile.inner)]
     for i, (angle, age, scale, roll) in enumerate(leaves):
         heel = point(origin, radians(angle), profile.radius*.42, .021*(i%3), 0)
-        frond(mesh, profile, heel, angle, age, scale, roll)
+        curve, feather = None, None
+        if species == KING and not study:
+            if form == 2:
+                if i < profile.upright:
+                    feather = KING_UPPER_FEATHER
+                else:
+                    curve = KING_MIDDLE_CURVES[i - profile.upright]
+                    feather = KING_MIDDLE_FEATHER
+                    roll *= 1.3
+            elif form in KING_LOWER_CURVES:
+                if age == 1:
+                    curve, feather = KING_SHOULDER_CURVE, KING_SHOULDER_FEATHER
+                else:
+                    curve = KING_LOWER_CURVES[form]
+                    feather = KING_LOWER_FEATHERS[form]
+                    roll *= 1.65
+        frond(mesh, profile, heel, angle, age, scale, roll, curve=curve, feather=feather)
 
 
 def generate_mature_arches(assets, species):
@@ -216,12 +253,20 @@ def generate_mature_arches(assets, species):
 def trunk(mesh, species, profile, form, base):
     r = profile.radius
     shaft = not base and form == 5
+    king_woody_form = species == KING and (form >= 3 if base else form in (0, 1, 5))
+    if king_woody_form:
+        r = KING_STEM_RADIUS
     if shaft:
         radius = r * (.96 if species == ROYAL else .92)
         if species == ROYAL:
             rings = ((r,0),(r*1.03,.13),(r*.88,.65),(r*.78,1.018))
+        elif species == KING:
+            # The lower collar fits the bark course and the top supports the existing petioles.
+            rings = ((r,0),(r,.12),(r*.94,.72),(r*.88,1.018))
         else:
             rings = ((r,0),(radius,.12),(radius*.88,.72),(radius*.77,1.018))
+    elif base and king_woody_form:
+        rings = ((r*1.50,0),(r*1.22,.23),(r,1))
     elif base:
         rings = ((r*1.15,0), (r*.65,.235)) if form < 3 else (
             (r*(1.40 if species == ROYAL else 1.20),0),(r*1.10,.23),(r,1))
