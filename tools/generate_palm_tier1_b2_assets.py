@@ -27,6 +27,18 @@ PAUROTIS_CROWN = (
     (91, 16, 1.08, 19, .52), (153, 47, .94, -11, .38),
     (216, -24, 1.06, 17, .59), (293, -32, .96, -19, .55),
 )
+MEDITERRANEAN_LEADER = (
+    # Bearing, pitch, blade scale, roll and petiole length.
+    (-30, 56, 1.02, -12, .34), (42, 37, 1.10, 15, .42),
+    (109, 22, 1.16, -16, .48), (172, -28, 1.06, 19, .51),
+    (239, -34, 1.04, -15, .45), (298, 9, 1.12, 23, .47),
+)
+MEDITERRANEAN_SIDE = (
+    (-66, 36, 1.08, -21, .39), (-19, 48, .91, 11, .32),
+    (63, 13, 1.07, 22, .42), (128, -23, .98, -16, .37),
+    # Bank the inward fan toward the next crown and bring the older blade across its own cane.
+    (154, 38, 1.23, 44, .56), (68, -36, 1.02, 28, .28),
+)
 
 
 def point(origin, bearing, radial, height, width):
@@ -298,6 +310,19 @@ def trunk(mesh, species, form, base=False):
     twig(mesh, (.5,-seam,.5-lower), (.5,1+seam,.5-upper), radius, radius*(.90 if form == 1 else 1))
 
 
+def mediterranean_crown(mesh, form):
+    # The inclined stems end farther out with each added course.
+    side_shoot = form in (3, 4)
+    hub = (.5, -.04, {3: .33, 4: .16}.get(form, .5))
+    layout = MEDITERRANEAN_SIDE if side_shoot else MEDITERRANEAN_LEADER
+    turn = 12 if form == 4 else 18 if form == 5 else 0
+    for index, (angle, pitch, scale, roll, stalk) in enumerate(layout):
+        # Small insertion offsets keep the petioles grouped at their own stem tip.
+        origin = point(hub, radians(angle + turn), .028, .022 * sin(index * 2.4), 0)
+        fan(mesh, MED, origin, angle + turn, scale, pitch, roll,
+            stalk_span=stalk, opening_degrees=65 if pitch > 45 else 72)
+
+
 def crown(mesh, species, form):
     if species == NEEDLE:
         needle_crown(mesh, form)
@@ -305,14 +330,15 @@ def crown(mesh, species, form):
     if species == SAW:
         saw_crown(mesh, form)
         return
+    if species == MED and form >= 2:
+        mediterranean_crown(mesh, form)
+        return
     origin = (.5, -.04, .5)
     if species == PAUROTIS and form in (2, 5):
         offset = 18 if form == 5 else 0
         for bearing, pitch, scale, roll, stalk in PAUROTIS_CROWN:
             fan(mesh, species, origin, bearing+offset, scale, pitch, roll, stalk_span=stalk)
         return
-    if species == MED and form in (3,4):
-        origin = (.5,-.04,.33 if form == 3 else .16)
     scale = .67 if form == 0 else .87 if form == 1 else 1
     if form == 0:
         layout = ((12, 38, 1),)
@@ -320,8 +346,6 @@ def crown(mesh, species, form):
         layout = ((-38, 26, .92), (47, 45, 1))
     elif species == LADY:
         layout = ((-67,-13,1.12), (16,34,1.02), (82,-19,1.06), (151,29,.99), (219,-9,1.08), (286,11,.98))
-    elif species == MED:
-        layout = ((-43,12,1), (28,48,1), (101,7,.91), (162,51,.94), (230,27,.96))
     else:
         layout = ((-41,22,1), (31,62,.91), (92,12,1), (151,45,.94), (223,11,.93), (287,42,.87))
     rolls = (21, -20, 28, -18, 10, -15) if species == LADY else (12, -18, 20, -12, 5, -15)
