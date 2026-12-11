@@ -1,0 +1,32 @@
+newmtl upper
+Kd 1 1 1
+d 1
+map_Kd #upper
+newmtl underside
+Kd 1 1 1
+d 1
+map_Kd #underside
+newmtl stalk
+Kd 1 1 1
+d 1
+map_Kd #stalk
+newmtl bark
+Kd 1 1 1
+d 1
+map_Kd #bark
+newmtl boot_worn
+Kd 1 1 1
+d 1
+map_Kd #boot_worn
+newmtl boot_fresh
+Kd 1 1 1
+d 1
+map_Kd #boot_fresh
+newmtl boot_shadow
+Kd 1 1 1
+d 1
+map_Kd #boot_shadow
+newmtl boot_rim
+Kd 1 1 1
+d 1
+map_Kd #boot_rim
