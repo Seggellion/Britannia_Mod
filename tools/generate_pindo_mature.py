@@ -109,6 +109,11 @@ def crown(mesh, wide):
             if layer > 0:
                 reach *= 1.075
             height = rng.uniform(.85, 1.00) if layer < 2 else rng.uniform(.87,1.06)
+            # A few older feathers descend nearer the shaft. The full outer
+            # returns remain between them to carry the broad shoulder.
+            if layer == 2 and index in (1,4,7,9):
+                reach *= .83 + .035*(index%3)
+                height *= 1.18 + .025*(index%2)
             frond(mesh,bearing,grade,reach,height, rng.uniform(.90,1.10), rng.uniform(-.22,.22), origin,index)
     return sum(map(len,ranks))
 
@@ -133,21 +138,25 @@ def stem(mesh, course, collar=False):
     # Alternate both phyllotaxis and wear through the joins. Boots can extend
     # into the next visual course. They never create woody or leaf claims.
     rng = Random(12949 + 193*course)
-    for index in range(12):
-        bearing = radians(137.508*(course*12+index)+rng.uniform(-12,12))
-        y = .018 + index*.083 + rng.uniform(-.049,.049)
+    boots = 16
+    for index in range(boots):
+        bearing = radians(137.508*(course*boots+index)+rng.uniform(-10,10))
+        y = .014 + index/boots + rng.uniform(-.040,.040)
         if not course:
             y = max(.086,y)
-        side = rng.uniform(.113,.159)
-        drop = rng.uniform(.16,.24)
-        front = rng.uniform(.385,.439) + (.019 if collar else 0)
-        height = rng.uniform(.072,.159) + (.016 if collar else 0)
+        side = rng.uniform(.133,.176)
+        drop = rng.uniform(.21,.31)
+        front = rng.uniform(.424,.473) + (.018 if collar else 0)
+        height = rng.uniform(.096,.182) + (.016 if collar else 0)
         tilt = rng.uniform(-.085,.085)
         def surface(r, dy, u):
             return point((.5,y,.5), bearing, r, dy+u*tilt, u)
         heel = surface(low*.97, -min(y,drop), 0)
         left = surface((low+high)*.50,-.041,-side)
         right = surface((low+high)*.50,-.035,side*.88)
+        knee_left = surface(front-.080, -.080, -side*.69)
+        knee_center = surface(front-.038, -.109, side*.01)
+        knee_right = surface(front-.078, -.061, side*.73)
         lip_left = surface(front-.045,height*.72,-side*.62)
         lip_center = surface(front,height*.95,side*.05)
         lip_right = surface(front-.027,height*.66,side*.74)
@@ -155,11 +164,14 @@ def stem(mesh, course, collar=False):
         fresh = (collar and index > 2) or (course >= 3 and index % 4 == 1)
         material = "boot_fresh" if fresh else "boot_worn"
         mesh.lines.append("usemtl "+material)
-        mesh.face([heel,left,lip_left,lip_center],"stalk",coordinates=((.48,0),(0,.26),(.12,.87),(.55,1)))
-        mesh.face([heel,lip_center,lip_right,right],"stalk",coordinates=((.48,0),(.55,1),(.92,.86),(.99,.25)))
+        mesh.face([heel,left,knee_left,knee_center], "stalk", coordinates=((.48,0),(0,.26),(.12,.40),(.55,.48)))
+        mesh.face([heel,knee_center,knee_right,right], "stalk", coordinates=((.48,0),(.55,.48),(.92,.40),(.99,.25)))
+        mesh.face([knee_center,knee_left,lip_left,lip_center], "stalk", coordinates=((.55,.48),(.12,.40),(.12,.87),(.55,1)))
+        mesh.face([knee_center,lip_center,lip_right,knee_right], "stalk", coordinates=((.55,.48),(.55,1),(.92,.86),(.92,.40)))
         mesh.lines.append("usemtl boot_shadow")
-        mesh.face([left,socket,lip_center,lip_left],"stalk",coordinates=((0,.18),(.43,1),(.60,.7),(.12,.32)))
-        mesh.face([right,lip_right,lip_center,socket],"stalk",coordinates=((.9,0),(.93,.54),(.49,.74),(.40,1)))
+        mesh.face([left,socket,lip_left,knee_left], "stalk", coordinates=((0,.18),(.43,1),(.12,.86),(.12,.40)))
+        mesh.face([right,knee_right,lip_right,socket], "stalk", coordinates=((.9,0),(.92,.40),(.93,.86),(.40,1)))
+        mesh.face([socket,lip_right,lip_center,lip_left], "stalk", coordinates=((.5,1),(.92,.86),(.55,.74),(.12,.86)))
         mesh.lines.append("usemtl boot_rim")
         mesh.face([lip_left,lip_center,lip_right],"stalk",coordinates=((0,.79),(.5,.94),(1,.76)))
 
