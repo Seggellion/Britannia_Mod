@@ -83,6 +83,12 @@ ROEBELENII_RISING_SHOULDERS = {
     (4,False): (0,.46,.88,1.26,1.49,.94,-.38),
     (4,True): (0,.55,1.10,1.57,1.00,.37,-.45),
 }
+# The rear feather rises inside the crests. Its shorter oblique neighbor
+# overlaps the center at a lower elevation and leaves openings at the tips.
+ROEBELENII_INNER_LAYERS = {
+    2: (-22, -.12, .50, ((0,.14,.36,.61,.91,1.04,1.11), (0,.51,.93,1.37,1.72,1.58,1.02), .86)),
+    3: (76, .22, .53, ((0,.16,.37,.57,.78,.91,1.04), (0,.41,.87,1.27,1.52,1.45,.79), .86)),
+}
 # Medjool's upright center, high shoulders and curled older fronds.
 # Each tuple supplies the normalized reach, lift and radial scale of one rank.
 MEDJOOL_MATURE_CURVES = (
@@ -272,6 +278,9 @@ def emit_shaggy_roebelenii(assets):
         if outer:
             leaves = ROEBELENII_SHOULDER_TURN if alternate else ROEBELENII_SHOULDER
         for index, (bearing, rank, size, roll) in enumerate(leaves):
+            inner = None if outer else ROEBELENII_INNER_LAYERS.get(index)
+            if inner is not None:
+                bearing, roll, pinna, inner_curve = inner
             if form in (2,4):
                 bearing += 8 if outer else 13
                 size *= .94
@@ -285,6 +294,9 @@ def emit_shaggy_roebelenii(assets):
                 curve = ROEBELENII_RISING_HEART[index]
                 if rank == 0:
                     blade = young_arch_profile
+            if inner is not None:
+                curve = inner_curve
+                blade = replace(blade, pinna=pinna)
             frond(mesh,ROEBELENII,blade,heel,bearing,min(rank,2),size,roll,
                   mature_curve=curve,pendant=(0,.47,.89,.72)[rank])
         write_mesh(models,name,mesh)
