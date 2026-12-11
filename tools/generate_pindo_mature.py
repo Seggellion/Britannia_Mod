@@ -15,12 +15,12 @@ from generate_palm_tier1_habit_assets import CrownMesh
 
 PINDO = "pindo_palm"
 SURFACES = {
-    "upper": (130, 149, 119),
-    "underside": (154, 166, 138),
+    "upper": (140, 157, 130),
+    "underside": (160, 173, 146),
     "stalk": (148, 153, 108),
     "bark": (116, 107, 94),
     "boot_worn": (130, 118, 101),
-    "boot_fresh": (149, 130, 102),
+    "boot_fresh": (153, 132, 103),
     "boot_shadow": (99, 88, 72),
     "boot_rim": (166, 147, 120),
 }
@@ -49,8 +49,9 @@ def frond(mesh, bearing, grade, length, height, spread, roll, origin, seed):
         return point(origin, angle, length*interpolate(forward,t), height*interpolate(lift,t), roll*sin(pi*t))
 
     mesh.lines.append("usemtl stalk")
+    rib_radius = .039 if grade < 3 else .045
     for a, b in zip(STEPS, STEPS[1:]):
-        twig(mesh, rib(a), rib(b), .038*(1-a)+.002, .038*(1-b)+.002)
+        twig(mesh, rib(a), rib(b), rib_radius*(1-a)+.003, rib_radius*(1-b)+.003)
 
     # Start both rows on the rachis. Their proximal halves lift into a V in
     # the local leaf plane before the thin distal halves turn down.
@@ -59,9 +60,12 @@ def frond(mesh, bearing, grade, length, height, spread, roll, origin, seed):
         for side in (-1, 1):
             s = (i + (.26 if side > 0 else 0)) / row_pairs
             t = .225 + .73*s
-            envelope = sin(pi*(.10+.87*s))**.77
+            taper = .82 if grade < 3 else .77
+            envelope = sin(pi*(.10+taper*s))**.77
             variation = 1 + .085*sin(i*2.41 + seed + side)
-            reach = spread*(.17+.49*envelope)*variation
+            reach = spread*(.15+.54*envelope)*variation
+            if grade >= 3:
+                reach *= 1.05 + .14*sin(pi*s)
             start = rib(t)
             ahead = rib(min(1, t+.026))
             dx,dy,dz = (b-a for a,b in zip(start,ahead))
@@ -74,7 +78,9 @@ def frond(mesh, bearing, grade, length, height, spread, roll, origin, seed):
             up=(-sin(angle)*dy/slope, horizontal/slope, cos(angle)*dy/slope)
             row_lift = reach*(.39 + side*roll*.37 + .046*sin(i*.81 + seed))
             droop = reach*(.36 if grade < 3 else .49)
-            width = (.024+.055*envelope)*spread*(1-.24*s)
+            width = (.027+.069*envelope)*spread*(1-.21*s)
+            if grade >= 3:
+                width *= 1.19 - .11*s
 
             def offset(extend, rise, travel):
                 return tuple(a+u*extend+v*rise+w*travel for a,u,v,w in zip(start,across,up,direction))
@@ -100,6 +106,8 @@ def crown(mesh, wide):
             origin = point((.5,-.055,.5), radians(bearing), .095+.029*layer,
                            (.12-.073*layer) + rng.uniform(-.058,.071), 0)
             reach = rng.uniform(.91,1.03) * (1 if wide else .954)
+            if layer > 0:
+                reach *= 1.075
             height = rng.uniform(.85, 1.00) if layer < 2 else rng.uniform(.87,1.06)
             frond(mesh,bearing,grade,reach,height, rng.uniform(.90,1.10), rng.uniform(-.22,.22), origin,index)
     return sum(map(len,ranks))
@@ -130,9 +138,9 @@ def stem(mesh, course, collar=False):
         y = .018 + index*.083 + rng.uniform(-.049,.049)
         if not course:
             y = max(.086,y)
-        side = rng.uniform(.104,.148)
-        drop = rng.uniform(.14,.22)
-        front = rng.uniform(.374,.424) + (.026 if collar else 0)
+        side = rng.uniform(.113,.159)
+        drop = rng.uniform(.16,.24)
+        front = rng.uniform(.385,.439) + (.019 if collar else 0)
         height = rng.uniform(.072,.159) + (.016 if collar else 0)
         tilt = rng.uniform(-.085,.085)
         def surface(r, dy, u):
@@ -144,7 +152,8 @@ def stem(mesh, course, collar=False):
         lip_center = surface(front,height*.95,side*.05)
         lip_right = surface(front-.027,height*.66,side*.74)
         socket = surface(high*.86,height+.026,0)
-        material = "boot_fresh" if collar and index>2 or course>=3 and index%4==1 else "boot_worn"
+        fresh = (collar and index > 2) or (course >= 3 and index % 4 == 1)
+        material = "boot_fresh" if fresh else "boot_worn"
         mesh.lines.append("usemtl "+material)
         mesh.face([heel,left,lip_left,lip_center],"stalk",coordinates=((.48,0),(0,.26),(.12,.87),(.55,1)))
         mesh.face([heel,lip_center,lip_right,right],"stalk",coordinates=((.48,0),(.55,1),(.92,.86),(.99,.25)))
