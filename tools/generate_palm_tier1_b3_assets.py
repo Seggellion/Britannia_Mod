@@ -1,6 +1,6 @@
 """Generate the six B3 solitary fan palettes, connected blades and sectional models."""
 from argparse import ArgumentParser
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import cos, pi, radians, sin
 from pathlib import Path
 from random import Random
@@ -27,7 +27,7 @@ class Fan:
 
 
 @dataclass(frozen=True)
-class ChineseFanPose:
+class FanBladePose:
     turn: int
     blade_pitch: int
     split: float
@@ -119,7 +119,7 @@ FANS = {
 SURFACES = ("upper", "underside", "stalk", "bark", "old_leaf")
 
 
-def blade(mesh, profile, origin, bearing, pitch, roll, size, old=False, *, pose=None):
+def blade(mesh, profile, origin, bearing, pitch, roll, size, old=False, *, pose=None, rays=None):
     """The blade starts at the exact end of a two-run petiole."""
     angle, slope = radians(bearing), radians(pitch)
     first_run = profile.stalk * size
@@ -128,7 +128,7 @@ def blade(mesh, profile, origin, bearing, pitch, roll, size, old=False, *, pose=
     mesh.lines.append("usemtl stalk")
     twig(mesh, origin, elbow, .032*size, .023*size)
     twig(mesh, elbow, hub, .023*size, .015*size)
-    count = 15 if profile.droop > .7 else 13
+    count = rays if rays is not None else (15 if profile.droop > .7 else 13)
     spread = radians(profile.opening)
     step = 2 * spread / count
     length = profile.blade * size
@@ -269,24 +269,144 @@ def chinese_mature_crown(mesh, profile, form):
         # The persisted outer cells repeat this pair around the shared trunk.
         # Let one open toward the shoulder and one fall under it.
         poses = (
-            (-22, 24, -22, 1.03, ChineseFanPose(-11, 30, .68, .62, .82)),
-            (21, 8, 19, .85, ChineseFanPose(13, -19, .60, .55, .92)),
+            (-22, 24, -22, 1.03, FanBladePose(-11, 30, .68, .62, .82)),
+            (21, 8, 19, .85, FanBladePose(13, -19, .60, .55, .92)),
         ) if form == 3 else (
-            (-34, 14, -13, 1.07, ChineseFanPose(9, 19, .66, .57, 1.00)),
-            (17, 26, 26, .94, ChineseFanPose(-7, 34, .70, .68, .74)),
+            (-34, 14, -13, 1.07, FanBladePose(9, 19, .66, .57, 1.00)),
+            (17, 26, 26, .94, FanBladePose(-7, 34, .70, .68, .74)),
         )
         socket, inset, lift = (.5,-.02,1.5), .65, 0
     else:
         poses = (
-            (-8, 58, -18, .69, ChineseFanPose(-12, 48, .72, .68, .58)),
-            (108, 47, 22, .82, ChineseFanPose(12, 37, .67, .59, .80)),
-            (218, 61, -10, .73, ChineseFanPose(-9, 52, .70, .64, .64)),
-            (166, 48, 15, .80, ChineseFanPose(15, 41, .67, .61, .77)),
+            (-8, 58, -18, .69, FanBladePose(-12, 48, .72, .68, .58)),
+            (108, 47, 22, .82, FanBladePose(12, 37, .67, .59, .80)),
+            (218, 61, -10, .73, FanBladePose(-9, 52, .70, .64, .64)),
+            (166, 48, 15, .80, FanBladePose(15, 41, .67, .61, .77)),
         )
         socket, inset, lift = (.5,.025,.5), .48, .05
     for bearing, pitch, roll, size, pose in poses:
         origin = point(socket, radians(bearing), profile.radius*inset, lift, 0)
         blade(mesh, profile, origin, bearing+pose.turn, pitch, roll, size, pose=pose)
+
+
+# Bearing, stalk pitch, blade pitch, roll, scale, split, onset, droop.
+THATCH_EARLY_FANS = (
+    (-26, 67, 57, -12, .35, .42, .63, .13),
+    (92, 43, 34, 21, .35, .33, .57, .24),
+    (191, 55, 46, -16, .34, .43, .62, .17),
+)
+THATCH_LOW_ROSETTE = (
+    (-22, 71, 59, -10, .54, .61, .62, .27),
+    (75, 39, 25, 22, .66, .61, .57, .38),
+    (170, 56, 43, -21, .60, .63, .57, .35),
+    (260, 32, 11, -10, .65, .57, .56, .43),
+)
+THATCH_YOUNG_CROWN = (
+    (-42, 64, 56, -12, .71, .61, .59, .32),
+    (40, 48, 36, 13, .81, .62, .56, .40),
+    (117, 31, 22, -19, .85, .58, .54, .52),
+    (197, 55, 49, 24, .74, .61, .59, .32),
+    (277, 27, 16, -24, .82, .57, .53, .50),
+)
+THATCH_MATURE_CENTER = (
+    (-14, 72, 63, -12, .80, .61, .62, .32),
+    (78, 56, 49, 24, .83, .60, .55, .45),
+    (165, 68, 59, -18, .82, .63, .63, .34),
+    (255, 49, 32, 16, .90, .59, .55, .39),
+)
+THATCH_MATURE_OUTER = {
+    3: (
+        (-20, 18, 24, -34, 1.06, .62, .57, .51),
+        (28, -15, -32, 27, .92, .57, .48, .81),
+    ),
+    4: (
+        (16, 31, 23, 22, 1.02, .59, .62, .53),
+        (-32, -9, -33, -32, 1.00, .60, .51, .92),
+        (45, -7, 3, 22, .82, .58, .48, .68),
+    ),
+}
+# Two different shoulder overlaps turn with the saved center facing. These
+# sections are used only above an adult base, so forms shared with young palms
+# keep the selected meshes.
+THATCH_ADULT_SHOULDERS = (
+    ("adult_leaf_3_counter", 3, 0, (-17, 5, 31, -51, 1.06, .62, .57, .60)),
+    ("adult_leaf_4_clock", 4, 2, (35, -13, 19, 24, .88, .59, .52, .65)),
+    ("adult_leaf_4_counter", 4, 0, (11, 13, 25, 37, 1.02, .59, .59, .56)),
+    ("adult_leaf_3_rear", 3, 0, (-18, 6, 17, -36, 1.02, .62, .56, .52)),
+)
+
+
+def thatch_fan(mesh, profile, socket, pose, rays=13):
+    bearing, petiole, pitch, roll, size, split, bend, drop = pose
+    origin = point(socket, radians(bearing), profile.radius*.55, 0, 0)
+    blade(mesh, profile, origin, bearing, petiole, roll, size,
+          pose=FanBladePose(0,pitch,split,bend,drop), rays=rays)
+
+
+def thatch_seedling(mesh, profile, form):
+    # A young nursery specimen retains paired folds low on the shoot.
+    # The central spear opens to a small palmate fan in the next form.
+    narrow = replace(profile, opening=32, blade=1.64, stalk=.56, costa=.09)
+    for index,pose in enumerate(THATCH_EARLY_FANS[:form+2]):
+        if index == 0 and form == 0:
+            thatch_fan(mesh, replace(narrow, opening=16), (.5,.105,.5), pose, rays=1)
+        elif index == 0:
+            thatch_fan(mesh, replace(narrow, opening=54), (.5,.12,.5), pose, rays=5)
+        else:
+            thatch_fan(mesh, narrow, (.5,.105,.5), pose, rays=2)
+
+
+def thatch_retained(mesh, profile, socket, bearing, reach, length):
+    # A folded remnant starts at the leaf ring. Its divided, twisted ends
+    # occupy a narrow area and leave sky between the older live fans.
+    azimuth = radians(bearing)
+    root = point(socket, azimuth, profile.radius*.8, -.095, 0)
+    hub = point(root, azimuth, reach*.74, -length*.25, 0)
+    mesh.lines.append("usemtl old_leaf")
+    twig(mesh, root, hub, .020, .012)
+    for ray in range(5):
+        spread = (ray-2)*.094
+        bend = point(hub, azimuth, reach*.72, -length*(.31+.04*ray), spread)
+        tip = point(hub, azimuth, reach*(.35+.08*(ray%3)), -length*(.73-.045*abs(ray-2)),
+                    spread*1.27+.034*sin(ray*2.3))
+        fold = .047+.007*(ray%3)
+        left = point(bend, azimuth, 0, -.019, -fold)
+        right = point(bend, azimuth, 0, .014, fold)
+        uv = ((.50,.94),(.13,.45),(.50,.06),(.87,.45))
+        for face, mapping in (([hub,left,tip,right],uv),([right,tip,left,hub],uv[::-1])):
+            mesh.face(face,"stalk",coordinates=mapping)
+
+
+def thatch_outer_crown(mesh, profile, form, poses):
+    for pose in poses:
+        thatch_fan(mesh, profile, (.5,-.08 if pose[1]>0 else -.20,1.5), pose)
+    if form == 3:
+        thatch_retained(mesh, profile, (.5,0,1.5), 7, .32, 1.10)
+    else:
+        thatch_retained(mesh, profile, (.5,0,1.5), -11, .45, 1.27)
+
+
+def thatch_crown(mesh, profile, form):
+    if form == 0:
+        # The leaf block is already one course above the root. Its rosette
+        # reaches down into the compact base and keeps the original claim.
+        for pose in THATCH_LOW_ROSETTE:
+            thatch_fan(mesh, profile, (.5,-.70,.5), pose, rays=11)
+    elif form == 1:
+        # This mesh serves both the first raised juvenile and the first trunk
+        # form. The tapered sleeve sits inside a woody course when one exists.
+        mesh.lines.append("usemtl bark")
+        twig(mesh,(.5,-.75,.5),(.5,-.36,.5),.071,.063)
+        for pose in THATCH_YOUNG_CROWN:
+            thatch_fan(mesh, profile, (.5,-.36,.5), pose, rays=11)
+    elif form in THATCH_MATURE_OUTER:
+        thatch_outer_crown(mesh, profile, form, THATCH_MATURE_OUTER[form])
+    else:
+        socket = (.5,.04,.5)
+        for pose in THATCH_MATURE_CENTER:
+            thatch_fan(mesh, profile, socket, pose)
+        if form == 5:
+            thatch_fan(mesh, profile, (.5,-.03,.5), (318, 47, 33, -17, .77, .62, .57, .35))
 
 
 def crown(mesh, profile, form, single=False, overlap=False):
@@ -295,6 +415,8 @@ def crown(mesh, profile, form, single=False, overlap=False):
     elif overlap:
         blade(mesh, profile, (.5,.13,.5), 22, profile.pitch, -14, .91, True)
         blade(mesh, profile, (.56,.09,.54), -25, profile.pitch-11, 15, .86, True)
+    elif profile is FANS[THATCH]:
+        thatch_crown(mesh, profile, form)
     elif profile is FANS[CHINESE] and form >= 3:
         chinese_mature_crown(mesh, profile, form)
     elif form in (3, 4):
@@ -336,8 +458,11 @@ def stem(mesh, species, profile, form, base):
     rings = ((radius*(1.52 if species==MEXICAN else 1.26),0),
              (radius*1.10,.28),(radius,1)) if base else (
              (radius,0),(radius*(1.12 if species==MEXICAN and form==2 else 1),.27),(radius,1))
-    if base and form < 2:
-        rings = ((radius*.87,0),(radius*.75,.13),(radius*.54,.20))
+    if base and species == THATCH and form == 2:
+        rings = ((radius*1.13,0),(radius,.12),(radius*.83,.31))
+    elif base and form < 2:
+        rings = ((radius*.65,0),(radius*.58,.08),(radius*.52,.13)) if species == THATCH else (
+            (radius*.87,0),(radius*.75,.13),(radius*.54,.20))
     mesh.lines.append("usemtl bark")
     # Full height UV wraps use the same texel pattern and radius at repeated joins.
     for (r0,y0),(r1,y1) in zip(rings,rings[1:]):
@@ -346,13 +471,18 @@ def stem(mesh, species, profile, form, base):
             j=(i+1)%8
             mesh.face([low[j],low[i],high[i],high[j]],"stalk",
                       coordinates=(( (i+1)/8,y0),(i/8,y0),(i/8,y1),((i+1)/8,y1)))
-    if base and form < 2:
+    if base and (form < 2 or (species == THATCH and form == 2)):
         mesh.lines.append("usemtl bark")
-        cap = ring(rings[-1][0],rings[-1][1])
+        cap_y = rings[-1][1]
+        cap = ring(rings[-1][0],cap_y)
         for i in range(0,8,2):
-            mesh.face([(.5,.20,.5),cap[(i+2)%8],cap[(i+1)%8],cap[i]],"stalk")
-        for angle,pitch,scale,roll in ((-26,58,.35,-10),(68,48,.3,15),(193,52,.35,-13))[:form+2]:
-            blade(mesh,profile,(.5,.17,.5),angle,pitch,roll,scale)
+            mesh.face([(.5,cap_y,.5),cap[(i+2)%8],cap[(i+1)%8],cap[i]],"stalk")
+        if species == THATCH:
+            if form < 2:
+                thatch_seedling(mesh, profile, form)
+        else:
+            for angle,pitch,scale,roll in ((-26,58,.35,-10),(68,48,.3,15),(193,52,.35,-13))[:form+2]:
+                blade(mesh,profile,(.5,.17,.5),angle,pitch,roll,scale)
     elif (species==SABAL and form==2 and not base) or (species==SABAL and base and form==3):
         mesh.lines.append("usemtl old_leaf")
         for tier in range(3):
@@ -531,6 +661,18 @@ def generate(assets, neutral, studies):
                         emit(models/f"{oriented}.json", model)
                         variants[f"draped=true,facing={facing},form={form}"] = {"model":f"{root}/{oriented}"}
             emit(assets/"blockstates"/f"{species}_{role}.json",{"variants":variants})
+        if species == THATCH:
+            for name, form, fan, pose in THATCH_ADULT_SHOULDERS:
+                poses = list(THATCH_MATURE_OUTER[form])
+                poses[fan] = pose
+                mesh = CrownMesh(name)
+                thatch_outer_crown(mesh, profile, form, poses)
+                write_mesh(models,name,mesh)
+                for facing,angle in FACING.items():
+                    model = foliage_model(species,name,paths)
+                    if angle:
+                        model["transform"] = {"origin":"corner","rotation":{"y":-angle}}
+                    emit(models/f"{name}_{facing}.json",model)
         if species == SABAL:
             for course,mesh in enumerate(sabal_retained_courses(profile)):
                 name = f"retained_{course}"
