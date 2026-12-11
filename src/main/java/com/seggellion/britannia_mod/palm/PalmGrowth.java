@@ -67,6 +67,16 @@ final class PalmGrowth {
         if (!level.hasChunkAt(tree.root)) return false;
         var current = PalmGeometry.plan(tree.species, tree.root, tree.shape, tree.form);
         if (tree.intermediate) PalmGeometry.addIntermediate(current, tree.species, tree.root, tree.shape, tree.form);
+        if (PalmB4Geometry.hasLegacyRoebeleniiCrown(tree)) {
+            // An edited legacy planting keeps its old footprint. Moving an intact crown
+            // uses the same clearance, protection and claim update as normal growth.
+            for (var claim : tree.cells.entrySet()) {
+                var pos = claim.getKey();
+                if (!level.hasChunkAt(pos)) return false;
+                if (!level.getBlockState(pos).equals(claim.getValue())) return true;
+            }
+            return change(level, world, tree, current);
+        }
         boolean complete = true;
         for (var claim : tree.cells.entrySet()) {
             var pos = claim.getKey();

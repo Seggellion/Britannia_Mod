@@ -54,6 +54,20 @@ ROEBELENII_OLD = {
     3: ((0,.23,.45,.65,.79,.87,.93), (0,.13,.25,.12,-.43,-1.05,-1.75), .90),
     4: ((0,.22,.43,.63,.78,.90,.96), (0,.16,.28,.23,-.20,-.78,-1.50), .90),
 }
+# Rachises for the shorter adult. The shoulder reaches full width before
+# older fronds fall through the front and sides of the crown.
+ROEBELENII_SHAGGY = (
+    ((0,.10,.26,.45,.65,.83,1), (0,.46,.92,1.22,1.43,1.48,1.44), .69),
+    ((0,.23,.49,.78,1.03,1.18,1.24), (0,.28,.54,.65,.59,.29,-.23), 1.04),
+    ((0,.24,.50,.71,.87,.96,.99), (0,.11,.19,.00,-.49,-1.12,-1.74), 1.02),
+    ((0,.22,.48,.73,.95,1.10,1.12), (0,.17,.36,.36,.03,-.53,-1.19), 1.00),
+)
+ROEBELENII_HEART = (
+    (-25,0,.91,-.11), (107,0,.99,.16), (217,0,.90,-.13),
+    (24,1,.84,.17), (152,1,.77,-.13), (287,1,.88,.12),
+)
+ROEBELENII_SHOULDER = ((-27,1,1.00,.11), (19,2,.99,-.16), (-5,3,.91,.14))
+ROEBELENII_SHOULDER_TURN = ((-21,1,.99,-.13), (31,2,.86,.19), (1,3,.94,-.10))
 # Medjool's upright center, high shoulders and curled older fronds.
 # Each tuple supplies the normalized reach, lift and radial scale of one rank.
 MEDJOOL_MATURE_CURVES = (
@@ -114,7 +128,7 @@ def interpolate(values, t):
     return values[-1]
 
 
-def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_curve=None):
+def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_curve=None, pendant=0):
     """Run the petiole and leaflets along the same curved centerline."""
     if mature_curve is None:
         horizontal, height = PINDO_OLD if species == PINDO and age == 2 else RANKS[age]
@@ -144,11 +158,12 @@ def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_c
             sweep = (.175 if species == MEDJOOL else .119) * envelope
             angle_shift = (.045 * sin(i*2.8) if species in (MEDJOOL, SYLVESTER) else .025)
             tip_drop = (-.31 if species == ROEBELENII else -.20) * reach + reach*angle_shift
+            tip_drop -= pendant * reach
             hinge = frame(t)
             left = frame(t+sweep*.46-width/advance*.45, side*reach*.49, tip_drop*.55)
             right = frame(t+sweep*.46+width/advance*.55, side*reach*.49, tip_drop*.55)
             rib = frame(t+sweep*.46, side*reach*.49, tip_drop*.56-.077*reach)
-            tip = frame(t+sweep, side*reach, tip_drop)
+            tip = frame(t+sweep, side*reach*(1-.20*pendant), tip_drop)
             panels = ((hinge,left,tip,rib), (hinge,rib,tip,right))
             texels = (((.5,.96),(.08,.56),(.50,.07),(.50,.51)), ((.5,.96),(.50,.51),(.50,.07),(.92,.56)))
             for panel, uv in zip(panels, texels):
@@ -224,6 +239,36 @@ def emit_roebelenii_crown(assets):
             if angle:
                 model["transform"] = {"origin": "corner", "rotation": {"y": -angle}}
             emit(models / f"{name}_{facing}.json", model)
+
+
+def emit_shaggy_roebelenii(assets):
+    models = assets / "models/block/palms/tier1" / ROEBELENII
+    models.mkdir(parents=True, exist_ok=True)
+    textures = {surface: f"{PREFIX}/{ROEBELENII}/{surface}" for surface in SURFACES}
+    profile = PROFILES[ROEBELENII]
+    pendant_profile = replace(profile, pinna=.62, spacing=.74, pairs=17)
+    for form, alternate in ((2,False), (3,False), (3,True), (4,False), (4,True), (5,False)):
+        name = f"shaggy_leaf_{form}" + ("_turn" if alternate else "")
+        mesh = CrownMesh(name)
+        outer = form in (3,4)
+        origin = (.5,.027,1.5 if outer else .5)
+        leaves = ROEBELENII_HEART
+        if outer:
+            leaves = ROEBELENII_SHOULDER_TURN if alternate else ROEBELENII_SHOULDER
+        for index, (bearing, rank, size, roll) in enumerate(leaves):
+            if form in (2,4):
+                bearing += 8 if outer else 13
+                size *= .94
+                roll = -roll
+            heel = point(origin,radians(bearing),profile.radius*.50,.013*(index%3),0)
+            frond(mesh,ROEBELENII,pendant_profile if rank else profile,heel,bearing,min(rank,2),size,roll,
+                  mature_curve=ROEBELENII_SHAGGY[rank],pendant=(0,.47,.89,.72)[rank])
+        write_mesh(models,name,mesh)
+        for facing, angle in FACING.items():
+            model = foliage_model(ROEBELENII,name,textures)
+            if angle:
+                model["transform"] = {"origin":"corner","rotation":{"y":-angle}}
+            emit(models/f"{name}_{facing}.json",model)
 
 
 def emit_sylvester_crown(assets):
@@ -485,15 +530,20 @@ if __name__=="__main__":
     parser.add_argument("--medjool-only", "--medjool-crown-only", dest="medjool_only",action="store_true")
     parser.add_argument("--sylvester-crown-only", action="store_true")
     parser.add_argument("--roebelenii-crown-only", action="store_true")
+    parser.add_argument("--roebelenii-shaggy-only", action="store_true")
     options=parser.parse_args()
     if options.sylvester_crown_only:
         emit_sylvester_crown(options.output)
     elif options.roebelenii_crown_only:
         emit_roebelenii_crown(options.output)
+    elif options.roebelenii_shaggy_only:
+        emit_shaggy_roebelenii(options.output)
     else:
         if not options.medjool_only:
             generate(options.output,options.neutral,options.leaf_studies)
+            if not (options.neutral or options.leaf_studies):
+                emit_roebelenii_crown(options.output)
+                emit_shaggy_roebelenii(options.output)
         if not (options.neutral or options.leaf_studies):
             emit_medjool_crown(options.output)
             emit_medjool_stipe(options.output)
-            emit_roebelenii_crown(options.output)

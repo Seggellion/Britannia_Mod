@@ -187,6 +187,9 @@ public final class PalmTier1GameTests {
                     if (tree.shape.fanHabit() >= 3) courses += Math.max(0, height - 3);
                     if (tree.shape.fanHabit() == 4) courses++;
                     h.assertTrue(wood == courses, "Fishtail must count completed courses per stem, excluding shared basal joins");
+                } else if (species == PalmSpecies.ROEBELENII) {
+                    h.assertTrue(wood == PalmB4Geometry.adultRoebeleniiCourses(tree.shape),
+                            "adult Roebelenii must count its shortened woody stack");
                 } else if (species.batch3() || species.batch4() || species.batch5() || species.batch6()) {
                     h.assertTrue(wood == tree.shape.height(), "only vertical woody courses should count for " + species);
                 } else if (species == PalmSpecies.ARECA) {

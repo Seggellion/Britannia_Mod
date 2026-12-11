@@ -383,7 +383,8 @@ public final class PalmWorld extends SavedData {
             }
             if (tree.cells.containsKey(tree.root) && tree.cells.keySet().stream().noneMatch(world.owners::containsKey)) {
                 world.add(tree);
-                if (tree.cells.values().stream().anyMatch(PalmGrowth::usesPreviousArt)) world.artReview.addLast(tree);
+                if (PalmB4Geometry.hasLegacyRoebeleniiCrown(tree)
+                        || tree.cells.values().stream().anyMatch(PalmGrowth::usesPreviousArt)) world.artReview.addLast(tree);
             }
         }
         for (Tag entry : tag.getList("Establishments", Tag.TAG_COMPOUND)) {

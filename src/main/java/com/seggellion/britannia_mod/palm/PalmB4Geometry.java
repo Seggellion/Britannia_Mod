@@ -9,6 +9,8 @@ import java.util.Map;
 
 /** The main axis claims one woody block at each completed height. Offshoots are juvenile foliage. */
 final class PalmB4Geometry {
+    static final int SHORT_CROWN_STEM = 5;
+
     private PalmB4Geometry() {}
 
     static PalmGeometry.Shape shape(PalmSpecies species, PalmGeometry.Shape base, RandomSource random) {
@@ -31,8 +33,10 @@ final class PalmB4Geometry {
         var stem = parts.stem().get();
         var leaf = parts.leaf().get();
         int courses = courses(species, shape, form);
+        boolean shortAdult = species == PalmSpecies.ROEBELENII && form == PalmGeometry.ADULT;
         for (int y = 1; y <= courses; y++) {
-            int section = shape.lean() && courses == 3 ? 1 + y
+            int section = shortAdult && y == courses ? SHORT_CROWN_STEM
+                    : shape.lean() && courses == 3 ? 1 + y
                     : y == courses && species != PalmSpecies.ROEBELENII ? 4 : (y + shape.material()) % 2;
             cells.put(root.above(y), stem.form(facing, section));
         }
@@ -83,7 +87,17 @@ final class PalmB4Geometry {
             case 2 -> 0;
             case 3 -> species == PalmSpecies.SYLVESTER_DATE || species == PalmSpecies.MEDJOOL ? 2 : 1;
             case 4 -> Math.max(1, shape.height() - (species == PalmSpecies.CANARY_ISLAND_DATE ? 3 : 2));
-            default -> shape.height();
+            default -> species == PalmSpecies.ROEBELENII ? adultRoebeleniiCourses(shape) : shape.height();
         };
+    }
+
+    static int adultRoebeleniiCourses(PalmGeometry.Shape shape) {
+        return shape.height() - 1;
+    }
+
+    static boolean hasLegacyRoebeleniiCrown(PalmWorld.Planting tree) {
+        if (tree.species != PalmSpecies.ROEBELENII || tree.form != PalmGeometry.ADULT) return false;
+        var oldHub = tree.cells.get(tree.root.above(tree.shape.height() + 1));
+        return oldHub != null && oldHub.is(PalmBlocks.ROEBELENII.leaf().get());
     }
 }
