@@ -48,6 +48,12 @@ RANKS = (
     ((0,.21,.44,.65,.82,.93,1), (0,.13,.25,.19,-.10,-.52,-1)),
 )
 PINDO_OLD = ((0,.25,.52,.73,.86,.88,.79), (0,.23,.42,.34,-.09,-.62,-1))
+# Mature Roebelenii's older leaves turn down while the blade is still broad.
+# The two outer sections begin their descent at different points on the arch.
+ROEBELENII_OLD = {
+    3: ((0,.23,.45,.65,.79,.87,.93), (0,.13,.25,.12,-.43,-1.05,-1.75), .90),
+    4: ((0,.22,.43,.63,.78,.90,.96), (0,.16,.28,.23,-.20,-.78,-1.50), .90),
+}
 # Medjool's upright center, high shoulders and curled older fronds.
 # Each tuple supplies the normalized reach, lift and radial scale of one rank.
 MEDJOOL_MATURE_CURVES = (
@@ -149,7 +155,7 @@ def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_c
                 mesh.lamina(panel if side < 0 else panel[::-1], uv if side < 0 else uv[::-1], matched_normals=True)
 
 
-def crown(mesh, species, p, form, study):
+def crown(mesh, species, p, form, study, *, adult_roebelenii=False):
     sylvester_crown = species == SYLVESTER and form in (2, 5)
     if study and form in (0, 1):
         leaves = [(22, 1, 1, -.13)]
@@ -198,7 +204,26 @@ def crown(mesh, species, p, form, study):
             leaf_profile = replace(p, pinna=.87, spacing=.95)
         elif sylvester_crown and age >= 4:
             leaf_profile = replace(p, pinna=.74)
+        elif adult_roebelenii and age == 2:
+            curve = ROEBELENII_OLD[form]
+            leaf_profile = replace(p, pinna=.49, spacing=.94)
         frond(mesh, species, leaf_profile, heel, angle, age, size, roll, mature_curve=curve)
+
+
+def emit_roebelenii_crown(assets):
+    models = assets / "models/block/palms/tier1" / ROEBELENII
+    models.mkdir(parents=True, exist_ok=True)
+    textures = {surface: f"{PREFIX}/{ROEBELENII}/{surface}" for surface in SURFACES}
+    for form in ROEBELENII_OLD:
+        name = f"mature_leaf_{form}"
+        mesh = CrownMesh(name)
+        crown(mesh, ROEBELENII, PROFILES[ROEBELENII], form, study=False, adult_roebelenii=True)
+        write_mesh(models, name, mesh)
+        for facing, angle in FACING.items():
+            model = foliage_model(ROEBELENII, name, textures)
+            if angle:
+                model["transform"] = {"origin": "corner", "rotation": {"y": -angle}}
+            emit(models / f"{name}_{facing}.json", model)
 
 
 def emit_sylvester_crown(assets):
@@ -459,12 +484,16 @@ if __name__=="__main__":
     parser.add_argument("--leaf-studies",action="store_true")
     parser.add_argument("--medjool-only", "--medjool-crown-only", dest="medjool_only",action="store_true")
     parser.add_argument("--sylvester-crown-only", action="store_true")
+    parser.add_argument("--roebelenii-crown-only", action="store_true")
     options=parser.parse_args()
     if options.sylvester_crown_only:
         emit_sylvester_crown(options.output)
+    elif options.roebelenii_crown_only:
+        emit_roebelenii_crown(options.output)
     else:
         if not options.medjool_only:
             generate(options.output,options.neutral,options.leaf_studies)
         if not (options.neutral or options.leaf_studies):
             emit_medjool_crown(options.output)
             emit_medjool_stipe(options.output)
+            emit_roebelenii_crown(options.output)
