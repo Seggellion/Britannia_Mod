@@ -84,8 +84,11 @@ def frond(mesh, bearing, grade, length, height, spread, roll, origin, seed):
     row_pairs = 17 if grade < 3 else 18
     for i in range(row_pairs):
         for side in (-1, 1):
-            s = (i + (.26 if side > 0 else 0)) / row_pairs
-            t = .205 + .75*(s - .16*s*(1-s)) if old else .225 + .73*s
+            row_progress = i + (.26 if side > 0 else 0)
+            s = row_progress / (row_pairs - .74 if old else row_pairs)
+            # Carry the last pairs down the returning rachis so the blade
+            # remains leafy where the tip was previously a bare line.
+            t = .182 + .800*(s + .12*s*(1-s)) if old else .225 + .73*s
             taper = .73 if old else .82
             envelope = sin(pi*(.10+taper*s))**.77
             variation = 1 + .085*sin(i*2.41 + seed + side)
