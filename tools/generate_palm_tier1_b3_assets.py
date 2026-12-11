@@ -453,6 +453,118 @@ def ring(radius, y):
     return [( .5+radius*cos(i*pi/4),y,.5+radius*sin(i*pi/4)) for i in range(8)]
 
 
+WINDMILL_UPPER = (
+    # Bearing, petiole pitch, blade pitch, roll, scale.
+    (-43, 60, 62, -18, .99),
+    (53, 74, 69, 17, .91),
+    (151, 58, 56, -13, 1.03),
+    (243, 51, 51, 25, .81),
+)
+WINDMILL_INNER_SHOULDERS = (
+    (21, 19, 11, -39, .90),
+    (213, 12, -12, 32, .87),
+)
+WINDMILL_OUTER = {
+    "3": ((-33, 13, 24, -23, 1.12), (19, 6, -42, 23, 1.02)),
+    "4": ((26, 7, 17, 30, 1.17), (-29, -19, -19, -18, 1.06)),
+    "rear": ((-13, 21, 29, 19, 1.03), (29, 11, -49, -23, 1.01)),
+}
+
+
+def windmill_collar(mesh, radius, form):
+    """Overlap the bark core with torn fibers and a few retained petiole bases."""
+    rng = Random(3800 + form)
+    steps = 12
+    heights = (-1.13, -.75, -.34, .02)
+    widths = (.85, 1.04, 1.36, 1.31)
+    angles = [radians(i * 360 / steps + rng.uniform(-5, 5)) for i in range(steps)]
+    rows = []
+    for row, (height, width) in enumerate(zip(heights, widths)):
+        rows.append([point((.5, height, .5), angle, radius * width * rng.uniform(.93, 1.07),
+                           rng.uniform(-.06, .065) if row else 0, 0) for angle in angles])
+
+    mesh.lines.append("usemtl bark")
+    for row, (low, high) in enumerate(zip(rows, rows[1:])):
+        for i in range(steps):
+            j = (i + 1) % steps
+            a, b = i / steps, (i + 1) / steps
+            below, above = row / (len(rows) - 1), (row + 1) / (len(rows) - 1)
+            mesh.face([low[j], low[i], high[i], high[j]], "stalk",
+                      coordinates=((b, below), (a, below), (a, above), (b, above)))
+
+    # Small twisted strands interrupt the silhouette without making a skirt.
+    for i in range(21):
+        angle = radians(i * 137.508 + rng.uniform(-16, 16))
+        height = rng.uniform(-.57, .025)
+        center = (.5, height, .5)
+        root_r = radius * (1.29 if height > -.38 else 1.16)
+        tip_r = root_r + rng.uniform(.018, .062)
+        drift, fall = rng.uniform(-.044, .052), rng.uniform(.13, .32)
+        span = rng.uniform(.016, .039)
+        fiber = [point(center, angle, root_r, 0, -span),
+                 point(center, angle, root_r, .035, span),
+                 point(center, angle, tip_r, -fall * .51, drift + span * .41),
+                 point(center, angle, tip_r - .014, -fall, drift)]
+        uv = ((.24, .96), (.72, .96), (.76, .42), (.48, .04))
+        if i in (2, 9, 13, 16):
+            mesh.lines.append("usemtl old_leaf")
+        mesh.face(fiber, "stalk", coordinates=uv)
+        mesh.face(fiber[::-1], "stalk", coordinates=uv[::-1])
+        if i in (2, 9, 13, 16):
+            mesh.lines.append("usemtl bark")
+
+    for i, bearing in enumerate((22, 61, 145, 196, 241, 320, 349)):
+        angle = radians(bearing + rng.uniform(-8, 8))
+        socket = (.5, rng.uniform(-.39, -.075), .5)
+        turn, lip = rng.choice((-1, 1)), rng.uniform(.273, .302)
+        a = point(socket, angle, radius * 1.05, -.094, -.047)
+        b = point(socket, angle, radius * 1.13, -.065, .052)
+        c = point(socket, angle, lip, .038, .064 + turn * .026)
+        d = point(socket, angle, lip - .021, .11, -.037 + turn * .04)
+        ridge = point(socket, angle, lip + .014, .022, turn * .036)
+        mesh.lines.append("usemtl bark")
+        mesh.face([a, b, c, ridge], "stalk")
+        mesh.face([a, ridge, d], "stalk")
+        mesh.lines.append("usemtl old_leaf")
+        mesh.face([ridge, c, d], "stalk")
+
+
+def windmill_adult(mesh, section):
+    center = section in ("2", "5")
+    socket = (.5, .005, .5 if center else 1.5)
+    profile = replace(FANS[WINDMILL], opening=70)
+    if center:
+        windmill_collar(mesh, profile.radius, int(section))
+    poses = WINDMILL_UPPER + WINDMILL_INNER_SHOULDERS if center else WINDMILL_OUTER[section]
+    bearing_shift = 18 if section == "5" else 0
+    for i, (bearing, petiole, tilt, roll, size) in enumerate(poses):
+        bearing += bearing_shift
+        inner_shoulder = center and i >= len(WINDMILL_UPPER)
+        old = not center and i == 1
+        root_y = .01 + (i % 3) * .045 if center else -.08 if old else .045
+        origin = point(socket, radians(bearing), profile.radius * .72,
+                       root_y, 0)
+        pose = FanBladePose(0, tilt, .69 if old else .67, .72 if old else .73, .18 if old else .12)
+        blade(mesh, profile, origin, bearing, petiole, roll, size, old, pose=pose,
+              rays=11 if inner_shoulder else None)
+
+
+def windmill_mature_assets(assets):
+    models = assets/"models/block/palms/tier1"/WINDMILL
+    models.mkdir(parents=True, exist_ok=True)
+    textures = {surface:f"{PREFIX}/{WINDMILL}/{surface}" for surface in SURFACES}
+    for section in ("2", "3", "4", "5", "rear"):
+        name = f"adult_leaf_{section}"
+        mesh = CrownMesh(name)
+        windmill_adult(mesh, section)
+        write_mesh(models, name, mesh)
+        for facing, angle in FACING.items():
+            model = foliage_model(WINDMILL, name, textures)
+            if angle:
+                model["transform"] = {"origin":"corner", "rotation":{"y":-angle}}
+            emit(models/f"{name}_{facing}.json", model)
+
+
 def stem(mesh, species, profile, form, base):
     radius = profile.radius
     rings = ((radius*(1.52 if species==MEXICAN else 1.26),0),
@@ -673,6 +785,8 @@ def generate(assets, neutral, studies):
                     if angle:
                         model["transform"] = {"origin":"corner","rotation":{"y":-angle}}
                     emit(models/f"{name}_{facing}.json",model)
+        if species == WINDMILL:
+            windmill_mature_assets(assets)
         if species == SABAL:
             for course,mesh in enumerate(sabal_retained_courses(profile)):
                 name = f"retained_{course}"
@@ -692,5 +806,9 @@ if __name__=="__main__":
     parser.add_argument("--output",type=Path,default=ASSETS)
     parser.add_argument("--neutral",action="store_true")
     parser.add_argument("--leaf-studies",action="store_true")
+    parser.add_argument("--windmill-mature-only",action="store_true")
     args=parser.parse_args()
-    generate(args.output,args.neutral,args.leaf_studies)
+    if args.windmill_mature_only:
+        windmill_mature_assets(args.output)
+    else:
+        generate(args.output,args.neutral,args.leaf_studies)
