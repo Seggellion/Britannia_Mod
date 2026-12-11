@@ -87,7 +87,11 @@ final class PalmB4Geometry {
             case 2 -> 0;
             case 3 -> species == PalmSpecies.SYLVESTER_DATE || species == PalmSpecies.MEDJOOL ? 2 : 1;
             case 4 -> Math.max(1, shape.height() - (species == PalmSpecies.CANARY_ISLAND_DATE ? 3 : 2));
-            default -> species == PalmSpecies.ROEBELENII ? adultRoebeleniiCourses(shape) : shape.height();
+            default -> switch (species) {
+                case ROEBELENII -> adultRoebeleniiCourses(shape);
+                case PINDO -> shape.height() - 2;
+                default -> shape.height();
+            };
         };
     }
 
@@ -95,9 +99,11 @@ final class PalmB4Geometry {
         return shape.height() - 1;
     }
 
-    static boolean hasLegacyRoebeleniiCrown(PalmWorld.Planting tree) {
-        if (tree.species != PalmSpecies.ROEBELENII || tree.form != PalmGeometry.ADULT) return false;
+    static boolean hasLegacyAdultCrown(PalmWorld.Planting tree) {
+        if (tree.form != PalmGeometry.ADULT || (tree.species != PalmSpecies.ROEBELENII && tree.species != PalmSpecies.PINDO)) {
+            return false;
+        }
         var oldHub = tree.cells.get(tree.root.above(tree.shape.height() + 1));
-        return oldHub != null && oldHub.is(PalmBlocks.ROEBELENII.leaf().get());
+        return oldHub != null && oldHub.is(PalmBlocks.parts(tree.species).leaf().get());
     }
 }

@@ -34,10 +34,12 @@ public final class PindoMatureModels extends BakedModelWrapper<BakedModel> {
     private static final ModelProperty<BakedModel> SECTION = new ModelProperty<>();
     private static final ModelProperty<Boolean> HIDE = new ModelProperty<>();
     private static final List<String> ASSETS = List.of("compact", "wide", "base", "stem_1", "stem_2", "stem_3",
-            "stem_4", "collar_4", "collar_5");
+            "stem_4", "collar_4", "collar_5", "low_compact", "low_wide", "higher_compact", "higher_wide",
+            "low_collar_2", "low_collar_3");
 
-    private record Sections(BakedModel compact, BakedModel wide, BakedModel[] stem,
-                            BakedModel shortCollar, BakedModel tallCollar) {}
+    private record Crowns(BakedModel compact, BakedModel wide) {}
+
+    private record Sections(Crowns legacy, Crowns low, Crowns higher, BakedModel[] stem, BakedModel[] collar) {}
 
     private final Sections sections;
 
@@ -61,13 +63,22 @@ public final class PindoMatureModels extends BakedModelWrapper<BakedModel> {
             for (int course = 1; course <= SHORT_WOOD; course++) {
                 stem[course] = models.get(model("stem_" + course, facing));
             }
-            var sections = new Sections(models.get(model("compact", facing)), models.get(model("wide", facing)),
-                    stem, models.get(model("collar_4", facing)), models.get(model("collar_5", facing)));
+            var collar = new BakedModel[TALL_WOOD + 1];
+            collar[2] = models.get(model("low_collar_2", facing));
+            collar[3] = models.get(model("low_collar_3", facing));
+            collar[4] = models.get(model("collar_4", facing));
+            collar[5] = models.get(model("collar_5", facing));
+            var sections = new Sections(crowns(models, facing, ""), crowns(models, facing, "low_"),
+                    crowns(models, facing, "higher_"), stem, collar);
             for (int form = 2; form <= 5; form++) wrap(models, facing, "leaf", form, sections);
             for (int form : List.of(0, 1, 4)) wrap(models, facing, "stem", form, sections);
             var base = models.get(model("base", facing));
             if (base != null) models.computeIfPresent(stateModel("base", facing, PalmGeometry.ADULT), (id, old) -> base);
         }
+    }
+
+    private static Crowns crowns(Map<ModelResourceLocation, BakedModel> models, Direction facing, String prefix) {
+        return new Crowns(models.get(model(prefix + "compact", facing)), models.get(model(prefix + "wide", facing)));
     }
 
     private static void wrap(Map<ModelResourceLocation, BakedModel> models, Direction facing, String part,
@@ -93,7 +104,7 @@ public final class PindoMatureModels extends BakedModelWrapper<BakedModel> {
             int course = adultCourse(level, pos, facing);
             if (course == 0) return data;
             var model = state.getValue(FORM) == 4
-                    ? (course == SHORT_WOOD ? sections.shortCollar() : sections.tallCollar())
+                    ? sections.collar()[course]
                     : course <= SHORT_WOOD ? sections.stem()[course] : null;
             return model == null ? data : data.derive().with(SECTION, model).build();
         }
@@ -108,10 +119,16 @@ public final class PindoMatureModels extends BakedModelWrapper<BakedModel> {
         var collar = level.getBlockState(collarPos);
         if (!collar.is(parts.stem().get()) || collar.getValue(FORM) != 4 || collar.getValue(FACING) != shaftFacing) return data;
         int course = adultCourse(level, collarPos, shaftFacing);
-        if (course < SHORT_WOOD) return data;
-        var replacement = hub.getValue(FORM) == 5 ? sections.wide() : sections.compact();
+        var crowns = switch (course) {
+            case 2 -> sections.low();
+            case 3 -> sections.higher();
+            case 4, 5 -> sections.legacy();
+            default -> null;
+        };
+        if (crowns == null) return data;
+        var replacement = hub.getValue(FORM) == 5 ? crowns.wide() : crowns.compact();
         if (replacement == null) return data;
-        // The four old sockets retain their exact states and claims. The complete crown draws from the hub.
+        // Crown sockets retain their states and claims. The complete crown draws from the hub.
         return outer ? data.derive().with(HIDE, true).build() : data.derive().with(SECTION, replacement).build();
     }
 

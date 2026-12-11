@@ -383,7 +383,7 @@ public final class PalmWorld extends SavedData {
             }
             if (tree.cells.containsKey(tree.root) && tree.cells.keySet().stream().noneMatch(world.owners::containsKey)) {
                 world.add(tree);
-                if (PalmB4Geometry.hasLegacyRoebeleniiCrown(tree)
+                if (PalmB4Geometry.hasLegacyAdultCrown(tree)
                         || tree.cells.values().stream().anyMatch(PalmGrowth::usesPreviousArt)) world.artReview.addLast(tree);
             }
         }

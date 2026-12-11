@@ -170,12 +170,12 @@ def ring(radius,y):
     return [(.5+radius*cos(i*pi/6),y,.5+radius*sin(i*pi/6)) for i in range(12)]
 
 
-def stem(mesh, course, collar=False):
+def stem(mesh, course, collar=False, *, collar_top=COLLAR_TOP):
     low, high = WOOD[course:course+2]
     if collar:
         high = .251
     mesh.lines.append("usemtl bark")
-    top = COLLAR_TOP if collar else 1
+    top = collar_top if collar else 1
     rings = (ring(low,0), ring((low+high)/2,top*.51), ring(high,top))
     for level, (lower, upper) in enumerate(zip(rings,rings[1:])):
         for i in range(12):
@@ -199,7 +199,8 @@ def stem(mesh, course, collar=False):
         height = rng.uniform(.096,.182) + (.016 if collar else 0)
         tilt = rng.uniform(-.085,.085)
         if collar:
-            y = max(.021, min(.38, y*.38 + .031*sin(index*2.4)))
+            band = .38 if collar_top == COLLAR_TOP else collar_top - .05
+            y = max(.021, min(band, y*band + .031*sin(index*2.4)))
             height *= .63 + .17*sin(index*1.7)
             drop *= .78 + .18*cos(index*2.1)
             front += .025*sin(index*1.9)
