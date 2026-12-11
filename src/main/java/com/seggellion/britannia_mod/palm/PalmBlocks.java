@@ -191,8 +191,11 @@ public final class PalmBlocks {
 
     static boolean isWoody(BlockState state, PalmSpecies species) {
         if (species == PalmSpecies.COCONUT) return state.is(COCONUT_TRUNK.get());
+        // Roebelenii's short adult top is a full woody course. Other palms
+        // reserve form 5 for a crownshaft, collar or decorative shoot.
         return species.tier1() && species != PalmSpecies.SAW_PALMETTO
-                && state.is(parts(species).stem().get()) && state.getValue(PalmVisualBlock.FORM) != 5;
+                && state.is(parts(species).stem().get())
+                && (species == PalmSpecies.ROEBELENII || state.getValue(PalmVisualBlock.FORM) != 5);
     }
 
     private static Parts tier1(PalmSpecies species, String name, double radius) {
