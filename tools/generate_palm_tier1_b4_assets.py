@@ -68,6 +68,21 @@ ROEBELENII_HEART = (
 )
 ROEBELENII_SHOULDER = ((-27,1,1.00,.11), (19,2,.99,-.16), (-5,3,.91,.14))
 ROEBELENII_SHOULDER_TURN = ((-21,1,.99,-.13), (31,2,.86,.19), (1,3,.94,-.10))
+# These arches retain the long lower ranks. Upper feathers rise through the
+# leafy middle and begin bending at different distances from the growing point.
+ROEBELENII_RISING_HEART = {
+    0: ((0,.15,.34,.56,.78,.96,1.12), (0,.56,1.00,1.43,1.79,1.83,1.62), .78),
+    1: ((0,.16,.37,.62,.88,1.06,1.19), (0,.60,1.11,1.55,1.74,1.59,1.23), .78),
+    3: (ROEBELENII_SHAGGY[1][0], (0,.54,1.03,1.52,1.66,1.10,.26), 1.04),
+    4: (ROEBELENII_SHAGGY[1][0], (0,.40,.86,1.13,1.42,1.14,.35), 1.04),
+    5: (ROEBELENII_SHAGGY[1][0], (0,.53,1.05,1.55,1.46,.95,.17), 1.04),
+}
+ROEBELENII_RISING_SHOULDERS = {
+    (3,False): (0,.48,.98,1.37,1.24,.70,-.32),
+    (3,True): (0,.38,.74,1.06,1.19,.79,-.26),
+    (4,False): (0,.46,.88,1.26,1.49,.94,-.38),
+    (4,True): (0,.55,1.10,1.57,1.00,.37,-.45),
+}
 # Medjool's upright center, high shoulders and curled older fronds.
 # Each tuple supplies the normalized reach, lift and radial scale of one rank.
 MEDJOOL_MATURE_CURVES = (
@@ -247,6 +262,7 @@ def emit_shaggy_roebelenii(assets):
     textures = {surface: f"{PREFIX}/{ROEBELENII}/{surface}" for surface in SURFACES}
     profile = PROFILES[ROEBELENII]
     pendant_profile = replace(profile, pinna=.62, spacing=.74, pairs=17)
+    young_arch_profile = replace(profile, pinna=.43)
     for form, alternate in ((2,False), (3,False), (3,True), (4,False), (4,True), (5,False)):
         name = f"shaggy_leaf_{form}" + ("_turn" if alternate else "")
         mesh = CrownMesh(name)
@@ -261,8 +277,16 @@ def emit_shaggy_roebelenii(assets):
                 size *= .94
                 roll = -roll
             heel = point(origin,radians(bearing),profile.radius*.50,.013*(index%3),0)
-            frond(mesh,ROEBELENII,pendant_profile if rank else profile,heel,bearing,min(rank,2),size,roll,
-                  mature_curve=ROEBELENII_SHAGGY[rank],pendant=(0,.47,.89,.72)[rank])
+            curve = ROEBELENII_SHAGGY[rank]
+            blade = pendant_profile if rank else profile
+            if outer and rank == 1:
+                curve = (curve[0], ROEBELENII_RISING_SHOULDERS[form,alternate], curve[2])
+            elif not outer and index in ROEBELENII_RISING_HEART:
+                curve = ROEBELENII_RISING_HEART[index]
+                if rank == 0:
+                    blade = young_arch_profile
+            frond(mesh,ROEBELENII,blade,heel,bearing,min(rank,2),size,roll,
+                  mature_curve=curve,pendant=(0,.47,.89,.72)[rank])
         write_mesh(models,name,mesh)
         for facing, angle in FACING.items():
             model = foliage_model(ROEBELENII,name,textures)
