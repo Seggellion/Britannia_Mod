@@ -1,5 +1,6 @@
 """Build the Patch 19 palm art revision while keeping the comparison models available."""
 
+import argparse
 import copy
 import json
 import math
@@ -25,7 +26,7 @@ def write_model(name, mesh, materials, render="cutout"):
         (ART / f"{name}_{suffix}.json").write_text(json.dumps(model, indent=2) + "\n", encoding="ascii")
 
 
-def stem(key, segment):
+def stem(key, segment, radii=RADII):
     band, mask = divmod(key - 1, 8)
     before, lateral, after = mask >> 2, (mask >> 1) & 1, mask & 1
     start, end = .22 * (lateral - before), lateral + .22 * (after - lateral)
@@ -36,7 +37,7 @@ def stem(key, segment):
         t2, t3 = t * t, t * t * t
         center = ((2*t3 - 3*t2 + 1)*start + (t3 - 2*t2 + t)*start_slope
                   + (-2*t3 + 3*t2)*end + (t3 - t2)*end_slope)
-        radius = RADII[band] + (RADII[band + 1] - RADII[band]) * t
+        radius = radii[band] + (radii[band + 1] - radii[band]) * t
         return [(.5 + radius * math.cos(a * math.tau / 8), t,
                  .5 - center + (segment == "exit") + radius * math.sin(a * math.tau / 8)) for a in range(8)]
 
@@ -56,35 +57,181 @@ class WidePinnae(GroveBlades):
         super().leaflet(put, r, y, reach * 1.14, sweep * 1.15, hang, sign, width * 1.38)
 
 
+def feather(mesh, put, path, positions, width, bend, rng, upright=False, pinna_lift=0, inner_pinna_side=0):
+    mesh.tube(path, put)
+    for index, r in enumerate(positions):
+        a, b = next((a, b) for a, b in zip(path, path[1:]) if r <= b[0])
+        y = a[1] + (b[1] - a[1]) * (r - a[0]) / (b[0] - a[0])
+        t = index / (len(positions) - 1)
+        envelope = .48 + .52 * math.sin(math.pi * (.18 + .78 * t))
+        middle = math.sin(math.pi * t)**1.5 if inner_pinna_side and 0 < index < len(positions) - 1 else 0
+        for side in (-1, 1):
+            # Stagger opposite rows and taper the terminal pinnae away from the rachis.
+            stagger = 0 if side == -1 else .022 + .006 * (index % 3)
+            fall = (-.035 + .115 * t if upright else .06) + bend * (.35 + .65 * t) * rng.uniform(.82, 1.15)
+            # On a rising rachis the leaflets sweep upward as well as outward.
+            fall -= pinna_lift * (1 - .69*t)
+            anchor = r + stagger
+            reach = width * envelope * rng.uniform(.81, 1.14)
+            breadth = (.058 + width * .045) * rng.uniform(.87, 1.15)
+            pinna_put = put
+            if middle > 0:
+                # Fill the exposed flank while keeping the inside edges of the two blades apart.
+                reach *= 1 + middle * (.06 if side == inner_pinna_side else .42)
+                breadth *= 1 + middle * .82
+                taper_start = path[-1][1] - .118
+
+                def pinna_put(radius, height, across):
+                    x, py, z = put(radius, height, across)
+                    py += (radius - anchor) * .47 * middle
+                    # Ease raised pinnae into the existing tip height without a flat cap.
+                    if py > taper_start:
+                        py = taper_start - .11 * math.expm1((taper_start - py) / .11)
+                    return x, py, z
+
+            mesh.leaflet(pinna_put, anchor, y + (b[1] - a[1]) * stagger / (b[0] - a[0]),
+                         reach, .11 + .16 * t, fall, side, breadth)
+
+
+def long_feather(role):
+    # The outer blocks sit one level lower. Both meshes on a seam use the same ring.
+    seams = [(1.50, -.22, .025), (2.50, -.59, .015)]
+    specs = {
+        "inner": (.5, 0, [(.50, .38, .036), (.76, .51, .032), (1.07, .40, .027),
+                         (1.30, .12, .025), seams[0]], (.62, .73, .88, 1.01, 1.14, 1.28, 1.43), .40, .26),
+        "outer": (1.5, 1, [seams[0], (1.79, -.39, .020), (2.11, -.68, .015), (2.44, -1.06, .005)],
+                  (1.57, 1.68, 1.81, 1.96, 2.09, 2.22, 2.32), .42, .22),
+        "extended": (1.5, 1, [seams[0], (1.81, -.34, .022), (2.16, -.43, .019), seams[1]],
+                     (1.57, 1.70, 1.80, 1.95, 2.10, 2.21, 2.33, 2.43), .45, .23),
+        "tip": (2.5, 1, [seams[1], (2.77, -.76, .013), (3.06, -.97, .008), (3.40, -1.15, .004)],
+                (2.59, 2.72, 2.87, 3.00, 3.12, 3.23), .28, .24),
+    }
+    offset, height, path, positions, width, bend = specs[role]
+    mesh = WidePinnae(role)
+    base_put = world_put(0, offset + .5)
+    feather(mesh, lambda r, y, side: base_put(r, y + height, side), path, positions, width, bend,
+            random.Random(4179 + int(offset * 2)))
+    return mesh
+
+
+def upright_center_pose(index, habit, length, crest):
+    # Fan the new leaves out in azimuth and roll their blade faces around the rising ribs.
+    dx, dz, bend, roll, tilt, tip_drop = (
+        (-.53, .29, .08, .30, .29, .004),
+        (.65, .20, -.05, -.39, -.32, .019),
+        (.03, -.51, .11, 1.31, -.18, .342),
+    )[index]
+    yaw = habit * .23
+    cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+    wing_x, wing_z = math.cos(roll), math.sin(roll)
+    end = crest - tip_drop
+    path = [(.035, -.021, .058), (length*.23, end*.35, .040),
+            (length*.45, end*.68, .026), (length*.73, end*.89, .014),
+            (length, end, .004)]
+
+    def put(radius, y, across):
+        t = min(1.06, radius / length)
+        reach = t * (1 + (.42 + .10 * index) * (1 - t))
+        x = dx * reach + bend * t * (1 - t) + wing_x * across
+        z = dz * reach + wing_z * across
+        bank = tilt * across * min(1, max(0, (1 - t) / .24))
+        return .5 + x*cos_yaw - z*sin_yaw, y + bank, .5 + x*sin_yaw + z*cos_yaw
+
+    return put, path
+
+
+def coconut_collar(mesh):
+    for index in range(4):
+        put = world_put(index * math.tau / 4)
+        mesh.tube([(.01, -.15, .087), (.14, .08, .082), (.30, .22, .054)], put, "sheath")
+        mesh.tube([(.15, .11, .061), (.30, .28, .042), (.50, .38, .036)], put)
+
+
+def layered_coconut(habit):
+    mesh = WidePinnae("crown")
+    rng = random.Random(6671 + habit * 179)
+    coconut_collar(mesh)
+
+    # Keep the selected plant's soil-to-crest height while changing where the leaves fill it.
+    crest = (1.01824, 1.03070, 1.01061)[habit]
+    ranks = (
+        (4, .19, (.73, 1.07), (.69, .79), (.82, .97), .28, .055),
+        (5, .52, (1.48, 1.92), (.41, .69), (-.35, .10), .37, .22),
+        (4, .87, (1.32, 1.81), (.07, .34), (-1.02, -.64), .41, .28),
+    )
+    for rank, (count, offset, reaches, rises, ends, width, fall) in enumerate(ranks):
+        for index in range(count):
+            length, rise, end = (rng.uniform(*bounds) for bounds in (reaches, rises, ends))
+            if rank == 0:
+                end = crest - (.004, .119, .047, .146)[index]
+            angle = (index + offset + habit*.16 + rng.uniform(-.16, .16)) * math.tau / count
+            turn = rng.uniform(-.56, .56)
+            bank = rng.uniform(-.20, .20) if rank == 0 else rng.uniform(-.35, .35)
+            saddle = rng.uniform(.43, .52) if rank == 0 else rng.uniform(.47, .61)
+
+            def put(radius, y, side):
+                t = radius / length
+                x, _, z = world_put(angle + turn * t * t)(radius, y, side)
+                return x, y + bank * side * max(0, 1 - t), z
+
+            path = [(.035, -.021, .058), (length*.23, .34 if rank == 0 else rise*.70, .041),
+                    (length*saddle, rise, .027), (length*.78, rise*.35 + end*.65 if rank == 0 else rise*.57 + end*.43, .015),
+                    (length, end, .004)]
+            positions = [length * (t + rng.uniform(-.016, .016)) for t in (.29, .39, .49, .58, .69, .79, .88)]
+            mesh.old = rank == 2 and (index + habit) % 3 == 1
+            blade_width = width * rng.uniform(.86, 1.1)
+            pinna_lift = 0
+            inner_pinna_side = 0
+            if rank == 0 and index < 3:
+                put, path = upright_center_pose(index, habit, length, crest)
+                blade_width *= (.72, .80, .74)[index]
+                pinna_lift = (.235, .248, .09)[index]
+                inner_pinna_side = (1, -1, 0)[index]
+            feather(mesh, put, path, positions, blade_width, fall, rng, upright=rank == 0,
+                    pinna_lift=pinna_lift, inner_pinna_side=inner_pinna_side)
+    return mesh
+
+
 def crown(role, habit):
-    if role not in ("young", "crown"):
+    if role == "crown":
+        return layered_coconut(habit)
+    if role in ("inner", "outer", "extended", "tip"):
+        return long_feather(role)
+    if role != "young":
         return crown_mesh(role, WidePinnae)
     mesh = WidePinnae(role)
-    adult = role == "crown"
     rng = random.Random(1319 + 307 * habit)
     for i in range(4):
         put = world_put(i * math.tau / 4)
         mesh.tube([(.01, -.15, .087), (.14, .08, .082), (.30, .22, .054)], put, "sheath")
         mesh.tube([(.15, .11, .061), (.30, .28, .042), (.5, .38, .036)], put)
 
-    def ring(count, offset, reach, height, tip, fold, old=False):
+    def ring(count, offset, reach, height, tip, fold):
         for i in range(count):
             put = world_put((i + offset + rng.uniform(-.19, .19)) * math.tau / count)
             length = reach * rng.uniform(.81, 1.18)
             arch = height * rng.uniform(.83, 1.17)
             end_y = tip + rng.uniform(-.09, .09)
             width = fold * rng.uniform(.90, 1.18)
-            mesh.old = old and (i + habit) % 3 != 0
             path = [(.035, -.015, .066), (length*.26, arch*.53, .038),
                     (length*.55, arch, .025), (length*.79, arch*.42 + end_y*.58, .014), (length, end_y, .004)]
             shaped_frond(mesh, put, path, [length * t for t in (.32, .43, .54, .64, .74, .84, .90)],
                          (width, width*.36), .10 if tip > 0 else .17, length*.083)
 
-    ring(4, .21 + habit*.17, 1.02 if adult else .84, .86, .95, .25)
-    ring(5 if adult else 3, .55 + habit*.19, 1.72 if adult else 1.17, .53, -.16 if adult else .21, .36)
-    if adult:
-        ring(4, .52 - habit*.15, 1.63, .25, -.87, .35, old=True)
+    ring(4, .21 + habit*.17, .84, .86, .95, .25)
+    ring(3, .55 + habit*.19, 1.17, .53, .21, .36)
     return mesh
+
+
+def write_coconut_meshes(upright_only=False):
+    entries = [("crown", habit) for habit in range(3)]
+    if not upright_only:
+        entries.extend((role, None) for role in ("inner", "outer", "extended", "tip"))
+    for role, habit in entries:
+        name = role if habit is None else f"{role}_{habit}"
+        mesh = crown(role, habit)
+        path = ART / f"{name}.obj"
+        path.write_text("\n".join(mesh.lines).replace("coconut_crown.mtl", "transition.mtl") + "\n", encoding="ascii")
 
 
 def dwarf(habit, pitch):
@@ -217,4 +364,14 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--coconut-crown-only", action="store_true")
+    scope.add_argument("--coconut-upright-only", action="store_true")
+    args = parser.parse_args()
+    if args.coconut_upright_only:
+        write_coconut_meshes(upright_only=True)
+    elif args.coconut_crown_only:
+        write_coconut_meshes()
+    else:
+        main()

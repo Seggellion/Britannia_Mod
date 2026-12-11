@@ -1,5 +1,6 @@
 """Generate the revised fruit, Sabal leaf geometry, and repaired food sprite."""
 
+import argparse
 from collections import deque
 import json
 import math
@@ -31,25 +32,35 @@ def write_model(name, mesh, surface):
     (ART / f"{name}.json").write_text(json.dumps(model, indent=2) + "\n", encoding="ascii")
 
 
-def fruit_mesh(name, center, size):
+def fruit_mesh(name, center, size, attached=False):
     mesh = Mesh(name)
     radius = RADIUS * size
     cx, cy, cz = center
     profile = [(-1, .24), (-.66, .77), (-.10, 1), (.49, .84), (.83, .59), (1, .26)]
+    if attached:
+        profile = [(-1, .15), (-.74, .54), (-.37, .81), (.19, .94), (.63, .73), (1, .26)]
+    sides = 12 if attached else 8
     rings = []
     for height, girth in profile:
-        rings.append([(cx + radius * girth * math.cos(i * math.tau / 8), cy + radius * height,
-                       cz + radius * girth * math.sin(i * math.tau / 8)) for i in range(8)])
+        ring = []
+        for i in range(sides):
+            angle = i * math.tau / sides
+            rib = (.96 + .065 * math.cos(3 * angle)) if attached else 1
+            rake = .21 * height * radius if attached else 0
+            ring.append((cx + radius * rib * girth * math.cos(angle), cy + radius * height,
+                         cz + radius * rib * girth * math.sin(angle) + rake))
+        rings.append(ring)
     for row, (lower, upper) in enumerate(zip(rings, rings[1:])):
         v0, v1 = (row + .05) / 5, (row + .95) / 5
-        for i in range(8):
-            j = (i + 1) % 8
+        for i in range(sides):
+            j = (i + 1) % sides
             mesh.face([lower[j], lower[i], upper[i], upper[j]], "surface",
-                      ((i + .04) / 8, v0, (i + .96) / 8, v1))
-    for ring, order in ((rings[0], [0, 1, 2, 3, 4, 5, 6, 7]), (rings[-1], [7, 6, 5, 4, 3, 2, 1, 0])):
-        hub = (cx, ring[0][1], cz)
-        for i in range(0, 8, 2):
-            mesh.face([hub, ring[order[i]], ring[order[(i + 1) % 8]], ring[order[(i + 2) % 8]]],
+                      ((i + .04) / sides, v0, (i + .96) / sides, v1))
+    for ring, order in ((rings[0], list(range(sides))), (rings[-1], list(reversed(range(sides))))):
+        cap_offset = .21 * (ring[0][1] - cy) if attached else 0
+        hub = (cx, ring[0][1], cz + cap_offset)
+        for i in range(0, sides, 1 if attached else 2):
+            mesh.face([hub, ring[order[i]], ring[order[(i + 1) % sides]], ring[order[(i + 2) % sides]]],
                       "surface", (.09, .06, .34, .20))
     return mesh
 
@@ -67,21 +78,29 @@ def fruit_material():
         image.save(TEXTURES / f"coconut_husk_{age}.png")
 
 
-def fruit_blockstates():
-    fruit_material()
-    attached, resting = [], []
-    write_model("resting", fruit_mesh("resting", (.5, RADIUS, .5), 1), "coconut_husk_ripe")
+def fruit_attachment_models():
     for upper, y, z in (("false", 11 / 16, 11 / 16), ("true", 10 / 16, 13 / 16)):
         socket = "upper" if upper == "true" else "previous"
         for age, size in (("green", .75), ("ripe", 1)):
             name = f"{socket}_{age}"
-            write_model(name, fruit_mesh(name, (.5, y, z), size), f"coconut_husk_{age}")
+            write_model(name, fruit_mesh(name, (.5, y, z), size, attached=True), f"coconut_husk_{age}")
         stalk = Mesh(socket + "_stem")
         end = .49 if upper == "true" else .72
         rise = .46 if upper == "true" else 1.04
-        stalk.tube([(0, y + .15, .027), (.18, y + .25, .023), (end, y + rise, .021)],
-                   lambda run, height, width: (.5 + width, height, z + run), "sheath")
+        stalk.tube([(.024, y + .128, .021), (.09, y + .228, .023),
+                    (end * .64, y + rise * .62, .034), (end, y + rise, .039)],
+                   lambda run, height, width: (.5 + width + .026 * math.sin(math.pi * run / end),
+                                               height, z + run), "stalk")
         write_model(socket + "_stem", stalk, "coconut_grove_a")
+
+
+def fruit_blockstates():
+    fruit_material()
+    attached, resting = [], []
+    write_model("resting", fruit_mesh("resting", (.5, RADIUS, .5), 1), "coconut_husk_ripe")
+    fruit_attachment_models()
+    for upper in ("false", "true"):
+        socket = "upper" if upper == "true" else "previous"
         for i, facing in enumerate(FACINGS):
             match = {"facing": facing, "upper": upper}
             attached += [part({**match, "form": "0"}, f"crown_corrections/{socket}_green", 90 * i),
@@ -230,4 +249,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fruit-detail-only", action="store_true")
+    if parser.parse_args().fruit_detail_only:
+        fruit_attachment_models()
+    else:
+        main()
