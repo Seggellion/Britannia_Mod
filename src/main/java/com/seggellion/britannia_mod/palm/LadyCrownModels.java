@@ -32,22 +32,20 @@ public final class LadyCrownModels extends BakedModelWrapper<BakedModel> {
     private static final int COLLAR = 5;
     private static final ModelProperty<BakedModel> CROWN = new ModelProperty<>();
     private static final List<String> POSES = List.of("leaf_leader", "leaf_peripheral", "leaf_clock",
-            "leaf_counter", "understory_root", "understory_socket");
+            "leaf_counter", "understory_root", "understory_socket", "cane_lower", "cane_tip");
 
     private final BakedModel leader;
     private final BakedModel peripheral;
     private final BakedModel clock;
     private final BakedModel counter;
-    private final boolean groundPart;
 
     private LadyCrownModels(BakedModel original, BakedModel leader, BakedModel peripheral,
-                            BakedModel clock, BakedModel counter, boolean groundPart) {
+                            BakedModel clock, BakedModel counter) {
         super(original);
         this.leader = leader;
         this.peripheral = peripheral;
         this.clock = clock;
         this.counter = counter;
-        this.groundPart = groundPart;
     }
 
     @SubscribeEvent
@@ -67,18 +65,21 @@ public final class LadyCrownModels extends BakedModelWrapper<BakedModel> {
             var counter = models.get(model("leaf_counter", facing));
             if (leader != null && peripheral != null && clock != null && counter != null) {
                 models.computeIfPresent(stateModel("leaf", facing, 2), (id, original) ->
-                        new LadyCrownModels(original, leader, peripheral, clock, counter, false));
+                        new LadyCrownModels(original, leader, peripheral, clock, counter));
             }
-            var root = models.get(model("understory_root", facing));
-            if (root != null) {
-                models.computeIfPresent(stateModel("base", facing, PalmGeometry.ADULT), (id, original) ->
-                        new LadyCrownModels(original, root, root, root, root, true));
-            }
-            var socket = models.get(model("understory_socket", facing));
-            if (socket != null) {
-                models.computeIfPresent(stateModel("stem", facing, COLLAR), (id, original) ->
-                        new LadyCrownModels(original, socket, socket, socket, socket, true));
-            }
+            wrapCane(models, facing, "base", PalmGeometry.ADULT, "understory_root");
+            wrapCane(models, facing, "stem", COLLAR, "understory_socket");
+            wrapCane(models, facing, "stem", 0, "cane_lower");
+            wrapCane(models, facing, "stem", 1, "cane_tip");
+        }
+    }
+
+    private static void wrapCane(java.util.Map<ModelResourceLocation, BakedModel> models, Direction facing,
+                                 String role, int form, String pose) {
+        var model = models.get(model(pose, facing));
+        if (model != null) {
+            models.computeIfPresent(stateModel(role, facing, form), (id, original) ->
+                    new LadyCrownModels(original, model, model, model, model));
         }
     }
 
@@ -95,25 +96,38 @@ public final class LadyCrownModels extends BakedModelWrapper<BakedModel> {
     @Override
     public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
         var facing = state.getValue(FACING);
-        if (groundPart) {
-            if (isAdultBase(state) || sidePose(level, pos, facing, 0) != null) {
-                return data.derive().with(CROWN, leader).build();
-            }
-            return data;
+        if (isAdultBase(state)) return data.derive().with(CROWN, leader).build();
+        if (state.is(PalmBlocks.LADY.stem().get())) {
+            var socket = findSocket(level, pos, facing);
+            if (socket == null) return data;
+            var foot = level.getBlockState(socket);
+            boolean adult = isAdultBase(foot) && foot.getValue(FACING) == facing;
+            if (!adult && isCollar(foot, facing)) adult = sidePose(level, socket, facing, 0) != null;
+            return adult ? data.derive().with(CROWN, leader).build() : data;
         }
-        for (int depth = 1; depth <= 4; depth++) {
-            var socket = pos.below(depth);
-            var part = level.getBlockState(socket);
+        var socket = findSocket(level, pos.below(), facing);
+        if (socket == null) return data;
+        var part = level.getBlockState(socket);
+        int depth = pos.getY() - socket.getY();
+        if (depth >= 3 && isAdultBase(part) && part.getValue(FACING) == facing) {
+            return data.derive().with(CROWN, leader).build();
+        }
+        if (depth < 2 || depth > 3 || !isCollar(part, facing)) return data;
+        var selected = sidePose(level, socket, facing, depth);
+        return selected == null ? data : data.derive().with(CROWN, selected).build();
+    }
+
+    @Nullable
+    private static BlockPos findSocket(BlockAndTintGetter level, BlockPos pos, Direction facing) {
+        // The tallest seeded Lady cane has three woody courses above its socket.
+        for (int depth = 0; depth <= 3; depth++) {
+            var cursor = pos.below(depth);
+            var part = level.getBlockState(cursor);
             if (part.is(PalmBlocks.LADY.stem().get()) && part.getValue(FACING) == facing
                     && (part.getValue(FORM) == 0 || part.getValue(FORM) == 1)) continue;
-            if (depth >= 3 && isAdultBase(part) && part.getValue(FACING) == facing) {
-                return data.derive().with(CROWN, leader).build();
-            }
-            if (depth < 2 || depth > 3 || !isCollar(part, facing)) return data;
-            var selected = sidePose(level, socket, facing, depth);
-            return selected == null ? data : data.derive().with(CROWN, selected).build();
+            return cursor;
         }
-        return data;
+        return null;
     }
 
     private BakedModel sidePose(BlockAndTintGetter level, BlockPos socket, Direction facing, int depth) {

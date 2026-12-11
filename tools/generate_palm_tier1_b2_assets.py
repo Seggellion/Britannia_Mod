@@ -43,12 +43,12 @@ MEDITERRANEAN_SIDE = (
 LADY_LEADER = (
     (22, 61, .82, -22, .22, .18, .11, 2), (132, 47, .90, 21, .35, .16, .16, 2),
     (247, 33, 1.02, -23, .36, .17, .23, 1), (302, 19, 1.05, 24, .38, .04, .25, 1),
-    (57, 18, 1.02, 19, .51, .03, .27, 1), (168, -6, 1.07, -41, .45, -.12, .45, 0),
-    (262, -14, 1.04, 24, .37, -.18, .58, 0), (345, -9, 1.01, -31, .47, -.12, .54, 1),
+    (57, 18, 1.02, 19, .51, .03, .27, 1), (177, -15, 1.07, -48, .54, -.20, .53, 0),
+    (262, -14, 1.04, 24, .37, -.18, .58, 0), (347, -18, 1.01, -40, .50, -.19, .57, 1),
 )
 LADY_PERIPHERAL = (
-    (4, 48, .92, 22, .39, .26, .15, 2), (107, 36, 1.01, -34, .41, .20, .21, 1),
-    (208, 47, 1.03, 23, .37, .23, .23, 2), (281, 20, 1.04, -29, .45, .09, .30, 1),
+    (4, 48, .92, 22, .39, .26, .15, 2), (100, 4, 1.01, -57, .48, .12, .29, 1),
+    (208, 47, 1.03, 23, .37, .23, .23, 2), (278, -6, 1.04, 54, .49, .04, .29, 1),
     (55, -17, 1.01, 32, .48, -.02, .47, 1), (164, -5, .96, 18, .36, -.12, .43, 0),
     (321, -12, .98, -26, .41, -.03, .55, 0),
 )
@@ -62,6 +62,13 @@ LADY_SOCKET_FANS = (
     (79, 34, .77, -15, .31, .15, .22, 1), (161, 28, .81, -25, .25, .12, .20, 0),
     (247, -10, .77, 18, .27, .02, .29, 0),
 )
+LADY_MIDDLE_FANS = (
+    (113, -8, .80, -32, .38, -.04, .29, 1), (170, 9, .95, -49, .53, .24, .25, 1),
+    (220, 26, .87, -31, .38, .14, .23, 1), (309, 28, .81, -25, .25, .12, .20, 0),
+    (35, -10, .77, 18, .27, .02, .29, 0),
+    (188, 12, 1.14, 56, .64, .24, .23, 1),
+)
+LADY_CANE_RADIUS = .054
 
 
 def point(origin, bearing, radial, height, width):
@@ -412,20 +419,25 @@ def mature_lady_fan(mesh, hub, pose, offset):
 
     step = radians(119) / 7
     for ray in range(7):
-        theta = (ray - 3) * step
+        radial_index = ray - 3
+        theta = radial_index * step
+        # Keep the same arc and radial lengths. The outer divisions have finer free edges.
+        outer = abs(radial_index) / 3
+        middle_width = .315 - .115 * outer
+        tip_width = .238 - .077 * outer
         for sign in (-1, 1):
             rear_u = .5 + sign * .45
             inner = blade(theta + sign * step * .47, .34, -.016)
             fold = blade(theta, .36, .037)
-            outer = blade(theta + sign * step * .39, .73, -.034)
+            shoulder = blade(theta + sign * step * middle_width, .73, -.024)
             fold_outer = blade(theta, .76, .038)
-            tip = blade(theta + sign * step * .30, .985, -.011)
+            tip = blade(theta + sign * step * tip_width, .985, -.010)
             fold_tip = blade(theta, 1, .016)
             reverse = sign < 0
             patch([joint, inner, fold], ((.5, .96), (rear_u, .69), (.5, .68)), reverse)
-            patch([fold, inner, outer, fold_outer],
+            patch([fold, inner, shoulder, fold_outer],
                   ((.5, .68), (rear_u, .69), (rear_u, .31), (.5, .29)), reverse)
-            patch([fold_outer, outer, tip, fold_tip],
+            patch([fold_outer, shoulder, tip, fold_tip],
                   ((.5, .29), (rear_u, .31), (rear_u, .05), (.5, .035)), reverse)
 
 
@@ -448,10 +460,21 @@ def lady_mature_colors(leaf_textures, neutral):
 
 def lady_short_shoot(mesh, foot, elbow, top, layout, turn):
     mesh.lines.append("usemtl stalk")
-    twig(mesh, foot, elbow, .048, .040)
-    twig(mesh, elbow, top, .040, .030)
+    twig(mesh, foot, elbow, .033, .027)
+    twig(mesh, elbow, top, .027, .021)
     for pose in layout:
         mature_lady_fan(mesh, top, pose, turn)
+
+
+def mature_lady_cane(mesh, role):
+    mesh.lines.append("usemtl stalk")
+    start, end, bottom_radius, top_radius = {
+        "understory_root": (0, 1.04, .091, LADY_CANE_RADIUS),
+        "understory_socket": (0, 1.045, .075, LADY_CANE_RADIUS),
+        "cane_lower": (-.015, 1.015, LADY_CANE_RADIUS, LADY_CANE_RADIUS),
+        "cane_tip": (-.015, 1.015, LADY_CANE_RADIUS, .047),
+    }[role]
+    twig(mesh, (.5, start, .5), (.5, end, .5), bottom_radius, top_radius)
 
 
 def emit_lady_mature(assets, neutral=False):
@@ -463,23 +486,24 @@ def emit_lady_mature(assets, neutral=False):
     base = f"{PREFIX}/{LADY}"
     textures = {"upper": f"{base}/mature_upper", "underside": f"{base}/mature_underside", "stalk": f"{base}/stalk"}
     for role, layout in (("leaf_leader", LADY_LEADER), ("leaf_peripheral", LADY_PERIPHERAL),
-                         ("understory_root", ()), ("understory_socket", ())):
+                         ("understory_root", ()), ("understory_socket", ()), ("cane_lower", ()), ("cane_tip", ())):
         name = f"adult_{role}"
         mesh = CrownMesh(name)
         if layout:
             for pose in layout:
                 mature_lady_fan(mesh, (.5, -.035, .5), pose, 0)
-        elif role == "understory_root":
-            trunk(mesh, LADY, 5, base=True)
-            lady_short_shoot(mesh, (.37, 0, .54), (.28, .40, .65), (.21, .93, .78), LADY_BASE_FANS, 23)
-            lady_short_shoot(mesh, (.58, 0, .64), (.64, .62, .70), (.67, 1.40, .75), LADY_SOCKET_FANS, 148)
-            # Fill the shoulder toward the front of the planting from its own smaller cane.
-            outward = ((330, 11, 1.01, 32, .39, .08, .36, 1),
-                       (32, -11, .97, -29, .38, -.02, .46, 1),
-                       (56, 33, .82, 17, .30, .16, .25, 2))
-            lady_short_shoot(mesh, (.53, 0, .36), (.51, .64, .23), (.54, 1.51, -.03), outward, 0)
         else:
-            trunk(mesh, LADY, 5)
+            mature_lady_cane(mesh, role)
+        if role == "understory_root":
+            lady_short_shoot(mesh, (.37, 0, .54), (.28, .40, .65), (.21, .93, .78), LADY_BASE_FANS, 23)
+            lady_short_shoot(mesh, (.58, 0, .64), (.64, .62, .70), (.67, 1.40, .75), LADY_MIDDLE_FANS, 0)
+            # Fill the shoulder toward the front of the planting from its own smaller cane.
+            outward = ((336, 21, 1.05, 25, .45, .14, .31, 1),
+                       (27, -6, 1.01, -35, .41, .03, .37, 1),
+                       (56, 33, .82, 17, .30, .16, .25, 2),
+                       (5, 6, 1.12, -56, .56, .29, .24, 1))
+            lady_short_shoot(mesh, (.53, 0, .36), (.51, .64, .23), (.54, 1.51, -.03), outward, 0)
+        elif role == "understory_socket":
             lady_short_shoot(mesh, (.48, 0, .53), (.49, .40, .37), (.52, .81, .27), LADY_SOCKET_FANS, 0)
         write_mesh(models, name, mesh)
         variants = ((role, 0),)
