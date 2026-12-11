@@ -33,7 +33,12 @@ def frond(mesh, heel, bearing, rank, reach, lift, size, twist, index, taller):
         y = curved_profile(elevation,t)*lift
         if taller:
             y *= .723 if y >= 0 else 1.55
-        return point(heel,angle,reach*curved_profile(along,t),y,twist*sin(pi*t))
+        distance = curved_profile(along,t)
+        if old:
+            # Lead with the shoulder and bring the longest tips back toward
+            # the existing outline. The rib still starts at the same heel.
+            distance += (.14 if rank==3 else .12)*sin(pi*t)**2
+        return point(heel,angle,reach*distance,y,twist*sin(pi*t))
 
     def radius(t):
         return (.043 if old else .038)*(1-t)**.72+.005
@@ -42,12 +47,19 @@ def frond(mesh, heel, bearing, rank, reach, lift, size, twist, index, taller):
     for start,end in zip(STEPS,STEPS[1:]):
         twig(mesh,rib(start),rib(end),radius(start),radius(end))
 
-    pairs=22 if old else 20 if rank==0 else 19
+    original_pairs=22 if old else 20 if rank==0 else 19
+    pairs=26 if old else 24 if rank==0 else original_pairs
     for pair in range(pairs):
         for side in (-1,1):
-            offset=(.24 if side>0 else 0) + .07*sin(index + pair*1.7)*sin(pi*pair/(pairs-1))
-            fraction=(pair+offset)/(pairs-.75)
-            t=.16+.819*fraction if old else .195+.778*fraction
+            station = pair/(pairs-1)
+            sample = station*(original_pairs-1)
+            finish = min(1,(1-station)/.18) if rank==0 else 1
+            offset=(.24+.12*finish if side>0 else 0) + (.07+.07*finish)*sin(index+pair*1.7)*sin(pi*station)
+            fraction=(sample+offset)/(original_pairs-.75)
+            # Pack the blade middle more closely while leaving the taper and
+            # its terminal spacing intact. Phase the rows off one another.
+            spacing = fraction+(.032 if old or rank==0 else .018)*finish*sin(2*pi*fraction)
+            t=.16+.819*spacing if old else .195+.778*spacing
             hinge=rib(t)
             start,end=rib(t-.015),rib(t+.015)
             dx,dy,dz=(b-a for a,b in zip(start,end))
@@ -57,29 +69,35 @@ def frond(mesh, heel, bearing, rank, reach, lift, size, twist, index, taller):
             axial=sin(angle)*dx-cos(angle)*dz
             up=(-sin(angle)*dy/length,axial/length,cos(angle)*dy/length)
             envelope=sin(pi*(.1+.85*fraction))**.68
-            leaf_length=(.16+.57*envelope)*size*(1+.09*sin(index*1.8+pair*1.85+side*.7))
+            leaf_length=(.16+.57*envelope)*size*(1+.09*sin(index*1.8+sample*1.85+side*.7))
             if old:
                 leaf_length *= 1.11 + .08*sin(pi*fraction)
             width=(.035+.077*envelope)*size
             if old:
-                width *= 1.21-.09*fraction
-            row_lift=leaf_length*(.32+side*twist*.63+.055*sin(index+pair*.49))
-            sweep=leaf_length*(.24+.22*fraction)
-            pendant=leaf_length*(.16+.36*fraction if old else .13+.15*fraction)
+                width *= 1.14-.08*fraction
+            elif rank==0:
+                width *= 1-.05*finish
+            row_lift=leaf_length*(.32+side*twist*.63+(.055+.021*finish)*sin(index+sample*.49))
+            sweep=leaf_length*(.35+.25*fraction if old else .24+.22*fraction+(.075+.05*fraction)*finish)
+            pendant=leaf_length*(.20+.36*fraction if old else .13+.15*fraction)
 
             def panel_point(across,rise,forward,fall):
                 x,y,z=(a+b*across+c*rise+d*forward for a,b,c,d in zip(hinge,transverse,up,direction))
                 return x,y-fall,z
 
-            # A narrow hinge grows to a blade with parallel shoulders. Only
-            # the distal section wanes into the tip. Both panels share the knee.
-            tip_station=.72+.055*sin(pair*.9+index) if old else .73
-            base_left=panel_point(0,0,-width*.17,0)
-            base_right=panel_point(0,0,width*.17,0)
-            knee_left=panel_point(leaf_length*tip_station,row_lift,sweep*.57-width*.54,pendant*.40)
-            knee_right=panel_point(leaf_length*tip_station,row_lift*.91,sweep*.57+width*.54,pendant*.46)
-            tip_left=panel_point(leaf_length,row_lift*.51,sweep-width*.04,pendant)
-            tip_right=panel_point(leaf_length,row_lift*.51,sweep+width*.04,pendant)
+            # A fuller base runs into a narrow point through the longer distal
+            # panel. Mild roll lets adjacent pinnae overlap at different angles.
+            tip_station=(.61+.055*sin(pair*.9+index)) if old else .73+(.055*sin(pair*.9+index)-.09)*finish
+            roll = .108*finish*sin(index+pair*.78+side*.55)
+            base_half=width*(.17+.13*finish)
+            tip_half=width*(.04-.015*finish)
+            knee_sweep=sweep*(.57-.02*finish)
+            base_left=panel_point(0,0,-base_half,0)
+            base_right=panel_point(0,0,base_half,0)
+            knee_left=panel_point(leaf_length*tip_station,row_lift*(1+roll),knee_sweep-width*.54,pendant*(.4-.05*finish))
+            knee_right=panel_point(leaf_length*tip_station,row_lift*(.91-roll),knee_sweep+width*.54,pendant*(.46-.01*finish))
+            tip_left=panel_point(leaf_length,row_lift*.51,sweep-tip_half,pendant)
+            tip_right=panel_point(leaf_length,row_lift*.51,sweep+tip_half,pendant)
             panels=((base_left,knee_left,knee_right,base_right),(knee_left,tip_left,tip_right,knee_right))
             uv=(((.32,.96),(.09,.28),(.91,.28),(.68,.96)),((.09,.28),(.44,.04),(.56,.04),(.91,.28)))
             for vertices,texels in zip(panels,uv):
