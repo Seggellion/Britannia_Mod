@@ -39,6 +39,17 @@ MEDITERRANEAN_SIDE = (
     # Bank the inward fan toward the next crown and bring the older blade across its own cane.
     (154, 38, 1.23, 44, .56), (68, -36, 1.02, 28, .28),
 )
+LADY_LEADER = (
+    # Bearing, pitch, blade scale, roll and petiole length.
+    (-64, -31, 1.12, 20, .43), (11, 36, 1.02, 39, .27),
+    (85, -24, 1.06, -20, .41), (145, 42, .99, -37, .29),
+    (216, -34, 1.08, -18, .44), (300, 28, .98, 27, .40),
+)
+LADY_PERIPHERAL = (
+    (-63, -4, 1.12, -16, .33), (9, 30, 1.02, -14, .29),
+    (80, 18, 1.06, 18, .35), (138, 31, .99, -23, .58),
+    (202, 34, 1.08, 24, .57), (273, 10, .98, -19, .39),
+)
 
 
 def point(origin, bearing, radial, height, width):
@@ -366,6 +377,27 @@ def emit_paurotis_clump(assets):
         write_mesh(models, name, mesh)
 
 
+def emit_lady_mature(assets):
+    models = assets / "models/block/palms/tier1" / LADY
+    models.mkdir(parents=True, exist_ok=True)
+    textures = {surface: f"{PREFIX}/{LADY}/{surface}" for surface in ("upper", "underside", "stalk")}
+    for role, layout in (("leader", LADY_LEADER), ("peripheral", LADY_PERIPHERAL)):
+        name = f"adult_leaf_{role}"
+        mesh = CrownMesh(name)
+        for index, (bearing, pitch, scale, roll, stalk) in enumerate(layout):
+            # Each petiole starts at its own cane tip, underneath the fan.
+            hub = point((.5, -.04, .5), radians(bearing), .023, .022 * sin(index * 2.4), 0)
+            fan(mesh, LADY, hub, bearing, scale, pitch, roll, stalk_span=stalk)
+        write_mesh(models, name, mesh)
+        variants = ((role, 0),) if role == "leader" else ((role, 0), ("clock", 45), ("counter", -45))
+        for variant, turn in variants:
+            for facing, angle in FACING.items():
+                model = foliage_model(LADY, name, textures)
+                if angle + turn:
+                    model["transform"] = {"origin": "corner", "rotation": {"y": -(angle + turn)}}
+                emit(models / f"adult_leaf_{variant}_{facing}.json", model)
+
+
 def materials(species, neutral, destination):
     _, _, _, _, upper, lower, stem = PROFILES[species]
     for surface, base in (("upper",upper),("underside",lower),("stalk",stem)):
@@ -444,6 +476,8 @@ def generate(assets, neutral, species_list=PROFILES):
         sapling(species,item_tex/f"{species}_sapling.png")
         emit(item_models/f"{species}_sapling.json",{"parent":"minecraft:item/generated",
              "textures":{"layer0":f"britannia_mod:item/{species}_sapling"}})
+        if species == LADY:
+            emit_lady_mature(assets)
 
 
 if __name__ == "__main__":
@@ -452,8 +486,11 @@ if __name__ == "__main__":
     parser.add_argument("--neutral",action="store_true")
     parser.add_argument("--species", nargs="+", choices=PROFILES, default=list(PROFILES))
     parser.add_argument("--paurotis-clump-only", action="store_true")
+    parser.add_argument("--lady-mature-only", action="store_true")
     args=parser.parse_args()
-    if args.paurotis_clump_only:
+    if args.lady_mature_only:
+        emit_lady_mature(args.output)
+    elif args.paurotis_clump_only:
         emit_paurotis_clump(args.output)
     else:
         generate(args.output,args.neutral,args.species)
