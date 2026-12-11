@@ -1,7 +1,7 @@
 """Create original 64 px art and the neutral geometry trial for the B2 fan palms."""
 
 import argparse
-from math import cos, pi, radians, sin, sqrt
+from math import cos, dist, pi, radians, sin, sqrt
 from pathlib import Path
 from random import Random
 
@@ -425,20 +425,37 @@ def mature_lady_fan(mesh, hub, pose, offset):
         outer = abs(radial_index) / 3
         middle_width = .315 - .115 * outer
         tip_width = .238 - .077 * outer
-        for sign in (-1, 1):
+        fold = blade(theta, .36, .037)
+        fold_outer = blade(theta, .76, .038)
+        fold_tip = blade(theta, 1, .016)
+        ribs = (joint, fold, fold_outer, fold_tip)
+        sections = ((.47, .34, -.016), (middle_width, .73, -.024), (tip_width, .985, -.010))
+        edges = [tuple(blade(theta + sign * step * width, along, ridge) for sign in (-1, 1))
+                 for width, along, ridge in sections]
+        if abs(radial_index) <= 1:
+            edges = slender_lady_edges(ribs, edges, 8 if radial_index == 0 else 7.5)
+        for side, sign in enumerate((-1, 1)):
             rear_u = .5 + sign * .45
-            inner = blade(theta + sign * step * .47, .34, -.016)
-            fold = blade(theta, .36, .037)
-            shoulder = blade(theta + sign * step * middle_width, .73, -.024)
-            fold_outer = blade(theta, .76, .038)
-            tip = blade(theta + sign * step * tip_width, .985, -.010)
-            fold_tip = blade(theta, 1, .016)
+            inner, shoulder, tip = (section[side] for section in edges)
             reverse = sign < 0
             patch([joint, inner, fold], ((.5, .96), (rear_u, .69), (.5, .68)), reverse)
             patch([fold, inner, shoulder, fold_outer],
                   ((.5, .68), (rear_u, .69), (rear_u, .31), (.5, .29)), reverse)
             patch([fold_outer, shoulder, tip, fold_tip],
                   ((.5, .29), (rear_u, .31), (rear_u, .05), (.5, .035)), reverse)
+
+
+def slender_lady_edges(rib, edges, target_aspect):
+    length = sum(dist(start, end) for start, end in zip(rib, rib[1:]))
+    width = max(dist(*section) for section in edges)
+    if length >= 7 * width:
+        return edges
+    # Pull paired edges in by the same amount. The chord midpoint and folded rib stay fixed.
+    inset = .5 * (1 - length / (target_aspect * width))
+    return [(
+        tuple(a + (b - a) * inset for a, b in zip(left, right)),
+        tuple(b + (a - b) * inset for a, b in zip(left, right)),
+    ) for left, right in edges]
 
 
 def lady_mature_colors(leaf_textures, neutral):
