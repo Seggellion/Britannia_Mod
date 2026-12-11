@@ -39,16 +39,28 @@ MEDITERRANEAN_SIDE = (
     # Bank the inward fan toward the next crown and bring the older blade across its own cane.
     (154, 38, 1.23, 44, .56), (68, -36, 1.02, 28, .28),
 )
+# Bearing, blade pitch and length, bank, petiole reach and rise, distal sag, color band.
 LADY_LEADER = (
-    # Bearing, pitch, blade scale, roll and petiole length.
-    (-64, -31, 1.12, 20, .43), (11, 36, 1.02, 39, .27),
-    (85, -24, 1.06, -20, .41), (145, 42, .99, -37, .29),
-    (216, -34, 1.08, -18, .44), (300, 28, .98, 27, .40),
+    (22, 61, .82, -22, .22, .18, .11, 2), (132, 47, .90, 21, .35, .16, .16, 2),
+    (247, 33, 1.02, -23, .36, .17, .23, 1), (302, 19, 1.05, 24, .38, .04, .25, 1),
+    (57, 18, 1.02, 19, .51, .03, .27, 1), (168, -6, 1.07, -41, .45, -.12, .45, 0),
+    (262, -14, 1.04, 24, .37, -.18, .58, 0), (345, -9, 1.01, -31, .47, -.12, .54, 1),
 )
 LADY_PERIPHERAL = (
-    (-63, -4, 1.12, -16, .33), (9, 30, 1.02, -14, .29),
-    (80, 18, 1.06, 18, .35), (138, 31, .99, -23, .58),
-    (202, 34, 1.08, 24, .57), (273, 10, .98, -19, .39),
+    (4, 48, .92, 22, .39, .26, .15, 2), (107, 36, 1.01, -34, .41, .20, .21, 1),
+    (208, 47, 1.03, 23, .37, .23, .23, 2), (281, 20, 1.04, -29, .45, .09, .30, 1),
+    (55, -17, 1.01, 32, .48, -.02, .47, 1), (164, -5, .96, 18, .36, -.12, .43, 0),
+    (321, -12, .98, -26, .41, -.03, .55, 0),
+)
+LADY_BASE_FANS = (
+    (-21, -11, .75, -14, .31, -.06, .29, 1), (56, 10, .74, 23, .29, .02, .21, 0),
+    (151, -13, .68, -26, .26, .02, .32, 1), (231, 22, .79, 17, .27, .13, .21, 1),
+    (295, -15, .84, -18, .29, -.03, .26, 0),
+)
+LADY_SOCKET_FANS = (
+    (-38, -8, .80, -32, .38, -.04, .29, 1), (25, -11, .91, 24, .42, .03, .33, 1),
+    (79, 34, .77, -15, .31, .15, .22, 1), (161, 28, .81, -25, .25, .12, .20, 0),
+    (247, -10, .77, 18, .27, .02, .29, 0),
 )
 
 
@@ -377,25 +389,108 @@ def emit_paurotis_clump(assets):
         write_mesh(models, name, mesh)
 
 
-def emit_lady_mature(assets):
+def mature_lady_fan(mesh, hub, pose, offset):
+    bearing, pitch, length, bank, stalk, lift, sag, band = pose
+    bearing, pitch, bank = radians(bearing + offset), radians(pitch), radians(bank)
+    start = point(hub, bearing, .023, 0, 0)
+    joint = point(start, bearing, stalk, lift, 0)
+    mesh.lines.append("usemtl stalk")
+    twig(mesh, start, joint, .022, .010)
+
+    def blade(theta, along, ridge):
+        reach = length * (.84 + .16 * cos(theta))
+        axial, across = along * reach * cos(theta), along * reach * sin(theta)
+        fall = sag * (max(0, along - .29) / .71) ** 2
+        y = axial * sin(pitch) + across * sin(bank) + abs(across) * .14 + ridge - fall
+        return point(joint, bearing, axial * cos(pitch), y, across * cos(bank))
+
+    def patch(vertices, uvs, reverse):
+        # The atlas has one pigment band per age group and a shared radial grain.
+        tex = tuple(((band * 21 + 2.5 + 16 * u) / 64, v) for u, v in uvs)
+        mesh.lamina(vertices[::-1] if reverse else vertices,
+                    tex[::-1] if reverse else tex, matched_normals=True)
+
+    step = radians(119) / 7
+    for ray in range(7):
+        theta = (ray - 3) * step
+        for sign in (-1, 1):
+            rear_u = .5 + sign * .45
+            inner = blade(theta + sign * step * .47, .34, -.016)
+            fold = blade(theta, .36, .037)
+            outer = blade(theta + sign * step * .39, .73, -.034)
+            fold_outer = blade(theta, .76, .038)
+            tip = blade(theta + sign * step * .30, .985, -.011)
+            fold_tip = blade(theta, 1, .016)
+            reverse = sign < 0
+            patch([joint, inner, fold], ((.5, .96), (rear_u, .69), (.5, .68)), reverse)
+            patch([fold, inner, outer, fold_outer],
+                  ((.5, .68), (rear_u, .69), (rear_u, .31), (.5, .29)), reverse)
+            patch([fold_outer, outer, tip, fold_tip],
+                  ((.5, .29), (rear_u, .31), (rear_u, .05), (.5, .035)), reverse)
+
+
+def lady_mature_colors(leaf_textures, neutral):
+    foliage = ((43, 89, 45), (68, 129, 56), (92, 153, 54))
+    for face in ("upper", "underside"):
+        image = Image.new("RGB", (64, 64))
+        rng = Random(sprite_seed(LADY, face))
+        for y in range(64):
+            for x in range(64):
+                band, u = min(x // 21, 2), x % 21
+                rib = max(0, 15 - abs(u - 10) * 5)
+                grain = 2.5 * sin(u * 1.9 + sin(y * .21)) + rng.randint(-3, 3)
+                value = rib + grain + (5 if u <= 10 else -4) + (0 if face == "upper" else -7)
+                pixel = (205, 205, 205) if neutral else tuple(
+                    max(0, min(255, round(c + value))) for c in foliage[band])
+                image.putpixel((x, y), pixel)
+        image.save(leaf_textures / f"mature_{face}.png")
+
+
+def lady_short_shoot(mesh, foot, elbow, top, layout, turn):
+    mesh.lines.append("usemtl stalk")
+    twig(mesh, foot, elbow, .048, .040)
+    twig(mesh, elbow, top, .040, .030)
+    for pose in layout:
+        mature_lady_fan(mesh, top, pose, turn)
+
+
+def emit_lady_mature(assets, neutral=False):
     models = assets / "models/block/palms/tier1" / LADY
+    leaf_textures = assets / "textures/block/palms/tier1" / LADY
     models.mkdir(parents=True, exist_ok=True)
-    textures = {surface: f"{PREFIX}/{LADY}/{surface}" for surface in ("upper", "underside", "stalk")}
-    for role, layout in (("leader", LADY_LEADER), ("peripheral", LADY_PERIPHERAL)):
-        name = f"adult_leaf_{role}"
+    leaf_textures.mkdir(parents=True, exist_ok=True)
+    lady_mature_colors(leaf_textures, neutral)
+    base = f"{PREFIX}/{LADY}"
+    textures = {"upper": f"{base}/mature_upper", "underside": f"{base}/mature_underside", "stalk": f"{base}/stalk"}
+    for role, layout in (("leaf_leader", LADY_LEADER), ("leaf_peripheral", LADY_PERIPHERAL),
+                         ("understory_root", ()), ("understory_socket", ())):
+        name = f"adult_{role}"
         mesh = CrownMesh(name)
-        for index, (bearing, pitch, scale, roll, stalk) in enumerate(layout):
-            # Each petiole starts at its own cane tip, underneath the fan.
-            hub = point((.5, -.04, .5), radians(bearing), .023, .022 * sin(index * 2.4), 0)
-            fan(mesh, LADY, hub, bearing, scale, pitch, roll, stalk_span=stalk)
+        if layout:
+            for pose in layout:
+                mature_lady_fan(mesh, (.5, -.035, .5), pose, 0)
+        elif role == "understory_root":
+            trunk(mesh, LADY, 5, base=True)
+            lady_short_shoot(mesh, (.37, 0, .54), (.28, .40, .65), (.21, .93, .78), LADY_BASE_FANS, 23)
+            lady_short_shoot(mesh, (.58, 0, .64), (.64, .62, .70), (.67, 1.40, .75), LADY_SOCKET_FANS, 148)
+            # Fill the shoulder toward the front of the planting from its own smaller cane.
+            outward = ((330, 11, 1.01, 32, .39, .08, .36, 1),
+                       (32, -11, .97, -29, .38, -.02, .46, 1),
+                       (56, 33, .82, 17, .30, .16, .25, 2))
+            lady_short_shoot(mesh, (.53, 0, .36), (.51, .64, .23), (.54, 1.51, -.03), outward, 0)
+        else:
+            trunk(mesh, LADY, 5)
+            lady_short_shoot(mesh, (.48, 0, .53), (.49, .40, .37), (.52, .81, .27), LADY_SOCKET_FANS, 0)
         write_mesh(models, name, mesh)
-        variants = ((role, 0),) if role == "leader" else ((role, 0), ("clock", 45), ("counter", -45))
+        variants = ((role, 0),)
+        if role == "leaf_peripheral":
+            variants += (("leaf_clock", 45), ("leaf_counter", -45))
         for variant, turn in variants:
             for facing, angle in FACING.items():
                 model = foliage_model(LADY, name, textures)
                 if angle + turn:
                     model["transform"] = {"origin": "corner", "rotation": {"y": -(angle + turn)}}
-                emit(models / f"adult_leaf_{variant}_{facing}.json", model)
+                emit(models / f"adult_{variant}_{facing}.json", model)
 
 
 def materials(species, neutral, destination):
@@ -477,7 +572,7 @@ def generate(assets, neutral, species_list=PROFILES):
         emit(item_models/f"{species}_sapling.json",{"parent":"minecraft:item/generated",
              "textures":{"layer0":f"britannia_mod:item/{species}_sapling"}})
         if species == LADY:
-            emit_lady_mature(assets)
+            emit_lady_mature(assets, neutral)
 
 
 if __name__ == "__main__":
@@ -489,7 +584,7 @@ if __name__ == "__main__":
     parser.add_argument("--lady-mature-only", action="store_true")
     args=parser.parse_args()
     if args.lady_mature_only:
-        emit_lady_mature(args.output)
+        emit_lady_mature(args.output, args.neutral)
     elif args.paurotis_clump_only:
         emit_paurotis_clump(args.output)
     else:

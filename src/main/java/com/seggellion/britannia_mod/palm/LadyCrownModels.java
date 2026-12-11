@@ -25,26 +25,29 @@ import java.util.List;
 import static com.seggellion.britannia_mod.palm.PalmVisualBlock.FACING;
 import static com.seggellion.britannia_mod.palm.PalmVisualBlock.FORM;
 
-/** Poses the leader and inward-facing side fans using the existing Lady Palm cane sockets. */
+/** Builds the adult crown and basal foliage on the existing Lady Palm cane sockets. */
 @EventBusSubscriber(modid = BritanniaMod.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public final class LadyCrownModels extends BakedModelWrapper<BakedModel> {
     private static final String PALM = "lady_palm";
     private static final int COLLAR = 5;
     private static final ModelProperty<BakedModel> CROWN = new ModelProperty<>();
-    private static final List<String> POSES = List.of("leader", "peripheral", "clock", "counter");
+    private static final List<String> POSES = List.of("leaf_leader", "leaf_peripheral", "leaf_clock",
+            "leaf_counter", "understory_root", "understory_socket");
 
     private final BakedModel leader;
     private final BakedModel peripheral;
     private final BakedModel clock;
     private final BakedModel counter;
+    private final boolean groundPart;
 
     private LadyCrownModels(BakedModel original, BakedModel leader, BakedModel peripheral,
-                            BakedModel clock, BakedModel counter) {
+                            BakedModel clock, BakedModel counter, boolean groundPart) {
         super(original);
         this.leader = leader;
         this.peripheral = peripheral;
         this.clock = clock;
         this.counter = counter;
+        this.groundPart = groundPart;
     }
 
     @SubscribeEvent
@@ -57,26 +60,47 @@ public final class LadyCrownModels extends BakedModelWrapper<BakedModel> {
     @SubscribeEvent
     public static void wrap(ModelEvent.ModifyBakingResult event) {
         var models = event.getModels();
-        var leaf = ResourceLocation.fromNamespaceAndPath(BritanniaMod.MODID, PALM + "_leaf");
         for (Direction facing : Direction.Plane.HORIZONTAL) {
-            var leader = models.get(model("leader", facing));
-            var peripheral = models.get(model("peripheral", facing));
-            var clock = models.get(model("clock", facing));
-            var counter = models.get(model("counter", facing));
-            if (leader == null || peripheral == null || clock == null || counter == null) continue;
-            var key = new ModelResourceLocation(leaf, "facing=" + facing.getName() + ",form=2");
-            models.computeIfPresent(key, (id, original) -> new LadyCrownModels(original, leader, peripheral, clock, counter));
+            var leader = models.get(model("leaf_leader", facing));
+            var peripheral = models.get(model("leaf_peripheral", facing));
+            var clock = models.get(model("leaf_clock", facing));
+            var counter = models.get(model("leaf_counter", facing));
+            if (leader != null && peripheral != null && clock != null && counter != null) {
+                models.computeIfPresent(stateModel("leaf", facing, 2), (id, original) ->
+                        new LadyCrownModels(original, leader, peripheral, clock, counter, false));
+            }
+            var root = models.get(model("understory_root", facing));
+            if (root != null) {
+                models.computeIfPresent(stateModel("base", facing, PalmGeometry.ADULT), (id, original) ->
+                        new LadyCrownModels(original, root, root, root, root, true));
+            }
+            var socket = models.get(model("understory_socket", facing));
+            if (socket != null) {
+                models.computeIfPresent(stateModel("stem", facing, COLLAR), (id, original) ->
+                        new LadyCrownModels(original, socket, socket, socket, socket, true));
+            }
         }
     }
 
     private static ModelResourceLocation model(String pose, Direction facing) {
-        var path = "block/palms/tier1/" + PALM + "/adult_leaf_" + pose + "_" + facing.getName();
+        var path = "block/palms/tier1/" + PALM + "/adult_" + pose + "_" + facing.getName();
         return ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(BritanniaMod.MODID, path));
+    }
+
+    private static ModelResourceLocation stateModel(String role, Direction facing, int form) {
+        return new ModelResourceLocation(ResourceLocation.fromNamespaceAndPath(BritanniaMod.MODID, PALM + "_" + role),
+                "facing=" + facing.getName() + ",form=" + form);
     }
 
     @Override
     public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
         var facing = state.getValue(FACING);
+        if (groundPart) {
+            if (isAdultBase(state) || sidePose(level, pos, facing, 0) != null) {
+                return data.derive().with(CROWN, leader).build();
+            }
+            return data;
+        }
         for (int depth = 1; depth <= 4; depth++) {
             var socket = pos.below(depth);
             var part = level.getBlockState(socket);
@@ -96,7 +120,7 @@ public final class LadyCrownModels extends BakedModelWrapper<BakedModel> {
         var inward = socket.relative(facing.getOpposite());
         var base = level.getBlockState(inward);
         if (isAdultBase(base) && base.getValue(FACING) != facing) return peripheral;
-        if (depth != 2) return null;
+        if (depth != 2 && depth != 0) return null;
 
         // The shortest diagonal shoot sits one forward and one sideways from its adult base.
         for (Direction side : List.of(facing.getClockWise(), facing.getCounterClockWise())) {
