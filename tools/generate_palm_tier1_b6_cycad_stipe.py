@@ -9,10 +9,12 @@ from PIL import Image
 
 from generate_palm_tier1_b1_assets import ASSETS, FACING, PREFIX, color, emit, foliage_model, write_mesh
 from generate_palm_tier1_b4_assets import trunk_ring
-from generate_palm_tier1_b6_assets import PROFILES, SAGO
+from generate_palm_tier1_b6_assets import SAGO
 from generate_palm_tier1_habit_assets import CrownMesh
 
-RADIUS = PROFILES[SAGO].radius
+SHAFT_RADIUS = .175
+COLLAR_RADIUS = .235
+COLLAR_FLARE_START = .55
 # Section name, complete stipe height in blocks, and section's course above the soil.
 SECTIONS = (
     ("short_base", 2, 0),
@@ -109,10 +111,11 @@ def plate_material():
 
 def collar_plates(mesh):
     """Sweep overlapping, individually anchored petiole remnants around the collar."""
-    ring = trunk_ring(RADIUS,0)
     rng = Random(442)
 
     def surface(u,y,projection):
+        flare = max(0, (y-COLLAR_FLARE_START)/(1-COLLAR_FLARE_START))
+        ring = trunk_ring(SHAFT_RADIUS + (COLLAR_RADIUS-SHAFT_RADIUS)*flare,0)
         at = (u%1)*8
         index = int(at)
         frac = at-index
@@ -187,7 +190,12 @@ def stem_mesh(name,height,course):
     mesh = CrownMesh(name)
     mesh.lines[1] = "mtllib mature_stipe.mtl"
     mesh.lines.append("usemtl stem")
-    rings = ((RADIUS*1.15,0),(RADIUS*(1+.15*.44),.32),(RADIUS,1)) if course==0 else ((RADIUS,0),(RADIUS,1))
+    if course == 0:
+        rings = ((SHAFT_RADIUS*1.15,0),(SHAFT_RADIUS*1.066,.32),(SHAFT_RADIUS,1))
+    elif course == height-1:
+        rings = ((SHAFT_RADIUS,0),(SHAFT_RADIUS,COLLAR_FLARE_START),(COLLAR_RADIUS,1))
+    else:
+        rings = ((SHAFT_RADIUS,0),(SHAFT_RADIUS,1))
     for (lower,y0),(upper,y1) in zip(rings,rings[1:]):
         low,high = trunk_ring(lower,y0),trunk_ring(upper,y1)
         v0,v1 = (course+y0)/height,(course+y1)/height
@@ -195,7 +203,7 @@ def stem_mesh(name,height,course):
             j = (i+1)%8
             u0,u1 = i/8,(i+1)/8
             mesh.face((low[j],low[i],high[i],high[j]),"stalk",coordinates=((u1,v0),(u0,v0),(u0,v1),(u1,v1)))
-    cap = trunk_ring(RADIUS,1)
+    cap = trunk_ring(rings[-1][0],1)
     v_top = (course+1)/height
     for i in range(8):
         mesh.face((cap[i],cap[(i+1)%8],(.5,1,.5)),
