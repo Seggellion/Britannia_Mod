@@ -28,7 +28,7 @@ import java.util.Map;
 import static com.seggellion.britannia_mod.palm.PalmVisualBlock.FACING;
 import static com.seggellion.britannia_mod.palm.PalmVisualBlock.FORM;
 
-/** Selects the continuous mature Queen Sago stipe over its existing claimed blocks. */
+/** Selects the mature Queen Sago stipe and inner crown over the existing claimed blocks. */
 @EventBusSubscriber(modid = BritanniaMod.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public final class MatureCycadStemModels extends BakedModelWrapper<BakedModel> {
     private static final ModelProperty<BakedModel> SECTION = new ModelProperty<>();
@@ -36,7 +36,7 @@ public final class MatureCycadStemModels extends BakedModelWrapper<BakedModel> {
 
     private enum Section {
         SHORT_BASE("short_base"), TALL_BASE("tall_base"), MIDDLE("middle"),
-        SHORT_COLLAR("short_collar"), TALL_COLLAR("tall_collar");
+        SHORT_COLLAR("short_collar"), TALL_COLLAR("tall_collar"), CROWN("crown");
 
         private final String modelName;
 
@@ -65,6 +65,7 @@ public final class MatureCycadStemModels extends BakedModelWrapper<BakedModel> {
             for (Section section : Section.values()) sections.put(section, models.get(model(section, facing)));
             wrapState(models, sections, "base", facing, PalmGeometry.ADULT);
             for (int form : new int[]{0, 1, 3}) wrapState(models, sections, "stem", facing, form);
+            wrapState(models, sections, "leaf", facing, 2);
         }
     }
 
@@ -99,16 +100,26 @@ public final class MatureCycadStemModels extends BakedModelWrapper<BakedModel> {
             return isMiddle(above, stem, facing) && matches(level.getBlockState(pos.above(2)), stem, facing, 3)
                     ? Section.TALL_BASE : null;
         }
+        if (state.is(parts.leaf().get())) {
+            var collar = pos.below();
+            return matches(level.getBlockState(collar), stem, facing, 3)
+                    && matureCollar(level, collar, base, stem, facing) != null ? Section.CROWN : null;
+        }
+        if (state.getValue(FORM) == 3) return matureCollar(level, pos, base, stem, facing);
 
         var below = level.getBlockState(pos.below());
-        boolean hasAdultBase = matches(below, base, facing, PalmGeometry.ADULT);
-        if (state.getValue(FORM) == 3) {
-            if (hasAdultBase) return Section.SHORT_COLLAR;
-            return isMiddle(below, stem, facing)
-                    && matches(level.getBlockState(pos.below(2)), base, facing, PalmGeometry.ADULT)
-                    ? Section.TALL_COLLAR : null;
-        }
-        return hasAdultBase && matches(level.getBlockState(pos.above()), stem, facing, 3) ? Section.MIDDLE : null;
+        return matches(below, base, facing, PalmGeometry.ADULT)
+                && matches(level.getBlockState(pos.above()), stem, facing, 3) ? Section.MIDDLE : null;
+    }
+
+    @Nullable
+    private static Section matureCollar(BlockAndTintGetter level, BlockPos collar, Block base, Block stem,
+                                        Direction facing) {
+        var below = level.getBlockState(collar.below());
+        if (matches(below, base, facing, PalmGeometry.ADULT)) return Section.SHORT_COLLAR;
+        return isMiddle(below, stem, facing)
+                && matches(level.getBlockState(collar.below(2)), base, facing, PalmGeometry.ADULT)
+                ? Section.TALL_COLLAR : null;
     }
 
     private static boolean matches(BlockState state, Block block, Direction facing, int form) {
