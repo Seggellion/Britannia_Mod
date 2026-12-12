@@ -204,9 +204,11 @@ public final class PalmBlocks {
         String propagationName = name + (species == PalmSpecies.MEDJOOL ? " Offshoot" : " Sapling");
         return new Parts(
                 BLOCKS.register(id + "_base", () -> part(name + " Base", Block.box(3, 0, 3, 13, 12, 13), true, true)),
-                BLOCKS.register(id + "_stem", () -> species == PalmSpecies.ARECA
-                        ? new ArecaStemBlock(partProperties(true)) : part(name + " Stem",
-                        Block.box(8 - radius, 0, 8 - radius, 8 + radius, 16, 8 + radius), true, false)),
+                BLOCKS.register(id + "_stem", () -> {
+                    if (species == PalmSpecies.ARECA) return new ArecaStemBlock(partProperties(true));
+                    if (species == PalmSpecies.QUEEN_SAGO) return new QueenSagoStemBlock(name + " Stem", partProperties(true));
+                    return part(name + " Stem", Block.box(8 - radius, 0, 8 - radius, 8 + radius, 16, 8 + radius), true, false);
+                }),
                 BLOCKS.register(id + "_leaf", () -> species == PalmSpecies.CHINESE_FAN
                         ? new ChineseFanLeafBlock(partProperties(false))
                         : part(name + " Frond", Block.box(1, 0, 1, 15, 15, 15), false, false)),
