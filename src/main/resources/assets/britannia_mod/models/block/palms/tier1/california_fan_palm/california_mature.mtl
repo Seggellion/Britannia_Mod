@@ -1,0 +1,36 @@
+newmtl adult_fan_top
+Kd 1 1 1
+d 1
+map_Kd #adult_fan_top
+newmtl adult_fan_under
+Kd 1 1 1
+d 1
+map_Kd #adult_fan_under
+newmtl adult_marked_top
+Kd 1 1 1
+d 1
+map_Kd #adult_marked_top
+newmtl adult_marked_under
+Kd 1 1 1
+d 1
+map_Kd #adult_marked_under
+newmtl adult_fading
+Kd 1 1 1
+d 1
+map_Kd #adult_fading
+newmtl adult_petiole
+Kd 1 1 1
+d 1
+map_Kd #adult_petiole
+newmtl adult_dry_straw
+Kd 1 1 1
+d 1
+map_Kd #adult_dry_straw
+newmtl adult_dry_brown
+Kd 1 1 1
+d 1
+map_Kd #adult_dry_brown
+newmtl adult_dry_inner
+Kd 1 1 1
+d 1
+map_Kd #adult_dry_inner
