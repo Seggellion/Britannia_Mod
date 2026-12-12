@@ -1,0 +1,8 @@
+newmtl adult_ringed_bark
+Kd 1 1 1
+d 1
+map_Kd #adult_ringed_bark
+newmtl adult_green
+Kd 1 1 1
+d 1
+map_Kd #adult_green

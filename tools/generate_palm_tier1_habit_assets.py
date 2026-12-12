@@ -53,14 +53,14 @@ BISMARCKIA_POSES = (
 
 # Bearing, horizontal reach, leaflet reach and heights along the arch.
 SPINDLE = (
-    (12, 1.87, .61, (0, .62, 1.32, 1.99, 2.37, 2.46, 2.33)),
-    (193, 2.10, .67, (0, .57, 1.27, 1.79, 2.15, 2.21, 2.04)),
-    (60, 3.00, .76, (0, .41, .87, 1.23, 1.08, .64, .24)),
-    (133, 3.23, .75, (0, .42, .79, 1.12, .91, .39, -.17)),
-    (233, 3.19, .80, (0, .38, .80, 1.12, .84, .24, -.28)),
-    (306, 3.13, .75, (0, .51, 1.00, 1.30, 1.06, .58, .20)),
-    (92, 2.53, .67, (0, .36, .61, .58, .15, -.78, -1.53)),
-    (263, 2.41, .69, (0, .30, .55, .60, .21, -.65, -1.40)),
+    (24, 2.35, .66, (0, .63, 1.25, 1.80, 2.18, 2.30, 2.15)),
+    (166, 2.04, .64, (0, .69, 1.44, 2.00, 2.34, 2.38, 2.22)),
+    (67, 3.37, .74, (0, .48, .96, 1.30, 1.24, .87, .45)),
+    (127, 3.33, .75, (0, .34, .67, .96, .87, .49, -.15)),
+    (219, 3.36, .78, (0, .37, .77, 1.14, 1.03, .48, -.26)),
+    (314, 3.27, .75, (0, .53, 1.02, 1.35, 1.32, 1.03, .64)),
+    (98, 2.99, .71, (0, .27, .45, .36, -.06, -.91, -1.65)),
+    (271, 2.78, .72, (0, .21, .44, .50, .27, -.60, -1.52)),
 )
 ARCH = (0, .15, .31, .49, .68, .87, 1)
 
@@ -226,16 +226,18 @@ def spindle_frond(mesh, rank, index, spread):
     widths = (.043, .037, .031, .027, .019, .012, .005)
     mesh.tube([(*center(t), w) for t, w in zip(ARCH, widths)], curved)
     for n in range(15):
-        t = .20 + .05 * n
-        r, y = center(t)
-        width = breadth * sin(pi * (.15 + .81 * t)) ** .72
         for side in (-1, 1):
-            roll = .50 + .19 * ((n * 2 + side + index) % 4)
+            t = .15 + .056 * n + .006 * sin(n * 2.37 + index + side)
+            r, y = center(t)
+            width = breadth * sin(pi * (.10 + .88 * t)) ** .80
+            roll = .48 + .15 * ((n + side + index) % 4) + .16 * t
             tip_reach = width * (.95 if side == 1 else 1.02)
             descent = width * roll
-            sweep = .14 + .32 * t
-            points = [curved(r-.064, y, 0), curved(r+sweep*.53, y-descent*.42, side*tip_reach*.68),
-                      curved(r+sweep, y-descent, side*tip_reach), curved(r+.093, y-.021, 0)]
+            sweep = .13 + .35 * t
+            next_y = center(min(1, t + sweep / reach))[1]
+            tip_y = y + .48 * (next_y - y) - descent
+            points = [curved(r-.075, y, 0), curved(r+sweep*.48, y+(tip_y-y)*.38, side*tip_reach*.72),
+                      curved(r+sweep, tip_y, side*tip_reach), curved(r+.105, y-.024, 0)]
             # Winding follows the actual upper surface on either side of the rachis.
             if side < 0:
                 points.reverse()
