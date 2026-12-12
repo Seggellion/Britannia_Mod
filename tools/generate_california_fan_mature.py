@@ -20,9 +20,9 @@ PALETTE = {
     "adult_marked_under": (126, 145, 102),
     "adult_fading": (147, 144, 87),
     "adult_petiole": (121, 128, 73),
-    "adult_dry_straw": (167, 137, 91),
+    "adult_dry_straw": (182, 151, 104),
     "adult_dry_brown": (128, 100, 68),
-    "adult_dry_inner": (99, 75, 50),
+    "adult_dry_inner": (94, 70, 46),
 }
 
 
@@ -43,23 +43,23 @@ INNER = (
     LivingFan(-26, .29, .68, 65, -16, 1.06, 57, .12),
     LivingFan(86, .52, .53, 55, 19, 1.20, 61, .26),
     LivingFan(185, .44, .58, 56, -12, 1.12, 58, .23),
-    LivingFan(252, .89, .39, 27, -19, 1.43, 70, .54),
+    LivingFan(247, 1.01, .37, 24, -29, 1.43, 70, .65),
     LivingFan(44, .72, .13, -18, 21, 1.22, 64, .46, True),
     LivingFan(143, .77, .08, -14, -24, 1.26, 62, .48, True),
 )
 
 OUTER = {
     "outer": (
-        LivingFan(-28, 1.09, .32, 20, -15, 1.58, 68, .55),
+        LivingFan(-35, 1.23, .30, 16, -30, 1.55, 68, .66),
         LivingFan(18, 1.12, .05, -17, 24, 1.59, 68, .62),
     ),
     "slant": (
-        LivingFan(26, .97, .40, 29, 19, 1.53, 69, .47),
+        LivingFan(33, 1.12, .39, 23, 33, 1.50, 69, .57),
         LivingFan(-30, 1.14, -.06, -17, -22, 1.44, 63, .57),
     ),
     "rear": (
         LivingFan(-19, 1.10, .30, 18, 17, 1.57, 65, .49),
-        LivingFan(30, 1.03, .07, -12, -19, 1.47, 67, .60),
+        LivingFan(35, 1.15, .08, -15, -31, 1.46, 67, .75),
     ),
 }
 
@@ -71,7 +71,7 @@ def film(mesh, points, uv, outside, inside):
     mesh.face(points[::-1], "leaf_bottom", coordinates=uv[::-1])
 
 
-def lamina(mesh, hub, xyz, width, rays, joined, outside, inside):
+def lamina(mesh, hub, xyz, width, rays, joined, outside, inside, split_tips=(), knee_width=.34):
     # A shared wedge between each pair of pleats keeps the central blade joined.
     # Distal rays use open gaps and a second bend in the individual tips.
     step = 2*width/rays
@@ -83,16 +83,22 @@ def lamina(mesh, hub, xyz, width, rays, joined, outside, inside):
         film(mesh,[hub,left,trough],[(.5,0),(.02,joined),(.50,joined)],outside,inside)
         film(mesh,[hub,trough,right],[(.5,0),(.50,joined),(.98,joined)],outside,inside)
         knee = .78 + .03*sin(i*2.45)
-        left_knee = xyz(middle-step*.34,knee,.60)
-        right_knee = xyz(middle+step*.34,knee,.60)
+        left_knee = xyz(middle-step*knee_width,knee,.60)
+        right_knee = xyz(middle+step*knee_width,knee,.60)
         valley_knee = xyz(middle,knee,-.84)
-        end = xyz(middle+.04*step*sin(i*5),.96+.04*cos(i*2.7),0)
+        tip_direction = middle+.04*step*sin(i*5)
+        tip_reach = .96+.04*cos(i*2.7)
+        end_left = end_right = xyz(tip_direction,tip_reach,0)
+        if i in split_tips:
+            # Each distal half ends on its own tip. The open fork uses the same two triangles.
+            end_left = xyz(tip_direction-step*.19,tip_reach-.028+.018*sin(i*3),.12)
+            end_right = xyz(tip_direction+step*.22,tip_reach+.024*cos(i*2),-.05)
         film(mesh,[left,left_knee,valley_knee,trough],
              [(.02,joined),(.17,knee),(.50,knee),(.50,joined)],outside,inside)
         film(mesh,[trough,valley_knee,right_knee,right],
              [(.50,joined),(.50,knee),(.83,knee),(.98,joined)],outside,inside)
-        film(mesh,[left_knee,end,valley_knee],[(.17,knee),(.50,.99),(.50,knee)],outside,inside)
-        film(mesh,[valley_knee,end,right_knee],[(.50,knee),(.50,.99),(.83,knee)],outside,inside)
+        film(mesh,[left_knee,end_left,valley_knee],[(.17,knee),(.50,.99),(.50,knee)],outside,inside)
+        film(mesh,[valley_knee,end_right,right_knee],[(.50,knee),(.50,.99),(.83,knee)],outside,inside)
 
 
 def growing(mesh, socket, fan, change, marked):
@@ -126,8 +132,8 @@ def growing(mesh, socket, fan, change, marked):
 
 def retained(mesh, socket, longer, change):
     rng = Random(9004 if change else 2619)
-    # Above, middle and lower ranks sit at different points down the stem.
-    # Their shortest radial path is inward again, where the worn fans finish close to the shaft.
+    # Middle and lower blades carry their width farther down the wrap before the tips turn in.
+    # The oldest ranks end at several depths and expose short sections of the shaft between them.
     ranks = (
         (8,.05,.38,.81,1.13,.69,.55),
         (8,.26,.56,.76,1.44,.66,.49),
@@ -142,14 +148,16 @@ def retained(mesh, socket, longer, change):
             offset = rng.uniform(-.10,.10)
             if rank == 2:
                 # A few weathered lower fans hang farther and twist independently.
-                local_length += (.13, -.14, .24, -.16, .09, -.05, .17)[i]
-                offset += .11*sin(i*2.21)
-                tilt += .14*sin(i*2.7)
+                local_length += (.19, -.20, .25, -.12, .12, -.09, .21)[i]
+                offset += .13*sin(i*2.21)
+                tilt += .20*sin(i*2.7)
             hook = .13*sin(i*2.22+rank) if rank == 2 else .02*sin(i*1.4)
+            lower_reach = (0, .14, .36)[rank]
+            lower_span = (0, .08, .28)[rank]
             start = point(socket,bearing,.29,-y0+offset,0)
             joint = point(socket,bearing,rj+rng.uniform(-.075,.08),-yj+offset,0)
             knee = point(socket,bearing,(rj+.29)*.49,-(y0+yj)*.48+offset+.052,.027)
-            straw = rank==0 or (rank==1 and i%4==1)
+            straw = (rank==0 and i%3!=1) or (rank==1 and i%4==1) or (rank==2 and i in (1,4,6))
             face = "adult_dry_straw" if straw else "adult_dry_brown"
             mesh.lines.append(f"usemtl {face}")
             twig(mesh,start,knee,.050,.043)
@@ -157,15 +165,19 @@ def retained(mesh, socket, longer, change):
 
             def node(ray,t,ridge):
                 # A compressed fan opens sideways while its costa turns toward the soil.
-                side = span*sin(ray)*t*(1.09-.12*t)
+                late = max(0,(t-.30)/.70)
+                side = span*sin(ray)*t*(1.09-.12*t+lower_span*late)
                 broad = bulge*sin(pi*t*.88)
-                lean = broad-(.28-hook)*t*t + .055*sin(pi*t)*cos(3*ray)
+                hold = lower_reach * late**1.16
+                lean = broad-(.28-hook)*t*t+hold + .055*sin(pi*t)*cos(3*ray)
                 folds = .102*ridge*sin(pi*t*.85)+.081*abs(sin(ray))*sin(pi*t)
                 descent = (t*.93-.06*sin(pi*t))*local_length*(.70+.36*cos(ray))
                 split_sag = (.10 if rank == 2 else .056)*t*t*t*sin(ray*13+i)
                 return point(joint,bearing,lean+folds,-descent+side*tilt+split_sag,side)
 
-            lamina(mesh,joint,node,radians(75),7,.57,face,"adult_dry_inner")
+            fork = (1,3,5) if rank==2 and i%2==0 else (2,4) if rank==2 or (rank==1 and i%3==1) else ()
+            lamina(mesh,joint,node,radians(75),7,.57,face,"adult_dry_inner",fork,
+                   knee_width=(.34,.37,.43)[rank])
 
 
 def surfaces(path):
