@@ -129,7 +129,68 @@ def sections(mesh, origin, species, profile, bearing, age, scale, roll):
                                 matched_normals=True)
 
 
-def crown(mesh, species, profile, form):
+def adult_fishtail_frond(mesh, origin, profile, bearing, age, scale, roll):
+    angle = radians(bearing)
+    length = profile.length * (.74, 1, .98)[age] * scale
+    rise = RISE[FISH][age]
+
+    def frame(t, across=0, lift=0):
+        return point(origin, angle, interpolate(REACH[age], t) * length,
+                     interpolate(rise, t) * scale + lift + across * roll, across)
+
+    mesh.lines.append("usemtl stalk")
+    for start, end in zip(STEPS, STEPS[1:]):
+        twig(mesh, frame(start), frame(end), .040 * scale * (1 - .81 * start),
+             .040 * scale * (1 - .89 * end))
+
+    # Each distinct side rib carries a rank of wedges instead of a continuous sheet.
+    for rank, position in enumerate((.24, .40, .56, .72, .85)):
+        for side in (-1, 1):
+            t = position + .024 * (side > 0)
+            fullness = sin(pi * (t - .12) / .93) ** .62
+            reach = profile.pinna * scale * fullness * (1.13 + .09 * sin(rank * 2 + side))
+            advance = (.19 - .014 * rank) * (1 + .13 * side)
+            lift = reach * (.16 * sin(rank * 1.9 + side) - (.10, .22, .35)[age])
+
+            def pinna(fraction):
+                return frame(t + advance * fraction, side * reach * fraction,
+                             lift * fraction - .10 * reach * fraction ** 2)
+
+            mesh.lines.append("usemtl stalk")
+            twig(mesh, pinna(0), pinna(.53), .031 * scale, .024 * scale)
+            twig(mesh, pinna(.53), pinna(1), .024 * scale, .009 * scale)
+            for index, fraction in enumerate((.26, .52, .78)):
+                if rank == 4 and index == 2:
+                    continue
+                attach = pinna(fraction)
+                taper = (1, .94, .80)[index]
+                blade_length = (.40 + .021 * sin(rank + side)) * scale * fullness * taper
+                blade_width = (.365 + .026 * sin(rank * 2.7 + index + side)) * scale * fullness * taper
+                pitch = (.34, .55, .42)[age] + .13 * ((rank + index) % 3)
+                tilt = (.44, -.23, .63)[(rank + index + (side > 0)) % 3]
+
+                def blade(along, across, fold=0):
+                    progress = along * blade_length
+                    wing = across * blade_width
+                    return point(attach, angle, .68 * progress + .75 * wing,
+                                 -pitch * progress + tilt * wing + fold * blade_width,
+                                 side * (.65 * progress - .42 * wing))
+
+                # Distal lobes are broad and uneven. The small relief beside the
+                # midrib keeps a face visible when an adjacent blade turns edge-on.
+                skew = .055 * sin(rank * 3 + index * 2 + side)
+                outline = ((0, 0), (.59, -.34), (.94, -.53), (.84 + skew, -.21),
+                           (1.05, -.045), (.86 - skew, .16), (.98 + skew, .47), (.54, .34))
+                ridge = (.60, -.035)
+                for edge in range(0, len(outline), 2):
+                    corners = (ridge, outline[edge], outline[edge + 1], outline[(edge + 2) % len(outline)])
+                    points = tuple(blade(u, v, .072 if k == 0 else 0) for k, (u, v) in enumerate(corners))
+                    uv = tuple((.5 + v * .72, .94 - u * .78) for u, v in corners)
+                    mesh.lamina(points if side < 0 else points[::-1], uv if side < 0 else uv[::-1],
+                                matched_normals=True)
+
+
+def crown(mesh, species, profile, form, *, mature_fishtail=False):
     if form in (3,4,5):
         origin = (.5,.016,1.5)
         poses = OUTER[species]
@@ -145,7 +206,10 @@ def crown(mesh, species, profile, form):
                        base_scale + (i%3)*.06) for i in range(count))
     for i,(bearing,age,scale) in enumerate(poses):
         heel = point(origin,radians(bearing),profile.radius*.40,.025*(i%3),0)
-        sections(mesh,heel,species,profile,bearing,age,scale,(-1)**i*.11)
+        if mature_fishtail:
+            adult_fishtail_frond(mesh, heel, profile, bearing, age, scale, (-1) ** i * .11)
+        else:
+            sections(mesh,heel,species,profile,bearing,age,scale,(-1)**i*.11)
 
 
 
@@ -363,6 +427,22 @@ def materials(folder,species,profile):
 
 
 
+def generate_adult_fishtail(assets):
+    models = assets / "models/block/palms/tier1" / FISH
+    models.mkdir(parents=True, exist_ok=True)
+    textures = {name: f"{PREFIX}/{FISH}/{name}" for name in MATERIALS}
+    for form, section in enumerate(("core", "wide", "compact"), 2):
+        name = f"adult_crown_{section}"
+        mesh = CrownMesh(name)
+        crown(mesh, FISH, PROFILES[FISH], form, mature_fishtail=True)
+        write_mesh(models, name, mesh)
+        for direction, angle in FACING.items():
+            model = foliage_model(FISH, name, textures)
+            if angle:
+                model["transform"] = {"origin": "corner", "rotation": {"y": -angle}}
+            emit(models / f"{name}_{direction}.json", model)
+
+
 def generate(assets, study=False):
     for species,profile in PROFILES.items():
         prefix=f"{PREFIX}/{species}"
@@ -405,11 +485,16 @@ def generate(assets, study=False):
         icon(assets/"textures/item"/f"{item}.png",species,profile)
         emit(assets/"models/item"/f"{item}.json",{"parent":"minecraft:item/generated",
              "textures":{"layer0":f"britannia_mod:item/{item}"}})
+    generate_adult_fishtail(assets)
 
 
 if __name__ == "__main__":
     parser=ArgumentParser(description=__doc__)
     parser.add_argument("--output",type=Path,default=ASSETS)
     parser.add_argument("--leaf-studies",action="store_true")
+    parser.add_argument("--fishtail-adult", action="store_true")
     args=parser.parse_args()
-    generate(args.output,args.leaf_studies)
+    if args.fishtail_adult:
+        generate_adult_fishtail(args.output)
+    else:
+        generate(args.output,args.leaf_studies)

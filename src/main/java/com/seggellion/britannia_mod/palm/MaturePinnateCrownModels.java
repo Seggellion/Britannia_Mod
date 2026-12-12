@@ -30,7 +30,8 @@ import static com.seggellion.britannia_mod.palm.PalmVisualBlock.FORM;
 public final class MaturePinnateCrownModels extends BakedModelWrapper<BakedModel> {
     private static final List<String> SECTIONS = List.of("core", "wide", "compact");
     private static final List<CrownStyle> STYLES = List.of(
-            new CrownStyle(PalmSpecies.QUEEN, 7), new CrownStyle(PalmSpecies.FOXTAIL, 6));
+            new CrownStyle(PalmSpecies.QUEEN, 7), new CrownStyle(PalmSpecies.FOXTAIL, 6),
+            new CrownStyle(PalmSpecies.FISHTAIL, 5));
     private static final ModelProperty<Boolean> ADULT = new ModelProperty<>();
     private final BakedModel adult;
     private final CrownStyle style;
@@ -76,16 +77,43 @@ public final class MaturePinnateCrownModels extends BakedModelWrapper<BakedModel
 
     @Override
     public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
-        var parts = PalmBlocks.parts(style.species());
         var center = state.getValue(FORM) == 2 ? pos : pos.relative(state.getValue(FACING).getOpposite());
         var hub = level.getBlockState(center);
-        if (!hub.is(parts.leaf().get()) || hub.getValue(FORM) != 2) return data;
+        if (!hub.is(PalmBlocks.parts(style.species()).leaf().get()) || hub.getValue(FORM) != 2) return data;
+        boolean adultCrown = style.species() == PalmSpecies.FISHTAIL
+                ? adultFishtail(level, center, hub.getValue(FACING))
+                : adultSolitary(level, center, hub.getValue(FACING));
+        return adultCrown ? data.derive().with(ADULT, true).build() : data;
+    }
+
+    private boolean adultSolitary(BlockAndTintGetter level, BlockPos center, Direction heading) {
+        var baseBlock = PalmBlocks.parts(style.species()).base().get();
         for (int depth = style.shortTrunkDepth(); depth <= style.shortTrunkDepth() + 1; depth++) {
             var base = level.getBlockState(center.below(depth));
-            if (base.is(parts.base().get()) && base.getValue(FORM) == PalmGeometry.ADULT
-                    && base.getValue(FACING) == hub.getValue(FACING)) return data.derive().with(ADULT, true).build();
+            if (base.is(baseBlock) && base.getValue(FORM) == PalmGeometry.ADULT
+                    && base.getValue(FACING) == heading) return true;
         }
-        return data;
+        return false;
+    }
+
+    private static boolean adultFishtail(BlockAndTintGetter level, BlockPos center, Direction heading) {
+        var parts = PalmBlocks.FISHTAIL;
+        var baseBlock = parts.base().get();
+        var stemBlock = parts.stem().get();
+        for (int depth = 1; depth <= 6; depth++) {
+            var coursePos = center.below(depth);
+            var course = level.getBlockState(coursePos);
+            if (course.is(baseBlock)) {
+                return course.getValue(FORM) == PalmGeometry.ADULT && course.getValue(FACING) == heading;
+            }
+            if (!course.is(stemBlock) || course.getValue(FACING) != heading) return false;
+            if (course.getValue(FORM) == 5) {
+                // The shoot's facing points away from the shared planting base.
+                var base = level.getBlockState(coursePos.relative(heading.getOpposite()));
+                return base.is(baseBlock) && base.getValue(FORM) == PalmGeometry.ADULT;
+            }
+        }
+        return false;
     }
 
     @Override
