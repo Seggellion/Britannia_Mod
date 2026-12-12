@@ -129,12 +129,9 @@ def sections(mesh, origin, species, profile, bearing, age, scale, roll):
                                 matched_normals=True)
 
 
-def adult_fishtail_frond(mesh, origin, profile, bearing, age, scale, roll):
+def adult_fishtail_frond(mesh, origin, profile, bearing, age, scale, roll, rise):
     angle = radians(bearing)
     length = profile.length * (.74, 1, .98)[age] * scale
-    # Older attached fronds drop clear of the shoulder ranks so the separate
-    # pinnae can be read against sky around the lower perimeter.
-    rise = (0, .13, .27, .29, .05, -.36, -.79) if age == 2 else RISE[FISH][age]
 
     def frame(t, across=0, lift=0):
         return point(origin, angle, interpolate(REACH[age], t) * length,
@@ -192,7 +189,7 @@ def adult_fishtail_frond(mesh, origin, profile, bearing, age, scale, roll):
                                 matched_normals=True)
 
 
-def crown(mesh, species, profile, form, *, mature_fishtail=False):
+def crown(mesh, species, profile, form):
     if form in (3,4,5):
         origin = (.5,.016,1.5)
         poses = OUTER[species]
@@ -208,10 +205,7 @@ def crown(mesh, species, profile, form, *, mature_fishtail=False):
                        base_scale + (i%3)*.06) for i in range(count))
     for i,(bearing,age,scale) in enumerate(poses):
         heel = point(origin,radians(bearing),profile.radius*.40,.025*(i%3),0)
-        if mature_fishtail:
-            adult_fishtail_frond(mesh, heel, profile, bearing, age, scale, (-1) ** i * .11)
-        else:
-            sections(mesh,heel,species,profile,bearing,age,scale,(-1)**i*.11)
+        sections(mesh,heel,species,profile,bearing,age,scale,(-1)**i*.11)
 
 
 
@@ -429,14 +423,55 @@ def materials(folder,species,profile):
 
 
 
+# The primary stem carries the crest and the older drape. Shorter growing
+# points send rising fronds into the waist and older ones toward the soil.
+FISHTAIL_CROWNS = {
+    "core": (
+        (12, 0, .91, (0, .32, .73, 1.22, 1.64, 1.92, 2.02)),
+        # Archived diagnostic frond. Preserve its pose for both camera angles.
+        (137.5, 0, .79 + .06, RISE[FISH][0]),
+        (247, 0, .89, (0, .28, .65, 1.11, 1.51, 1.70, 1.68)),
+        (204, 1, .87, (0, .13, .32, .56, .56, .40, .12)),
+        (310, 2, .91, (0, .10, .29, .28, -.21, -.83, -1.37)),
+    ),
+    "wide": (
+        (-29, 1, 1.00, (0, .24, .48, .68, .71, .49, .20)),
+        (39, 2, .95, (0, .11, .21, .12, -.24, -.99, -1.80)),
+    ),
+    "compact": (
+        (-44, 1, .85, (0, .20, .44, .62, .46, .06, -.23)),
+        (25, 2, .91, (0, .13, .29, .22, -.17, -.96, -1.85)),
+    ),
+    "asymmetric": (
+        (-12, 1, .94, (0, .12, .31, .54, .72, .70, .44)),
+        (51, 2, 1.00, (0, .10, .31, .38, -.09, -.79, -1.65)),
+    ),
+    "shoot_core": (
+        (28, 0, .87, (0, .19, .49, .83, 1.07, 1.18, 1.12)),
+        (161, 0, .96, (0, .23, .59, 1.02, 1.37, 1.58, 1.58)),
+        (254, 1, .95, (0, .18, .42, .60, .67, .57, .32)),
+        (319, 2, .87, (0, .08, .26, .30, .02, -.67, -1.44)),
+        (93, 2, .86, (0, .09, .25, .17, -.30, -.98, -1.66)),
+    ),
+    "shoot_compact": (
+        (-32, 1, .87, (0, .15, .41, .70, .94, .99, .82)),
+        (39, 2, .91, (0, .10, .20, .15, -.30, -1.00, -1.77)),
+    ),
+}
+
+
 def generate_adult_fishtail(assets):
     models = assets / "models/block/palms/tier1" / FISH
     models.mkdir(parents=True, exist_ok=True)
     textures = {name: f"{PREFIX}/{FISH}/{name}" for name in MATERIALS}
-    for form, section in enumerate(("core", "wide", "compact"), 2):
+    profile = PROFILES[FISH]
+    for section, poses in FISHTAIL_CROWNS.items():
         name = f"adult_crown_{section}"
         mesh = CrownMesh(name)
-        crown(mesh, FISH, PROFILES[FISH], form, mature_fishtail=True)
+        origin = (.5, .016, .5 if section in {"core", "shoot_core"} else 1.5)
+        for index, (bearing, age, scale, rise) in enumerate(poses):
+            heel = point(origin, radians(bearing), profile.radius * .40, .025 * (index % 3), 0)
+            adult_fishtail_frond(mesh, heel, profile, bearing, age, scale, (-1) ** index * .11, rise)
         write_mesh(models, name, mesh)
         for direction, angle in FACING.items():
             model = foliage_model(FISH, name, textures)

@@ -29,19 +29,25 @@ import static com.seggellion.britannia_mod.palm.PalmVisualBlock.FORM;
 @EventBusSubscriber(modid = BritanniaMod.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public final class MaturePinnateCrownModels extends BakedModelWrapper<BakedModel> {
     private static final List<String> SECTIONS = List.of("core", "wide", "compact");
+    private static final List<String> FISHTAIL_VARIANTS = List.of("shoot_core", "shoot_compact", "asymmetric");
     private static final List<CrownStyle> STYLES = List.of(
             new CrownStyle(PalmSpecies.QUEEN, 7), new CrownStyle(PalmSpecies.FOXTAIL, 6),
             new CrownStyle(PalmSpecies.FISHTAIL, 5));
-    private static final ModelProperty<Boolean> ADULT = new ModelProperty<>();
+    private static final ModelProperty<BakedModel> ADULT = new ModelProperty<>();
     private final BakedModel adult;
+    private final BakedModel shoot;
+    private final BakedModel asymmetric;
     private final CrownStyle style;
 
     private record CrownStyle(PalmSpecies species, int shortTrunkDepth) {}
 
-    private MaturePinnateCrownModels(BakedModel original, BakedModel adult, CrownStyle style) {
+    private MaturePinnateCrownModels(BakedModel original, BakedModel adult, CrownStyle style,
+                                     @Nullable BakedModel shoot, @Nullable BakedModel asymmetric) {
         super(original);
         this.adult = adult;
         this.style = style;
+        this.shoot = shoot;
+        this.asymmetric = asymmetric;
     }
 
     @SubscribeEvent
@@ -49,6 +55,9 @@ public final class MaturePinnateCrownModels extends BakedModelWrapper<BakedModel
         for (CrownStyle style : STYLES) {
             for (Direction facing : Direction.Plane.HORIZONTAL) {
                 for (String section : SECTIONS) event.register(model(style, section, facing));
+                if (style.species() == PalmSpecies.FISHTAIL) {
+                    for (String section : FISHTAIL_VARIANTS) event.register(model(style, section, facing));
+                }
             }
         }
     }
@@ -63,7 +72,11 @@ public final class MaturePinnateCrownModels extends BakedModelWrapper<BakedModel
                     var replacement = models.get(model(style, SECTIONS.get(index), facing));
                     var key = new ModelResourceLocation(leaf, "facing=" + facing.getName() + ",form=" + (index + 2));
                     if (replacement != null) {
-                        models.computeIfPresent(key, (location, original) -> new MaturePinnateCrownModels(original, replacement, style));
+                        boolean fishtail = style.species() == PalmSpecies.FISHTAIL;
+                        var shoot = fishtail ? models.get(model(style, index == 0 ? "shoot_core" : "shoot_compact", facing)) : null;
+                        var asymmetric = fishtail && index != 0 ? models.get(model(style, "asymmetric", facing)) : null;
+                        models.computeIfPresent(key, (location, original) ->
+                                new MaturePinnateCrownModels(original, replacement, style, shoot, asymmetric));
                     }
                 }
             }
@@ -77,13 +90,20 @@ public final class MaturePinnateCrownModels extends BakedModelWrapper<BakedModel
 
     @Override
     public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
-        var center = state.getValue(FORM) == 2 ? pos : pos.relative(state.getValue(FACING).getOpposite());
+        boolean core = state.getValue(FORM) == 2;
+        var facing = state.getValue(FACING);
+        var center = core ? pos : pos.relative(facing.getOpposite());
         var hub = level.getBlockState(center);
         if (!hub.is(PalmBlocks.parts(style.species()).leaf().get()) || hub.getValue(FORM) != 2) return data;
-        boolean adultCrown = style.species() == PalmSpecies.FISHTAIL
-                ? adultFishtail(level, center, hub.getValue(FACING))
-                : adultSolitary(level, center, hub.getValue(FACING));
-        return adultCrown ? data.derive().with(ADULT, true).build() : data;
+        var heading = hub.getValue(FACING);
+        if (style.species() != PalmSpecies.FISHTAIL) {
+            return adultSolitary(level, center, heading) ? data.derive().with(ADULT, adult).build() : data;
+        }
+        var base = adultFishtailBase(level, center, heading);
+        if (base == null) return data;
+        boolean shorterShoot = base.getX() != center.getX() || base.getZ() != center.getZ();
+        var selected = shorterShoot ? shoot : facing == heading.getClockWise() ? asymmetric : null;
+        return data.derive().with(ADULT, selected == null ? adult : selected).build();
     }
 
     private boolean adultSolitary(BlockAndTintGetter level, BlockPos center, Direction heading) {
@@ -96,7 +116,8 @@ public final class MaturePinnateCrownModels extends BakedModelWrapper<BakedModel
         return false;
     }
 
-    private static boolean adultFishtail(BlockAndTintGetter level, BlockPos center, Direction heading) {
+    @Nullable
+    private static BlockPos adultFishtailBase(BlockAndTintGetter level, BlockPos center, Direction heading) {
         var parts = PalmBlocks.FISHTAIL;
         var baseBlock = parts.base().get();
         var stemBlock = parts.stem().get();
@@ -104,21 +125,23 @@ public final class MaturePinnateCrownModels extends BakedModelWrapper<BakedModel
             var coursePos = center.below(depth);
             var course = level.getBlockState(coursePos);
             if (course.is(baseBlock)) {
-                return course.getValue(FORM) == PalmGeometry.ADULT && course.getValue(FACING) == heading;
+                return course.getValue(FORM) == PalmGeometry.ADULT && course.getValue(FACING) == heading ? coursePos : null;
             }
-            if (!course.is(stemBlock) || course.getValue(FACING) != heading) return false;
+            if (!course.is(stemBlock) || course.getValue(FACING) != heading) return null;
             if (course.getValue(FORM) == 5) {
                 // The shoot's facing points away from the shared planting base.
-                var base = level.getBlockState(coursePos.relative(heading.getOpposite()));
-                return base.is(baseBlock) && base.getValue(FORM) == PalmGeometry.ADULT;
+                var parent = coursePos.relative(heading.getOpposite());
+                var base = level.getBlockState(parent);
+                return base.is(baseBlock) && base.getValue(FORM) == PalmGeometry.ADULT ? parent : null;
             }
         }
-        return false;
+        return null;
     }
 
     @Override
     public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource random,
                                    ModelData data, @Nullable RenderType layer) {
-        return (data.has(ADULT) ? adult : originalModel).getQuads(state, side, random, data, layer);
+        var selected = data.get(ADULT);
+        return (selected == null ? originalModel : selected).getQuads(state, side, random, data, layer);
     }
 }
