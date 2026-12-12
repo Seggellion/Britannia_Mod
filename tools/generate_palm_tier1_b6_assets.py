@@ -132,7 +132,9 @@ def sections(mesh, origin, species, profile, bearing, age, scale, roll):
 def adult_fishtail_frond(mesh, origin, profile, bearing, age, scale, roll):
     angle = radians(bearing)
     length = profile.length * (.74, 1, .98)[age] * scale
-    rise = RISE[FISH][age]
+    # Older attached fronds drop clear of the shoulder ranks so the separate
+    # pinnae can be read against sky around the lower perimeter.
+    rise = (0, .13, .27, .29, .05, -.36, -.79) if age == 2 else RISE[FISH][age]
 
     def frame(t, across=0, lift=0):
         return point(origin, angle, interpolate(REACH[age], t) * length,
@@ -165,9 +167,9 @@ def adult_fishtail_frond(mesh, origin, profile, bearing, age, scale, roll):
                 attach = pinna(fraction)
                 taper = (1, .94, .80)[index]
                 blade_length = (.40 + .021 * sin(rank + side)) * scale * fullness * taper
-                blade_width = (.365 + .026 * sin(rank * 2.7 + index + side)) * scale * fullness * taper
+                blade_width = (.405 + .026 * sin(rank * 2.7 + index + side)) * scale * fullness * taper
                 pitch = (.34, .55, .42)[age] + .13 * ((rank + index) % 3)
-                tilt = (.44, -.23, .63)[(rank + index + (side > 0)) % 3]
+                tilt = (.58, -.63, 1.0)[(rank + index + (side > 0)) % 3]
 
                 def blade(along, across, fold=0):
                     progress = along * blade_length
