@@ -7,6 +7,8 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.concurrent.ConcurrentHashMap;
+
 /** Adult selection follows the same continuous profile used to generate the visible courses. */
 final class SpindleShaftBlock extends PalmVisualBlock {
     private static final int MIN_BARK_COURSES = 5;
@@ -16,7 +18,7 @@ final class SpindleShaftBlock extends PalmVisualBlock {
             .55, .240, .69, .214, .83, .172, 1, .144
     };
     private static final double[] GREEN = {0, .144, .23, .139, .72, .112, 1, .137};
-    private static final VoxelShape[][] OUTLINES = createOutlines();
+    private static final ConcurrentHashMap<Section, VoxelShape> OUTLINES = new ConcurrentHashMap<>();
     private final VoxelShape original;
 
     record Section(int barkCourses, int course) {
@@ -53,29 +55,25 @@ final class SpindleShaftBlock extends PalmVisualBlock {
         return null;
     }
 
-    private static VoxelShape[][] createOutlines() {
-        var bank = new VoxelShape[MAX_BARK_COURSES + 1][];
-        for (int count = MIN_BARK_COURSES; count <= MAX_BARK_COURSES; count++) {
-            bank[count] = new VoxelShape[count + 1];
-            for (int course = 0; course <= count; course++) {
-                VoxelShape shape = Shapes.empty();
-                for (int band = 0; band < 12; band++) {
-                    double low = band / 12.0;
-                    double high = (band + 1) / 12.0;
-                    double t = (low + high) / 2;
-                    double radius = course == count ? sample(GREEN, t) : sample(BARK, (course + t) / count);
-                    for (int strip = 1; strip <= 6; strip++) {
-                        double z = radius * strip / 6;
-                        double middle = radius * (strip - .5) / 6;
-                        double x = Math.sqrt(radius * radius - middle * middle);
-                        shape = Shapes.or(shape, Shapes.box(.5-x, low, .5-z, .5+x, high, .5+z),
-                                Shapes.box(.5-z, low, .5-x, .5+z, high, .5+x));
-                    }
-                }
-                bank[count][course] = shape.optimize();
+    private static VoxelShape createOutline(Section section) {
+        VoxelShape shape = Shapes.empty();
+        for (int band = 0; band < 8; band++) {
+            double low = band / 8.0;
+            double high = (band + 1) / 8.0;
+            double t = (low + high) / 2;
+            double radius = section.course() == section.barkCourses() ? sample(GREEN, t)
+                    : sample(BARK, (section.course() + t) / section.barkCourses());
+            VoxelShape slice = Shapes.empty();
+            for (int strip = 1; strip <= 4; strip++) {
+                double z = Math.rint(256 * radius * strip / 4) / 256;
+                double middle = radius * (strip - .5) / 4;
+                double x = Math.rint(256 * Math.sqrt(radius * radius - middle * middle)) / 256;
+                slice = Shapes.or(slice, Shapes.box(.5-x, low, .5-z, .5+x, high, .5+z),
+                        Shapes.box(.5-z, low, .5-x, .5+z, high, .5+x));
             }
+            shape = Shapes.or(shape, slice);
         }
-        return bank;
+        return shape;
     }
 
     private static double sample(double[] points, double t) {
@@ -91,7 +89,7 @@ final class SpindleShaftBlock extends PalmVisualBlock {
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         var section = section(level, pos, state);
-        return section == null ? original : OUTLINES[section.barkCourses()][section.course()];
+        return section == null ? original : OUTLINES.computeIfAbsent(section, SpindleShaftBlock::createOutline);
     }
 
     @Override
