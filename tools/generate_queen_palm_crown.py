@@ -1,4 +1,4 @@
-"""Generate Queen Palm's mature crown with leafy, descending outer arches."""
+"""Generate Queen Palm's mature crown with a staggered crest and descending arches."""
 from argparse import ArgumentParser
 from math import radians
 from pathlib import Path
@@ -6,8 +6,16 @@ from pathlib import Path
 from generate_palm_tier1_b1_assets import ASSETS, FACING, PREFIX, emit, foliage_model, write_mesh
 from generate_palm_tier1_b2_assets import point
 from generate_palm_tier1_b5_assets import frond
-from generate_palm_tier1_b6_assets import MATERIALS, OUTER, PROFILES, QUEEN, REACH, sections
+from generate_palm_tier1_b6_assets import MATERIALS, OUTER, PROFILES, QUEEN, REACH
 from generate_palm_tier1_habit_assets import CrownMesh
+
+
+# Two emerging rachises turn outward at different heights. The flatter tracks
+# at their ends keep the crest leafy through the bend.
+CREST = (
+    (38, (0, .05, .15, .32, .61, .91, 1.17), (0, .65, 1.47, 2.38, 3.24, 3.39, 2.95)),
+    (219, (0, .09, .23, .47, .75, .99, 1.16), (0, .53, 1.14, 1.72, 1.91, 1.82, 1.58)),
+)
 
 
 def blades(mesh, section):
@@ -25,7 +33,9 @@ def blades(mesh, section):
         heel = point(origin, radians(bearing), profile.radius * .40, .025 * (index % 3), 0)
         roll = (-1)**index * .11
         if age == 0:
-            sections(mesh, heel, QUEEN, profile, bearing, age, scale, roll)
+            heading, reach, rise = CREST[index]
+            frond(mesh, profile, heel, heading, age, scale, roll, curve=(reach, rise),
+                  feather=(1.38, 1.00, .75, -.11))
             continue
         if age == 1:
             rise = (0, .25, .49, .57, .41, .04, -.65)
