@@ -11,9 +11,9 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 final class FoxtailShaftBlock extends PalmVisualBlock {
     private final VoxelShape original;
 
-    // Pairs of local height and radius. Adjacent courses share their end rings.
+    // Atlas course followed by pairs of local height and radius. Adjacent meshes share their end rings.
     enum Course {
-        FOOT(0, 0, .240, .12, .224, .36, .198, .68, .183, 1, .181),
+        FOOT(0, 0, .240, .12, .226, .36, .208, .68, .193, 1, .181),
         LOWER(1, 0, .181, .50, .177, 1, .181),
         WAIST(2, 0, .181, .55, .189, 1, .191),
         SWELL(3, 0, .191, .44, .194, 1, .187),
@@ -24,7 +24,7 @@ final class FoxtailShaftBlock extends PalmVisualBlock {
 
         private final VoxelShape outline;
 
-        Course(int course, double... profile) {
+        Course(int atlasCourse, double... profile) {
             outline = selection(profile);
         }
 

@@ -27,7 +27,7 @@ def surface(path, crownshaft):
             elevation += noise.uniform(.145, .25)
     for x in range(width):
         angle = x / width * 2*pi
-        longitudinal = 4*cos(angle - .55) + 1.5*sin(4*angle+.7)
+        longitudinal = 16*cos(angle + 2.15) + 2*cos(2*angle+.4) + 1.15*sin(4*angle+.7) - 7
         for y in range(height):
             t = 1 - (y+.5) / height
             if crownshaft:
@@ -91,7 +91,9 @@ def write_course(models, role, atlas_course, profile):
                  [(.5,.995)]*4, [(0,1,0)]*4)
     (models/f"{name}.obj").write_text("\n".join(lines)+"\n", encoding="ascii")
     tex = f"britannia_mod:block/palms/tier1/{SPECIES}/{material}"
-    emit(models/f"{name}.json", foliage_model(SPECIES, name, {"upper": tex, material: tex}))
+    definition = foliage_model(SPECIES, name, {"upper": tex, material: tex})
+    definition["shade_quads"] = False
+    emit(models/f"{name}.json", definition)
 
 
 def generate(root):
