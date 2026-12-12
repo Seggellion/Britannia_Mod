@@ -27,51 +27,60 @@ import static com.seggellion.britannia_mod.palm.PalmVisualBlock.FORM;
 
 /** Selects the adult blades while keeping the shared intermediate leaf states intact. */
 @EventBusSubscriber(modid = BritanniaMod.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
-public final class QueenPalmCrownModels extends BakedModelWrapper<BakedModel> {
+public final class MaturePinnateCrownModels extends BakedModelWrapper<BakedModel> {
     private static final List<String> SECTIONS = List.of("core", "wide", "compact");
+    private static final List<CrownStyle> STYLES = List.of(
+            new CrownStyle(PalmSpecies.QUEEN, 7), new CrownStyle(PalmSpecies.FOXTAIL, 6));
     private static final ModelProperty<Boolean> ADULT = new ModelProperty<>();
     private final BakedModel adult;
+    private final CrownStyle style;
 
-    private QueenPalmCrownModels(BakedModel original, BakedModel adult) {
+    private record CrownStyle(PalmSpecies species, int shortTrunkDepth) {}
+
+    private MaturePinnateCrownModels(BakedModel original, BakedModel adult, CrownStyle style) {
         super(original);
         this.adult = adult;
+        this.style = style;
     }
 
     @SubscribeEvent
     public static void registerModels(ModelEvent.RegisterAdditional event) {
-        for (Direction facing : Direction.Plane.HORIZONTAL) {
-            for (String section : SECTIONS) event.register(model(section, facing));
+        for (CrownStyle style : STYLES) {
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                for (String section : SECTIONS) event.register(model(style, section, facing));
+            }
         }
     }
 
     @SubscribeEvent
     public static void wrap(ModelEvent.ModifyBakingResult event) {
         var models = event.getModels();
-        var leaf = ResourceLocation.fromNamespaceAndPath(BritanniaMod.MODID, "queen_palm_leaf");
-        for (Direction facing : Direction.Plane.HORIZONTAL) {
-            for (int index = 0; index < SECTIONS.size(); index++) {
-                var replacement = models.get(model(SECTIONS.get(index), facing));
-                var key = new ModelResourceLocation(leaf, "facing=" + facing.getName() + ",form=" + (index + 2));
-                if (replacement != null) {
-                    models.computeIfPresent(key, (location, original) -> new QueenPalmCrownModels(original, replacement));
+        for (CrownStyle style : STYLES) {
+            var leaf = ResourceLocation.fromNamespaceAndPath(BritanniaMod.MODID, style.species().getSerializedName() + "_leaf");
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                for (int index = 0; index < SECTIONS.size(); index++) {
+                    var replacement = models.get(model(style, SECTIONS.get(index), facing));
+                    var key = new ModelResourceLocation(leaf, "facing=" + facing.getName() + ",form=" + (index + 2));
+                    if (replacement != null) {
+                        models.computeIfPresent(key, (location, original) -> new MaturePinnateCrownModels(original, replacement, style));
+                    }
                 }
             }
         }
     }
 
-    private static ModelResourceLocation model(String section, Direction facing) {
-        var path = "block/palms/tier1/queen_palm/adult_crown_" + section + "_" + facing.getName();
+    private static ModelResourceLocation model(CrownStyle style, String section, Direction facing) {
+        var path = "block/palms/tier1/" + style.species().getSerializedName() + "/adult_crown_" + section + "_" + facing.getName();
         return ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(BritanniaMod.MODID, path));
     }
 
     @Override
     public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
-        var parts = PalmBlocks.QUEEN;
+        var parts = PalmBlocks.parts(style.species());
         var center = state.getValue(FORM) == 2 ? pos : pos.relative(state.getValue(FACING).getOpposite());
         var hub = level.getBlockState(center);
         if (!hub.is(parts.leaf().get()) || hub.getValue(FORM) != 2) return data;
-        // Mature Queens have six or seven woody courses between the base and the hub.
-        for (int depth = 7; depth <= 8; depth++) {
+        for (int depth = style.shortTrunkDepth(); depth <= style.shortTrunkDepth() + 1; depth++) {
             var base = level.getBlockState(center.below(depth));
             if (base.is(parts.base().get()) && base.getValue(FORM) == PalmGeometry.ADULT
                     && base.getValue(FACING) == hub.getValue(FACING)) return data.derive().with(ADULT, true).build();
