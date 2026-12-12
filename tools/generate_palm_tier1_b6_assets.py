@@ -425,13 +425,16 @@ def materials(folder,species,profile):
 
 # The primary stem carries the crest and the older drape. Shorter growing
 # points send rising fronds into the waist and older ones toward the soil.
+# The upper ribs turn away from their original bearings above these same heels.
+FISHTAIL_CORE_HEELS = (12, 137.5, 247, 204, 310)
+
 FISHTAIL_CROWNS = {
     "core": (
-        (12, 0, .91, (0, .32, .73, 1.22, 1.64, 1.92, 2.02)),
+        (31, 0, 1.13, (0, .27, .62, 1.05, 1.41, 1.67, 1.72)),
         # Archived diagnostic frond. Preserve its pose for both camera angles.
         (137.5, 0, .79 + .06, RISE[FISH][0]),
-        (247, 0, .89, (0, .28, .65, 1.11, 1.51, 1.70, 1.68)),
-        (204, 1, .87, (0, .13, .32, .56, .56, .40, .12)),
+        (247, 0, 1.15, (0, .25, .53, .89, 1.22, 1.39, 1.27)),
+        (236, 1, .89, (0, .25, .83, 1.32, 1.74, 1.89, 1.76)),
         (310, 2, .91, (0, .10, .29, .28, -.21, -.83, -1.37)),
     ),
     "wide": (
@@ -470,7 +473,8 @@ def generate_adult_fishtail(assets):
         mesh = CrownMesh(name)
         origin = (.5, .016, .5 if section in {"core", "shoot_core"} else 1.5)
         for index, (bearing, age, scale, rise) in enumerate(poses):
-            heel = point(origin, radians(bearing), profile.radius * .40, .025 * (index % 3), 0)
+            heel_bearing = FISHTAIL_CORE_HEELS[index] if section == "core" else bearing
+            heel = point(origin, radians(heel_bearing), profile.radius * .40, .025 * (index % 3), 0)
             adult_fishtail_frond(mesh, heel, profile, bearing, age, scale, (-1) ** index * .11, rise)
         write_mesh(models, name, mesh)
         for direction, angle in FACING.items():
