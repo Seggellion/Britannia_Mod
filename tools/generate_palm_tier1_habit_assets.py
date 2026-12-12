@@ -57,7 +57,7 @@ SPINDLE = (
     (218, 2.42, .69, (0, .59, 1.23, 1.79, 2.18, 2.12, 1.86)),
     (67, 3.37, .74, (0, .48, .96, 1.30, 1.24, .87, .45)),
     (127, 3.33, .75, (0, .34, .67, .96, .87, .49, -.15)),
-    (219, 3.36, .78, (0, .37, .77, 1.14, 1.03, .48, -.26)),
+    (227, 3.56, .82, (0, .39, .81, 1.03, .75, -.02, -.87)),
     (314, 3.27, .75, (0, .53, 1.02, 1.35, 1.32, 1.03, .64)),
     (98, 2.99, .71, (0, .27, .45, .36, -.06, -.91, -1.65)),
     (187, 2.54, .77, (0, .26, .49, .43, .01, -.91, -1.72)),
@@ -231,13 +231,21 @@ def spindle_frond(mesh, rank, index, spread):
             r, y = center(t)
             width = breadth * sin(pi * (.10 + .88 * t)) ** .80
             roll = .48 + .15 * ((n + side + index) % 4) + .16 * t
+            root_width, outer_join = .075, .105
+            if index == 7:
+                # Older pinnae keep a leafy surface through the bend without moving the rib.
+                through_bend = sin(pi * min(1, max(0, (t - .17) / .83)))
+                width *= 1 + through_bend * (.24 if side == 1 else .15)
+                roll += .15 * through_bend
+                root_width += .025 * through_bend
+                outer_join += .035 * through_bend
             tip_reach = width * (.95 if side == 1 else 1.02)
             descent = width * roll
             sweep = .13 + .35 * t
             next_y = center(min(1, t + sweep / reach))[1]
             tip_y = y + .48 * (next_y - y) - descent
-            points = [curved(r-.075, y, 0), curved(r+sweep*.48, y+(tip_y-y)*.38, side*tip_reach*.72),
-                      curved(r+sweep, tip_y, side*tip_reach), curved(r+.105, y-.024, 0)]
+            points = [curved(r-root_width, y, 0), curved(r+sweep*.48, y+(tip_y-y)*.38, side*tip_reach*.72),
+                      curved(r+sweep, tip_y, side*tip_reach), curved(r+outer_join, y-.024, 0)]
             # Winding follows the actual upper surface on either side of the rachis.
             if side < 0:
                 points.reverse()
@@ -253,6 +261,10 @@ def spindle_mesh(name, spread):
     for index, rank in enumerate(SPINDLE):
         if spread < 1:
             bearing, reach, width, heights = rank
+            if index == 4:
+                # A longer oblique shoulder offsets the compact crown's tighter spread.
+                bearing += 7
+                reach += .50
             rank = (bearing + (7 if index % 2 else -11), reach, width,
                     tuple(y * (.92 if index < 2 else 1.04) for y in heights))
         spindle_frond(mesh, rank, index, spread)
