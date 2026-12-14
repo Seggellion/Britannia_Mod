@@ -665,19 +665,26 @@ private static void postGain(ServerPlayer sp, String skillName, float newVal) {
             try (OutputStream os = c.getOutputStream()) {
                 os.write(bodyBytes);
             }
-            int status = c.getResponseCode();
-            if (status >= 200 && status < 300 && questLoader != null) {
-                sp.server.execute(() -> {
-                    if (QuestV2Runtime.find(sp.server) == questLoader) {
-                        questLoader.skillGainPersisted(sp.getUUID(), skillName, newVal, questEpoch);
-                    }
-                });
-            }
-            BoundedHttp.readUtf8(c.getInputStream(), 64 * 1024);
+            consumeGainPostResponse(c, () -> {
+                if (questLoader != null) {
+                    sp.server.execute(() -> {
+                        if (QuestV2Runtime.find(sp.server) == questLoader) {
+                            questLoader.skillGainPersisted(sp.getUUID(), skillName, newVal, questEpoch);
+                        }
+                    });
+                }
+            });
         } catch (Exception e) {
             LOGGER.warn("Failed to POST skill gain to Rails", e);
         }
     });
+}
+
+/** Consumes the bounded response before a successful skill POST can notify Quest v2. */
+static void consumeGainPostResponse(HttpURLConnection connection, Runnable onSuccess) throws IOException {
+    int status = connection.getResponseCode();
+    BoundedHttp.readUtf8(connection.getInputStream(), 64 * 1024);
+    if (status >= 200 && status < 300) onSuccess.run();
 }
 
 
