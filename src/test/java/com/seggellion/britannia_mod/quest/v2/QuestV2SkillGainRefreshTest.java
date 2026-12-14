@@ -107,6 +107,26 @@ class QuestV2SkillGainRefreshTest {
     }
 
     @Test
+    void skillRequirementsFailureDoesNotPostponePendingOrdinaryRecovery() throws Exception {
+        Fixture fixture = fixture("requirements-failure-overlap", skillRequirements(false));
+        fixture.http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");
+        assertFalse(fixture.loader.refresh(null, fixture.player).join());
+        long ordinaryRecoveryAt = fixture.clock.millis + 10_000L;
+        assertEquals(ordinaryRecoveryAt, fixture.loader.pendingJournalRecoveryAt(fixture.player));
+
+        assertTrue(fixture.loader.skillGainPersisted(
+                fixture.player, "farming", 5.0f, fixture.loader.loginEpoch(fixture.player)));
+        fixture.http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, journal(false));
+        fixture.http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 503, "{}");
+        fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS;
+        fixture.loader.maintain(null, fixture.player);
+
+        assertEquals(ordinaryRecoveryAt, fixture.loader.pendingJournalRecoveryAt(fixture.player));
+        assertEquals(3, fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+        assertEquals(2, fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS));
+    }
+
+    @Test
     void exhaustingSkillRetriesLeavesOrdinaryRecoveryToRunAfterEndpointRecovers() throws Exception {
         Fixture fixture = fixture("exhaustion-overlap", skillRequirements(false));
         fixture.http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");

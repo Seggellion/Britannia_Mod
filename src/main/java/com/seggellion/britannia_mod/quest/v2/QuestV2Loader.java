@@ -1261,7 +1261,7 @@ public final class QuestV2Loader {
     }
 
     private synchronized void scheduleJournalRetry(UUID playerUuid) {
-        journalRefreshDue.put(playerUuid, clock.millis() + 10_000L);
+        journalRefreshDue.merge(playerUuid, clock.millis() + 10_000L, Math::min);
     }
 
     private boolean hasUncommittedSuccessfulTerminal(UUID playerUuid) {
