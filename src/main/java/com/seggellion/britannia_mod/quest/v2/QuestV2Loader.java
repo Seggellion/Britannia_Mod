@@ -97,8 +97,9 @@ public final class QuestV2Loader {
     private final Set<UUID> dispatchBlocked = ConcurrentHashMap.newKeySet();
     private final Map<UUID, LocalRecovery> localRecoveries = new ConcurrentHashMap<>();
     private final Map<UUID, RefreshAttempt> journalRefreshInFlight = new HashMap<>();
-    private final Set<UUID> journalRefreshRequested = new HashSet<>();
+    private final Map<UUID, RefreshRequest> journalRefreshRequested = new HashMap<>();
     private final Map<UUID, Long> journalRefreshDue = new HashMap<>();
+    private final Map<UUID, Long> skillGainRefreshDue = new HashMap<>();
     private final Map<UUID, Map<SkillObjectiveKey, SkillGainRefresh>> skillGainRefreshes = new HashMap<>();
     private final Map<UUID, Map<UUID, Long>> requirementRefreshDue = new HashMap<>();
     private final Set<RequirementKey> requirementReadsInFlight = ConcurrentHashMap.newKeySet();
@@ -110,7 +111,20 @@ public final class QuestV2Loader {
     private record SkillGainRefresh(UUID epoch, int attempts, long nextAttemptMillis) {}
     private record SkillRefreshCompletion(boolean attempted, Long nextAttemptMillis) {}
     private record JournalSnapshot(UUID epoch, List<QuestV2Models.Projection> projections) {}
-    private record RefreshAttempt(UUID epoch, long startedAtMillis) {}
+    private record RefreshRequest(boolean general, boolean ordinaryRecovery, boolean skillGain) {
+        private static final RefreshRequest GENERAL = new RefreshRequest(true, false, false);
+
+        private RefreshRequest merge(RefreshRequest other) {
+            if (other == null) return this;
+            return new RefreshRequest(general || other.general,
+                    ordinaryRecovery || other.ordinaryRecovery, skillGain || other.skillGain);
+        }
+
+        private boolean scheduled() {
+            return ordinaryRecovery || skillGain;
+        }
+    }
+    private record RefreshAttempt(UUID epoch, long startedAtMillis, RefreshRequest request) {}
     private enum RecoveryKind { RETRY_SCHEDULE, TERMINAL, HOLD }
     private record LocalRecovery(RecoveryKind kind, QuestV2QueueStore.Pending pending,
                                  long retryFailureAt, int responseStatus,
@@ -284,13 +298,19 @@ public final class QuestV2Loader {
             }
         }
         if (targets == null) return false;
-        journalRefreshDue.merge(playerUuid, due, Math::min);
+        skillGainRefreshDue.put(playerUuid, targets.values().stream()
+                .mapToLong(SkillGainRefresh::nextAttemptMillis).min().orElseThrow());
         return true;
     }
 
     /** Test seam: number of skill objectives still consuming their bounded refresh budget. */
     synchronized int pendingSkillGainRefreshes(UUID playerUuid) {
         return skillGainRefreshes.getOrDefault(playerUuid, Map.of()).size();
+    }
+
+    /** Test seam: the ordinary UNKNOWN recovery deadline, independent of skill refreshes. */
+    synchronized Long pendingJournalRecoveryAt(UUID playerUuid) {
+        return journalRefreshDue.get(playerUuid);
     }
 
     public synchronized boolean gameplayEnabled(UUID playerUuid) {
@@ -545,7 +565,8 @@ public final class QuestV2Loader {
         requirements.remove(playerUuid);
         journalRefreshInFlight.remove(playerUuid);
         journalRefreshRequested.remove(playerUuid);
-        if (skillGainRefreshes.remove(playerUuid) != null) journalRefreshDue.remove(playerUuid);
+        skillGainRefreshes.remove(playerUuid);
+        skillGainRefreshDue.remove(playerUuid);
         offerGenerations.merge(playerUuid, 1L, Long::sum);
         offers.remove(playerUuid);
         successfulOfferGenerations.remove(playerUuid);
@@ -693,21 +714,22 @@ public final class QuestV2Loader {
         retryDue(server, playerUuid);
         if (sessionBound && compatibleEpoch(playerUuid) == null) return;
         retryRequirements(server, playerUuid);
-        boolean refreshDue = false;
+        RefreshRequest request;
         synchronized (this) {
-            Long due = journalRefreshDue.get(playerUuid);
-            if (due != null && due <= clock.millis()) {
-                // Consume the tick schedule before starting the asynchronous read. Its completion
-                // will install the next due time when needed; meanwhile later ticks must not turn
-                // this one due entry into an immediate coalesced refresh.
-                journalRefreshDue.remove(playerUuid);
-                refreshDue = true;
-            }
+            long now = clock.millis();
+            Long ordinaryDue = journalRefreshDue.get(playerUuid);
+            Long skillDue = skillGainRefreshDue.get(playerUuid);
+            request = new RefreshRequest(false, ordinaryDue != null && ordinaryDue <= now,
+                    skillDue != null && skillDue <= now);
         }
-        if (refreshDue) refresh(server, playerUuid);
+        if (request.scheduled()) refresh(server, playerUuid, request);
     }
 
     public CompletableFuture<Boolean> refresh(MinecraftServer server, UUID playerUuid) {
+        return refresh(server, playerUuid, RefreshRequest.GENERAL);
+    }
+
+    private CompletableFuture<Boolean> refresh(MinecraftServer server, UUID playerUuid, RefreshRequest request) {
         UUID epoch = compatibleEpoch(playerUuid);
         if (sessionBound && (serverState != QuestV2Feature.ServerState.ENABLED || epoch == null)) {
             return CompletableFuture.completedFuture(false);
@@ -715,17 +737,21 @@ public final class QuestV2Loader {
         discoverDeliveries(server, playerUuid);
         if (hasUncommittedSuccessfulTerminal(playerUuid)) {
             scheduleJournalRetry(playerUuid);
+            if (request.skillGain()) scheduleBlockedSkillRefresh(playerUuid);
             return CompletableFuture.completedFuture(false);
         }
-        RefreshAttempt refreshAttempt = new RefreshAttempt(epoch, clock.millis());
+        RefreshAttempt refreshAttempt;
         synchronized (this) {
             RefreshAttempt active = journalRefreshInFlight.get(playerUuid);
             if (active != null && Objects.equals(active.epoch(), epoch)) {
-                journalRefreshRequested.add(playerUuid);
+                journalRefreshRequested.merge(playerUuid, request, RefreshRequest::merge);
+                consumeScheduledRequest(playerUuid, request);
                 return CompletableFuture.completedFuture(false);
             }
+            RefreshRequest combined = request.merge(journalRefreshRequested.remove(playerUuid));
+            refreshAttempt = new RefreshAttempt(epoch, clock.millis(), combined);
             journalRefreshInFlight.put(playerUuid, refreshAttempt);
-            journalRefreshRequested.remove(playerUuid);
+            consumeScheduledRequest(playerUuid, combined);
         }
         List<QuestV2Models.Projection> assembled = new ArrayList<>();
         CompletableFuture<Boolean> attempt = readPage(server, playerUuid, null, assembled, epoch,
@@ -771,28 +797,36 @@ public final class QuestV2Loader {
             }, completionExecutor(server));
         }, completionExecutor(server));
         return attempt.whenCompleteAsync((complete, failure) -> {
-            boolean refreshAgain;
+            RefreshRequest refreshAgain;
             synchronized (this) {
                 if (journalRefreshInFlight.get(playerUuid) != refreshAttempt) return;
                 journalRefreshInFlight.remove(playerUuid);
                 refreshAgain = journalRefreshRequested.remove(playerUuid);
                 boolean succeeded = failure == null && Boolean.TRUE.equals(complete);
-                SkillRefreshCompletion skill = completeSkillGainRefresh(playerUuid, refreshAttempt, succeeded);
-                if (skill.attempted()) {
-                    // This attempt belongs to the bounded skill refresh. Do not let the loader's
-                    // ordinary UNKNOWN retry turn a stale Rails projection into an infinite loop.
-                    journalRefreshDue.remove(playerUuid);
-                } else if (succeeded) {
-                    journalRefreshDue.remove(playerUuid);
-                } else {
-                    journalRefreshDue.put(playerUuid, clock.millis() + 10_000L);
+                if (refreshAttempt.request().general() || refreshAttempt.request().ordinaryRecovery()) {
+                    if (succeeded) journalRefreshDue.remove(playerUuid);
+                    else journalRefreshDue.put(playerUuid, clock.millis() + 10_000L);
                 }
-                if (skill.nextAttemptMillis() != null) {
-                    journalRefreshDue.merge(playerUuid, skill.nextAttemptMillis(), Math::min);
+                if (refreshAttempt.request().skillGain()) {
+                    SkillRefreshCompletion skill = completeSkillGainRefresh(playerUuid, refreshAttempt, succeeded);
+                    if (skill.nextAttemptMillis() == null) skillGainRefreshDue.remove(playerUuid);
+                    else skillGainRefreshDue.put(playerUuid, skill.nextAttemptMillis());
                 }
             }
-            if (refreshAgain) refresh(server, playerUuid);
+            if (refreshAgain != null) refresh(server, playerUuid, refreshAgain);
         }, completionExecutor(server));
+    }
+
+    /** Caller holds this. Consumes only the schedules represented by this attempt/request. */
+    private void consumeScheduledRequest(UUID playerUuid, RefreshRequest request) {
+        if (request.ordinaryRecovery()) journalRefreshDue.remove(playerUuid);
+        if (request.skillGain()) skillGainRefreshDue.remove(playerUuid);
+    }
+
+    private synchronized void scheduleBlockedSkillRefresh(UUID playerUuid) {
+        if (skillGainRefreshes.containsKey(playerUuid)) {
+            skillGainRefreshDue.put(playerUuid, clock.millis() + SKILL_GAIN_REFRESH_DELAY_MILLIS);
+        }
     }
 
     /** Updates only targets whose delay had elapsed when this refresh began. Caller holds this. */

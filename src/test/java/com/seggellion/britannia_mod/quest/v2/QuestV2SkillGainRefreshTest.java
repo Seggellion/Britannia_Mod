@@ -21,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QuestV2SkillGainRefreshTest {
@@ -86,6 +87,78 @@ class QuestV2SkillGainRefreshTest {
     }
 
     @Test
+    void skillScheduleDoesNotMoveOrRemovePendingOrdinaryRecovery() throws Exception {
+        Fixture fixture = fixture("independent-deadlines", skillRequirements(false));
+        fixture.http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");
+        assertFalse(fixture.loader.refresh(null, fixture.player).join());
+        long ordinaryRecoveryAt = fixture.clock.millis + 10_000L;
+        assertEquals(ordinaryRecoveryAt, fixture.loader.pendingJournalRecoveryAt(fixture.player));
+
+        assertTrue(fixture.loader.skillGainPersisted(
+                fixture.player, "farming", 5.0f, fixture.loader.loginEpoch(fixture.player)));
+        assertEquals(ordinaryRecoveryAt, fixture.loader.pendingJournalRecoveryAt(fixture.player));
+
+        fixture.answerRefresh(skillRequirements(false), false);
+        fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS;
+        fixture.loader.maintain(null, fixture.player);
+
+        assertEquals(ordinaryRecoveryAt, fixture.loader.pendingJournalRecoveryAt(fixture.player));
+        assertEquals(3, fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+    }
+
+    @Test
+    void exhaustingSkillRetriesLeavesOrdinaryRecoveryToRunAfterEndpointRecovers() throws Exception {
+        Fixture fixture = fixture("exhaustion-overlap", skillRequirements(false));
+        fixture.http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");
+        assertFalse(fixture.loader.refresh(null, fixture.player).join());
+        long ordinaryRecoveryAt = fixture.clock.millis + 10_000L;
+        assertTrue(fixture.loader.skillGainPersisted(
+                fixture.player, "farming", 5.0f, fixture.loader.loginEpoch(fixture.player)));
+
+        for (int attempt = 0; attempt < QuestV2Loader.SKILL_GAIN_REFRESH_MAX_ATTEMPTS; attempt++) {
+            fixture.http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");
+            fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS;
+            fixture.loader.maintain(null, fixture.player);
+        }
+
+        assertEquals(0, fixture.loader.pendingSkillGainRefreshes(fixture.player));
+        assertEquals(ordinaryRecoveryAt, fixture.loader.pendingJournalRecoveryAt(fixture.player));
+
+        fixture.answerRefresh(skillRequirements(true), true);
+        fixture.clock.millis = ordinaryRecoveryAt;
+        fixture.loader.maintain(null, fixture.player);
+
+        assertNull(fixture.loader.pendingJournalRecoveryAt(fixture.player));
+        assertTrue(fixture.loader.journal(fixture.player).get(0).currentPosition()
+                .objectiveGroups().get(0).objectives().get(0).complete());
+        assertEquals(2 + QuestV2Loader.SKILL_GAIN_REFRESH_MAX_ATTEMPTS + 1,
+                fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+    }
+
+    @Test
+    void successfulSkillAndOrdinaryRefreshesBothRunWhenTheirSchedulesOverlap() throws Exception {
+        Fixture fixture = fixture("successful-overlap", skillRequirements(false));
+        fixture.http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 503, "{}");
+        assertFalse(fixture.loader.refresh(null, fixture.player).join());
+        long ordinaryRecoveryAt = fixture.clock.millis + 10_000L;
+        assertTrue(fixture.loader.skillGainPersisted(
+                fixture.player, "farming", 5.0f, fixture.loader.loginEpoch(fixture.player)));
+
+        fixture.answerRefresh(skillRequirements(true), true);
+        fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS;
+        fixture.loader.maintain(null, fixture.player);
+        assertEquals(ordinaryRecoveryAt, fixture.loader.pendingJournalRecoveryAt(fixture.player));
+        assertEquals(0, fixture.loader.pendingSkillGainRefreshes(fixture.player));
+
+        fixture.answerRefresh(skillRequirements(true), true);
+        fixture.clock.millis = ordinaryRecoveryAt;
+        fixture.loader.maintain(null, fixture.player);
+
+        assertNull(fixture.loader.pendingJournalRecoveryAt(fixture.player));
+        assertEquals(4, fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+    }
+
+    @Test
     void completeRequirementsCannotRetireAnIncompleteInstalledJournal() throws Exception {
         Fixture fixture = fixture("journal-requirements-race", skillRequirements(false));
         assertTrue(fixture.loader.skillGainPersisted(
@@ -129,10 +202,12 @@ class QuestV2SkillGainRefreshTest {
         fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS - 1;
         assertTrue(fixture.loader.skillGainPersisted(fixture.player, "farming", 6.0f, epoch));
 
-        fixture.answerRefresh(skillRequirements(false), false);
+        int readsBeforeReplacementDelay = fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL);
         fixture.clock.millis++;
         fixture.loader.maintain(null, fixture.player);
         assertEquals(1, fixture.loader.pendingSkillGainRefreshes(fixture.player));
+        assertEquals(readsBeforeReplacementDelay,
+                fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
 
         for (int attempt = 0; attempt < QuestV2Loader.SKILL_GAIN_REFRESH_MAX_ATTEMPTS; attempt++) {
             fixture.answerRefresh(skillRequirements(false), false);
@@ -141,7 +216,7 @@ class QuestV2SkillGainRefreshTest {
         }
 
         assertEquals(0, fixture.loader.pendingSkillGainRefreshes(fixture.player));
-        assertEquals(1 + QuestV2Loader.SKILL_GAIN_REFRESH_MAX_ATTEMPTS * 2,
+        assertEquals(QuestV2Loader.SKILL_GAIN_REFRESH_MAX_ATTEMPTS * 2,
                 fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
     }
 
@@ -256,8 +331,12 @@ class QuestV2SkillGainRefreshTest {
                 new EnumMap<>(RailsApiUrlResolver.Endpoint.class);
 
         void answer(RailsApiUrlResolver.Endpoint endpoint, String body) {
+            answer(endpoint, 200, body);
+        }
+
+        void answer(RailsApiUrlResolver.Endpoint endpoint, int status, String body) {
             answers.computeIfAbsent(endpoint, ignored -> new ArrayDeque<>()).add(new QuestV2Client.Response(
-                    200, body.getBytes(StandardCharsets.UTF_8), null));
+                    status, body.getBytes(StandardCharsets.UTF_8), null));
         }
 
         int calls(RailsApiUrlResolver.Endpoint endpoint) {
