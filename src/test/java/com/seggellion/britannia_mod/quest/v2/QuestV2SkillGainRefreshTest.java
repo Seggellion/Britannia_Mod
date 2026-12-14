@@ -86,6 +86,35 @@ class QuestV2SkillGainRefreshTest {
     }
 
     @Test
+    void completeRequirementsCannotRetireAnIncompleteInstalledJournal() throws Exception {
+        Fixture fixture = fixture("journal-requirements-race", skillRequirements(false));
+        assertTrue(fixture.loader.skillGainPersisted(
+                fixture.player, "farming", 5.0f, fixture.loader.loginEpoch(fixture.player)));
+
+        fixture.answerRefresh(skillRequirements(true), false);
+        fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS;
+        fixture.loader.maintain(null, fixture.player);
+
+        QuestV2Models.Projection installed = fixture.loader.journal(fixture.player).get(0);
+        assertEquals(4, installed.revision());
+        assertFalse(installed.currentPosition()
+                .objectiveGroups().get(0).objectives().get(0).complete());
+        QuestV2Models.Requirements newer = fixture.loader.requirements(fixture.player, installed.runPublicId());
+        assertEquals(5, newer.revision());
+        assertTrue(newer.objectives().get(0).complete());
+        assertEquals(1, fixture.loader.pendingSkillGainRefreshes(fixture.player));
+
+        fixture.answerRefresh(skillRequirements(true), true);
+        fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS;
+        fixture.loader.maintain(null, fixture.player);
+
+        assertTrue(fixture.loader.journal(fixture.player).get(0).currentPosition()
+                .objectiveGroups().get(0).objectives().get(0).complete());
+        assertEquals(0, fixture.loader.pendingSkillGainRefreshes(fixture.player));
+        assertEquals(3, fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+    }
+
+    @Test
     void overlappingGainRestartsDelayAndRetryBudget() throws Exception {
         Fixture fixture = fixture("overlapping", skillRequirements(false));
         UUID epoch = fixture.loader.loginEpoch(fixture.player);
@@ -182,6 +211,7 @@ class QuestV2SkillGainRefreshTest {
 
     private static String skillRequirements(boolean complete) {
         JsonObject root = JsonParser.parseString(QuestV2TestJson.requirements(false)).getAsJsonObject();
+        root.addProperty("run_revision", complete ? 5 : 4);
         JsonObject objective = root.getAsJsonArray("objectives").get(0).getAsJsonObject();
         objective.addProperty("objective_type", "skill_attainment");
         objective.addProperty("reference_type", "skill");
@@ -197,8 +227,9 @@ class QuestV2SkillGainRefreshTest {
 
     private static String journal(boolean complete) {
         JsonObject root = JsonParser.parseString(QuestV2TestJson.journal(null, !complete)).getAsJsonObject();
-        JsonObject objective = root.getAsJsonArray("runs").get(0).getAsJsonObject()
-                .getAsJsonObject("current_position").getAsJsonArray("objective_groups")
+        JsonObject projection = root.getAsJsonArray("runs").get(0).getAsJsonObject();
+        projection.getAsJsonObject("run").addProperty("revision", complete ? 5 : 4);
+        JsonObject objective = projection.getAsJsonObject("current_position").getAsJsonArray("objective_groups")
                 .get(0).getAsJsonObject().getAsJsonArray("objectives").get(0).getAsJsonObject();
         objective.addProperty("progress", complete ? 5 : 0);
         objective.addProperty("target", 5);

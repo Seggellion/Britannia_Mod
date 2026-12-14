@@ -847,13 +847,15 @@ public final class QuestV2Loader {
 
     private boolean skillObjectiveStillIncomplete(UUID playerUuid, SkillObjectiveKey key) {
         JournalSnapshot journal = journals.get(playerUuid);
-        if (journal == null || journal.projections().stream()
-                .noneMatch(run -> run.runPublicId().equals(key.runPublicId()))) {
-            return false;
-        }
-        QuestV2Models.Requirements run = requirements.getOrDefault(playerUuid, Map.of()).get(key.runPublicId());
-        return run != null && run.status().equals("active") && run.objectives().stream()
-                .anyMatch(objective -> objective.publicId().equals(key.objectivePublicId()) && !objective.complete());
+        if (journal == null) return false;
+        return journal.projections().stream()
+                .filter(run -> run.runPublicId().equals(key.runPublicId()))
+                .flatMap(run -> java.util.stream.Stream.concat(
+                        run.currentPosition().objectiveGroups().stream()
+                                .flatMap(group -> group.objectives().stream()),
+                        run.currentPosition().objectives().stream()))
+                .anyMatch(objective -> objective.publicId().equals(key.objectivePublicId())
+                        && !objective.complete());
     }
 
     private synchronized List<QuestV2Models.Projection> withoutTerminalRuns(
