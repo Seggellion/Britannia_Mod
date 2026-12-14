@@ -34,6 +34,7 @@ public record QuestJournalLayout(
         ScreenRect screen,
         ScreenRect panel,
         ScreenRect header,
+        ScreenRect count,
         ScreenRect list,
         List<Row> rows,
         int firstVisibleRow,
@@ -76,6 +77,16 @@ public record QuestJournalLayout(
                       int textWrapWidth) {}
 
     /**
+     * The v2 journal's tested drawing ground.
+     *
+     * <p>{@code lines} and {@code footer} are the two places where the screen writes journal text.
+     * Keeping them here makes the important property explicit: neither can escape the opaque
+     * backdrop and expose world, nameplate, crosshair or HUD pixels behind a glyph.
+     */
+    public record V2Geometry(ScreenRect screen, ScreenRect backdrop, ScreenRect lines,
+                             ScreenRect footer) {}
+
+    /**
      * The Quit confirmation (M8 item 9). Quitting a quest is not undoable from the client, so the
      * Quit button arms this instead of sending; nothing leaves the screen until Confirm.
      */
@@ -94,6 +105,23 @@ public record QuestJournalLayout(
     public static final int PANEL_MIN_WIDTH = 120;
     public static final int PANEL_MIN_HEIGHT = 80;
     public static final int PANEL_INSET = 10;
+
+    /*
+     * quest-journal.png is 780x520. Its title is baked into the top roller, and its writable
+     * parchment body begins at x=93 and y=70 and ends the same distance before the opposite
+     * edges. The screen scales the whole texture to the responsive panel, so these source-pixel
+     * insets must be scaled with it rather than replaced by a fixed 4- or 10-unit inset.
+     */
+    static final int TEXTURE_WIDTH = 780;
+    static final int TEXTURE_HEIGHT = 520;
+    static final int TEXTURE_BODY_HORIZONTAL_INSET = 93;
+    static final int TEXTURE_BODY_VERTICAL_INSET = 70;
+
+    static final int V2_PANEL_INSET = 4;
+    static final int V2_TEXT_X = 10;
+    static final int V2_TEXT_Y = 10;
+    static final int V2_ACTION_COLUMN_WIDTH = 180;
+    static final int V2_FOOTER_BOTTOM_INSET = 24;
 
     public static final int BUTTON_HEIGHT = 20;
     public static final int CLOSE_WIDTH = 80;
@@ -141,14 +169,23 @@ public record QuestJournalLayout(
                 Math.max(0, (screen.height() - panelHeight) / 2),
                 panelWidth, panelHeight);
 
-        int inset = panelWidth >= 200 ? PANEL_INSET : 4;
-        ScreenRect content = panel.inset(inset);
+        int horizontalBodyInset = scaledInset(panel.width(), TEXTURE_BODY_HORIZONTAL_INSET,
+                TEXTURE_WIDTH);
+        int verticalBodyInset = scaledInset(panel.height(), TEXTURE_BODY_VERTICAL_INSET,
+                TEXTURE_HEIGHT);
+        ScreenRect content = new ScreenRect(panel.x() + horizontalBodyInset,
+                panel.y() + verticalBodyInset,
+                Math.max(0, panel.width() - (horizontalBodyInset * 2)),
+                Math.max(0, panel.height() - (verticalBodyInset * 2)));
 
-        int headerHeight = Math.min(lineHeight + 4, Math.max(0, content.height()));
-        ScreenRect header = new ScreenRect(content.x(), content.y(), content.width(), headerHeight);
+        // The texture itself draws the title in this reserved top strip. The count starts at the
+        // parchment body, below it, so the two headings cannot be painted over one another.
+        ScreenRect header = new ScreenRect(panel.x(), panel.y(), panel.width(), verticalBodyInset);
+        int countHeight = Math.min(lineHeight, Math.max(0, content.height()));
+        ScreenRect count = new ScreenRect(content.x(), content.y(), content.width(), countHeight);
 
         int footerHeight = BUTTON_HEIGHT + ROW_GAP;
-        int listTop = header.bottom() + ROW_GAP;
+        int listTop = count.bottom() + ROW_GAP;
         int listHeight = Math.max(0, content.bottom() - footerHeight - listTop);
         ScreenRect list = new ScreenRect(content.x(), listTop, content.width(), listHeight);
 
@@ -181,11 +218,27 @@ public record QuestJournalLayout(
                     lineHeight, steps.get(first), isTrue(claimPending, first)));
         }
 
-        Confirmation confirmation = confirmation(confirmingIndex, panel, lineHeight, inset);
+        int confirmationInset = panelWidth >= 200 ? PANEL_INSET : 4;
+        Confirmation confirmation = confirmation(confirmingIndex, panel, lineHeight,
+                confirmationInset);
 
-        return new QuestJournalLayout(screen, panel, header, list, List.copyOf(rows), first,
+        return new QuestJournalLayout(screen, panel, header, count, list, List.copyOf(rows), first,
                 rows.size(), heights.length, scrollMax, closeButton, confirmation,
                 focusRing(rows, closeButton, confirmation));
+    }
+
+    /** Geometry shared by the v2 journal renderer and its containment tests. */
+    public static V2Geometry v2Geometry(int screenWidth, int screenHeight, int fontLineHeight) {
+        ScreenRect screen = new ScreenRect(0, 0, Math.max(0, screenWidth), Math.max(0, screenHeight));
+        ScreenRect backdrop = screen.inset(V2_PANEL_INSET);
+        int footerY = Math.max(8, screen.height() - V2_FOOTER_BOTTOM_INSET);
+        int textWidth = Math.max(1, screen.width() - V2_ACTION_COLUMN_WIDTH);
+        ScreenRect lines = new ScreenRect(V2_TEXT_X, V2_TEXT_Y, textWidth,
+                Math.max(0, footerY - V2_TEXT_Y));
+        ScreenRect footer = new ScreenRect(V2_TEXT_X, footerY,
+                Math.max(1, backdrop.right() - V2_TEXT_X),
+                Math.min(Math.max(1, fontLineHeight), Math.max(0, backdrop.bottom() - footerY)));
+        return new V2Geometry(screen, backdrop, lines, footer);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -340,6 +393,11 @@ public record QuestJournalLayout(
     private static boolean isTrue(List<Boolean> flags, int index) {
         return flags != null && index >= 0 && index < flags.size()
                 && Boolean.TRUE.equals(flags.get(index));
+    }
+
+    private static int scaledInset(int panelExtent, int textureInset, int textureExtent) {
+        if (panelExtent <= 0) return 0;
+        return Math.max(1, (panelExtent * textureInset + textureExtent - 1) / textureExtent);
     }
 
     private static int clamp(int value, int min, int max) {

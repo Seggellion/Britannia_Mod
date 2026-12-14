@@ -35,8 +35,12 @@ class QuestJournalLayoutTest {
     private static void assertNothingOutsideItsBounds(QuestJournalLayout l, String where) {
         assertTrue(l.panel().isInside(l.screen()), where + ": panel off screen");
         assertTrue(l.header().isInside(l.panel()), where + ": header outside the panel");
+        assertTrue(l.count().isInside(l.panel()), where + ": count outside the panel");
         assertTrue(l.list().isInside(l.panel()), where + ": list outside the panel");
         assertTrue(l.closeButton().isInside(l.panel()), where + ": Close outside the panel");
+        assertFalse(l.header().overlaps(l.count()), where + ": count runs over the texture title");
+        assertFalse(l.header().overlaps(l.list()), where + ": list runs over the texture title");
+        assertFalse(l.count().overlaps(l.list()), where + ": list runs under the count");
         assertFalse(l.list().overlaps(l.closeButton()), where + ": list runs under Close");
 
         for (QuestJournalLayout.Row row : l.rows()) {
@@ -46,6 +50,8 @@ class QuestJournalLayoutTest {
             assertTrue(row.stageLabel().isInside(row.bounds()), where + ": quest number outside its row");
             assertTrue(row.title().isInside(row.bounds()), where + ": title outside its row");
             assertTrue(row.objective().isInside(row.bounds()), where + ": next action outside its row");
+            assertTrue(row.hiddenStepsLine().isInside(row.bounds()),
+                    where + ": hidden-step count outside its row");
             assertTrue(row.claimBadge().isInside(row.bounds()), where + ": claim state outside its row");
             for (ScreenRect step : row.progressRows()) {
                 assertTrue(step.isInside(row.bounds()), where + ": progress step outside its row");
@@ -53,12 +59,45 @@ class QuestJournalLayoutTest {
             }
             assertFalse(row.title().overlaps(row.quitButton()), where + ": title under Quit");
             assertFalse(row.objective().overlaps(row.quitButton()), where + ": next action under Quit");
+            assertFalse(row.hiddenStepsLine().overlaps(row.quitButton()),
+                    where + ": hidden-step count under Quit");
             assertFalse(row.claimBadge().overlaps(row.quitButton()), where + ": claim state under Quit");
         }
         for (int i = 1; i < l.rows().size(); i++) {
             assertFalse(l.rows().get(i - 1).bounds().overlaps(l.rows().get(i).bounds()),
                     where + ": rows " + (i - 1) + " and " + i + " overlap");
         }
+
+        for (ScreenRect text : ordinaryTextRectangles(l)) {
+            assertTrue(text.isInside(l.panel()), where + ": journal text outside the panel: " + text);
+            if (!text.equals(l.header())) {
+                assertFalse(l.header().overlaps(text),
+                        where + ": text overlaps the baked Quest Journal heading: " + text);
+            }
+        }
+    }
+
+    /**
+     * Every ordinary journal text box. The empty message is fitted and centred within {@code list},
+     * so that whole container is the conservative rectangle for the empty case.
+     */
+    private static List<ScreenRect> ordinaryTextRectangles(QuestJournalLayout l) {
+        List<ScreenRect> text = new ArrayList<>();
+        text.add(l.header());
+        if (l.isEmpty()) {
+            text.add(l.list());
+        } else {
+            text.add(l.count());
+        }
+        for (QuestJournalLayout.Row row : l.rows()) {
+            text.add(row.stageLabel());
+            text.add(row.title());
+            text.add(row.objective());
+            text.addAll(row.progressRows());
+            text.add(row.hiddenStepsLine());
+            text.add(row.claimBadge());
+        }
+        return text;
     }
 
     private static void assertFocusRingIsUsable(QuestJournalLayout l, String where) {
@@ -101,6 +140,52 @@ class QuestJournalLayoutTest {
                     assertFocusRingIsUsable(l, where);
                 }
             }
+        }
+    }
+
+    @Test
+    void headingAndEveryOtherTextRectangleAreSeparatedAtPanelExtremesAndGuiScalesOneToFour() {
+        List<QuestJournalLayout> layouts = new ArrayList<>();
+
+        QuestJournalLayout minimum = QuestJournalLayout.calculate(
+                QuestJournalLayout.PANEL_MIN_WIDTH, QuestJournalLayout.PANEL_MIN_HEIGHT,
+                FONT_LINE_HEIGHT, List.of(3), List.of(false), 0, -1);
+        assertEquals(QuestJournalLayout.PANEL_MIN_WIDTH, minimum.panel().width());
+        assertEquals(QuestJournalLayout.PANEL_MIN_HEIGHT, minimum.panel().height());
+        layouts.add(minimum);
+
+        QuestJournalLayout maximum = QuestJournalLayout.calculate(1920, 1080, FONT_LINE_HEIGHT,
+                FIVE_STAGES, CLAIM_PENDING, 0, -1);
+        assertEquals(QuestJournalLayout.PANEL_MAX_WIDTH, maximum.panel().width());
+        assertEquals(QuestJournalLayout.PANEL_MAX_HEIGHT, maximum.panel().height());
+        layouts.add(maximum);
+
+        for (int scale = 1; scale <= 4; scale++) {
+            GuiScaleRule.Row screen = GuiScaleRule.row("GUI scale " + scale,
+                    1920, 1080, scale, false);
+            layouts.add(at(screen, 0, -1));
+        }
+
+        for (int i = 0; i < layouts.size(); i++) {
+            assertNothingOutsideItsBounds(layouts.get(i), "heading/text geometry case " + i);
+        }
+    }
+
+    @Test
+    void v2TextGroundIsOpaqueAndContainsBothJournalTextAreasAtEveryGuiScale() {
+        assertEquals(0xFF, QuestScreenDraw.JOURNAL_BACKDROP_COLOR >>> 24,
+                "a translucent v2 parchment lets the game show through its glyphs");
+        for (GuiScaleRule.Row row : GuiScaleRule.acceptanceMatrix()) {
+            QuestJournalLayout.V2Geometry geometry = QuestJournalLayout.v2Geometry(
+                    row.scaledWidth(), row.scaledHeight(), FONT_LINE_HEIGHT);
+            assertTrue(geometry.backdrop().isInside(geometry.screen()),
+                    "v2 backdrop off screen at " + row);
+            assertTrue(geometry.lines().isInside(geometry.backdrop()),
+                    "v2 lines escape their opaque ground at " + row);
+            assertTrue(geometry.footer().isInside(geometry.backdrop()),
+                    "v2 footer escapes its opaque ground at " + row);
+            assertFalse(geometry.lines().overlaps(geometry.footer()),
+                    "v2 lines run into the footer at " + row);
         }
     }
 

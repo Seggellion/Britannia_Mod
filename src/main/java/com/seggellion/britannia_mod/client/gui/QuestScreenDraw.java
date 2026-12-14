@@ -56,6 +56,8 @@ public final class QuestScreenDraw {
     public static final int PENDING_COLOR = 0xFF7A4B2C;
     public static final int CLAIM_COLOR = 0xFFB8860B;
     public static final int FOCUS_RING_COLOR = 0xFFB8860B;
+    /** Opaque parchment behind the v2 journal, so the live game cannot show through its text. */
+    public static final int JOURNAL_BACKDROP_COLOR = 0xFFE8DCC8;
 
     // ------------------------------------------------------------ text scale
 
