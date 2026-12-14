@@ -86,6 +86,56 @@ class QuestV2SkillGainRefreshTest {
     }
 
     @Test
+    void overlappingGainRestartsDelayAndRetryBudget() throws Exception {
+        Fixture fixture = fixture("overlapping", skillRequirements(false));
+        UUID epoch = fixture.loader.loginEpoch(fixture.player);
+        assertTrue(fixture.loader.skillGainPersisted(fixture.player, "farming", 5.0f, epoch));
+
+        for (int attempt = 1; attempt < QuestV2Loader.SKILL_GAIN_REFRESH_MAX_ATTEMPTS; attempt++) {
+            fixture.answerRefresh(skillRequirements(false), false);
+            fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS;
+            fixture.loader.maintain(null, fixture.player);
+        }
+
+        fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS - 1;
+        assertTrue(fixture.loader.skillGainPersisted(fixture.player, "farming", 6.0f, epoch));
+
+        fixture.answerRefresh(skillRequirements(false), false);
+        fixture.clock.millis++;
+        fixture.loader.maintain(null, fixture.player);
+        assertEquals(1, fixture.loader.pendingSkillGainRefreshes(fixture.player));
+
+        for (int attempt = 0; attempt < QuestV2Loader.SKILL_GAIN_REFRESH_MAX_ATTEMPTS; attempt++) {
+            fixture.answerRefresh(skillRequirements(false), false);
+            fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS;
+            fixture.loader.maintain(null, fixture.player);
+        }
+
+        assertEquals(0, fixture.loader.pendingSkillGainRefreshes(fixture.player));
+        assertEquals(1 + QuestV2Loader.SKILL_GAIN_REFRESH_MAX_ATTEMPTS * 2,
+                fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+    }
+
+    @Test
+    void disappearingRunRetiresRefreshDespiteStaleRequirements() throws Exception {
+        Fixture fixture = fixture("disappearing", skillRequirements(false));
+        assertTrue(fixture.loader.skillGainPersisted(
+                fixture.player, "farming", 5.0f, fixture.loader.loginEpoch(fixture.player)));
+
+        fixture.http.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, QuestV2TestJson.emptyJournal());
+        fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS;
+        fixture.loader.maintain(null, fixture.player);
+
+        assertEquals(0, fixture.loader.pendingSkillGainRefreshes(fixture.player));
+        assertEquals(2, fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+        assertEquals(1, fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS));
+
+        fixture.clock.millis += QuestV2Loader.SKILL_GAIN_REFRESH_DELAY_MILLIS * 10;
+        fixture.loader.maintain(null, fixture.player);
+        assertEquals(2, fixture.http.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL));
+    }
+
+    @Test
     void absentDisabledAndReplacementSessionsCannotSchedule() throws Exception {
         FakeExchange absentHttp = new FakeExchange();
         MutableClock absentClock = new MutableClock(1_000L);
