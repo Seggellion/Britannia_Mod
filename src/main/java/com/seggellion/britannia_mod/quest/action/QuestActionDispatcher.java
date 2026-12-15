@@ -108,7 +108,7 @@ public final class QuestActionDispatcher {
             return List.of();
         }
 
-        var owner = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.executor(player,
+        var owner = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.dispatch(player,
                 com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.GameplayEvent.FARMING_ACTION);
         var loader = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.find(server);
         if (owner == com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.Executor.V2

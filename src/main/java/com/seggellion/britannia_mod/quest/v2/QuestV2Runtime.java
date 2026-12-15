@@ -32,6 +32,10 @@ public final class QuestV2Runtime {
         KILL, PICKUP, DESTROY, LOCATION, FARMING_ACTION, ESCORT_ARRIVAL, HAND_IN, QUEST_GIVER_INTERACTION
     }
     public enum Executor { V2, LEGACY, NONE }
+    @FunctionalInterface
+    public interface GameplayObserver {
+        void observe(ServerPlayer player, GameplayEvent event);
+    }
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<MinecraftServer, QuestV2Loader> LOADERS = new WeakHashMap<>();
     private static final Set<MinecraftServer> EMPTY_DURABLE_COHORT =
@@ -42,6 +46,7 @@ public final class QuestV2Runtime {
     private static final Map<MinecraftServer, Path> TEST_DURABLE_DIRECTORIES = new WeakHashMap<>();
     private static final Map<MinecraftServer, QuestV2DurablePaths.Operations> TEST_PATH_OPERATIONS =
             new WeakHashMap<>();
+    private static volatile GameplayObserver gameplayObserverForTesting;
     private QuestV2Runtime() {}
 
     public static synchronized QuestV2Loader get(MinecraftServer server) {
@@ -118,6 +123,22 @@ public final class QuestV2Runtime {
         return executor(player, event) == Executor.LEGACY;
     }
 
+    /**
+     * Dispatch boundary used by every shared gameplay observer. A V2 event crosses this boundary
+     * exactly once before the event-specific V2 handler runs; legacy code may run only when this
+     * method returns {@link Executor#LEGACY}.
+     */
+    public static Executor dispatch(ServerPlayer player, GameplayEvent event) {
+        Executor owner = executor(player, event);
+        if (owner == Executor.V2) {
+            LOGGER.debug("event=quest_v2_gameplay_dispatched player_uuid={} gameplay_event={}",
+                    player.getStringUUID(), event);
+            GameplayObserver observer = gameplayObserverForTesting;
+            if (observer != null) observer.observe(player, event);
+        }
+        return owner;
+    }
+
     /** True only when this player may still send a QuestV1 request. */
     public static boolean legacyRequestAllowed(MinecraftServer server, UUID playerUuid) {
         if (server == null || playerUuid == null) return false;
@@ -151,7 +172,7 @@ public final class QuestV2Runtime {
 
     public static boolean routeInteract(ServerPlayer player, UUID giverUuid) {
         MinecraftServer server = player.getServer();
-        Executor owner = executor(player, GameplayEvent.QUEST_GIVER_INTERACTION);
+        Executor owner = dispatch(player, GameplayEvent.QUEST_GIVER_INTERACTION);
         if (owner == Executor.LEGACY) return false;
         QuestV2Loader loader = get(server);
         if (loader == null) {
@@ -211,6 +232,14 @@ public final class QuestV2Runtime {
     public static synchronized void installForGameTesting(MinecraftServer server, QuestV2Loader loader) {
         LOADERS.put(server, loader); EMPTY_DURABLE_COHORT.remove(server);
         FAILED_CLOSED.remove(server); STOPPING.remove(server);
+    }
+
+    public static void installGameplayObserverForTesting(GameplayObserver observer) {
+        gameplayObserverForTesting = observer;
+    }
+
+    public static void resetGameplayObserverForTesting() {
+        gameplayObserverForTesting = null;
     }
 
     public static synchronized void setChannelSupportForGameTesting(MinecraftServer server, UUID player,

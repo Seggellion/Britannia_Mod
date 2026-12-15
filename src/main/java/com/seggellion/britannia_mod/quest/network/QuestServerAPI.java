@@ -18,6 +18,7 @@ import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -25,11 +26,13 @@ public final class QuestServerAPI {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Gson GSON = new Gson();
     private static final int MAX_RESPONSE_BYTES = 262_144;
+    private static volatile BiConsumer<Endpoint, String> invocationObserverForTesting;
 
     private QuestServerAPI() {}
 
     public static void recordKill(MinecraftServer server, String playerUuid, String mobType,
                                   Consumer<QuestModels.QuestResponse> callback) {
+        observeInvocation(Endpoint.QUEST_RECORD_KILL, playerUuid);
         if (!legacyAllowed(server, playerUuid)) {
             callback.accept(questFailure());
             return;
@@ -43,6 +46,7 @@ public final class QuestServerAPI {
 
     public static void sendTrigger(MinecraftServer server, String playerUuid, long questId, String triggerKey,
                                    Consumer<QuestModels.QuestResponse> callback) {
+        observeInvocation(Endpoint.QUEST_TRIGGER, playerUuid);
         if (!legacyAllowed(server, playerUuid)) {
             callback.accept(questFailure());
             return;
@@ -57,6 +61,7 @@ public final class QuestServerAPI {
 
     public static void quitQuest(MinecraftServer server, String playerUuid, String questStateId,
                                  Consumer<QuestQuitResult> callback) {
+        observeInvocation(Endpoint.QUEST_QUIT, playerUuid);
         if (!legacyAllowed(server, playerUuid)) {
             callback.accept(new QuestQuitResult(false, "This character uses the new quest system."));
             return;
@@ -146,6 +151,19 @@ public final class QuestServerAPI {
         } catch (RuntimeException invalidPlayerUuid) {
             return false;
         }
+    }
+
+    private static void observeInvocation(Endpoint endpoint, String playerUuid) {
+        BiConsumer<Endpoint, String> observer = invocationObserverForTesting;
+        if (observer != null) observer.accept(endpoint, playerUuid);
+    }
+
+    public static void installInvocationObserverForTesting(BiConsumer<Endpoint, String> observer) {
+        invocationObserverForTesting = observer;
+    }
+
+    public static void resetInvocationObserverForTesting() {
+        invocationObserverForTesting = null;
     }
 
     private static String string(JsonObject object, String key) {

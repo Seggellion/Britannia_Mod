@@ -4,10 +4,15 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.seggellion.britannia_mod.BritanniaMod;
 import com.seggellion.britannia_mod.event.LegacyQuestRetirementHandler;
+import com.seggellion.britannia_mod.event.QuestEventHandler;
 import com.seggellion.britannia_mod.player.PlayerDataStore;
+import com.seggellion.britannia_mod.quest.ClientQuestEntry;
 import com.seggellion.britannia_mod.quest.QuestCleanupService;
 import com.seggellion.britannia_mod.quest.QuestItemStamp;
 import com.seggellion.britannia_mod.quest.QuestJournalRefresh;
+import com.seggellion.britannia_mod.quest.QuestObjectiveTriggers;
+import com.seggellion.britannia_mod.quest.QuestObjectiveWatcher;
+import com.seggellion.britannia_mod.quest.ServerQuestTable;
 import com.seggellion.britannia_mod.quest.action.*;
 import com.seggellion.britannia_mod.quest.delivery.*;
 import com.seggellion.britannia_mod.quest.equipment.QuestEquipmentReissuePolicy;
@@ -15,6 +20,7 @@ import com.seggellion.britannia_mod.quest.equipment.QuestEquipmentReissueService
 import com.seggellion.britannia_mod.quest.events.QuestEventHandlers;
 import com.seggellion.britannia_mod.quest.handin.QuestItemHandinClient;
 import com.seggellion.britannia_mod.quest.handin.QuestItemHandinReconciler;
+import com.seggellion.britannia_mod.quest.handin.QuestV2Handins;
 import com.seggellion.britannia_mod.quest.network.QuestServerAPI;
 import com.seggellion.britannia_mod.quest.v2.*;
 import com.seggellion.britannia_mod.registry.EntityRegistry;
@@ -22,6 +28,7 @@ import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.auth.ServerCredentials;
 import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver;
 import com.seggellion.britannia_mod.structure.persistence.HousePersistenceOutbox;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -30,12 +37,19 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.event.entity.item.ItemExpireEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -44,6 +58,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -113,6 +128,8 @@ public final class QuestV1RetirementGameTests {
                 return CompletableFuture.completedFuture(new QuestActionEventClient.Failure("unexpected"));
             });
 
+            assertSharedGameplayEventsUseOnlyV2(helper, first, legacyActionSends, "retired");
+
             check(QuestJournalRefresh.refresh(first, () -> {}) == QuestJournalRefresh.Request.REFUSED_COOLDOWN,
                     "retirement started a legacy journal read");
             check(!QuestRewardDeliveryReconciler.discoverPending(first).join(),
@@ -157,6 +174,8 @@ public final class QuestV1RetirementGameTests {
             byte[] housingBefore = bytes(HousePersistenceOutbox.get(first.serverLevel())
                     .save(new CompoundTag(), first.registryAccess()));
 
+            assertRetiredItemEntitiesStayUnchanged(helper, first, temporary);
+
             QuestCleanupService.cleanupStaleLocalQuestState(first, List.of());
             QuestRewardDeliveryReconciler.reconcileNow(first);
             QuestItemHandinReconciler.onJournalRefreshed(first);
@@ -194,6 +213,7 @@ public final class QuestV1RetirementGameTests {
             ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
                     URI.create("http://127.0.0.1:1"), UUID.randomUUID(), "mixed-gametest",
                     true, Set.of(first.getUUID()), false));
+            assertSharedGameplayEventsUseOnlyV2(helper, first, legacyActionSends, "mixed v2 cohort");
             for (QuestV2Runtime.GameplayEvent event : QuestV2Runtime.GameplayEvent.values()) {
                 check(QuestV2Runtime.executor(first, event) == QuestV2Runtime.Executor.V2,
                         "mixed v2 player reached legacy for " + event);
@@ -210,6 +230,8 @@ public final class QuestV1RetirementGameTests {
             QuestItemHandinReconciler.resetInquiry();
             QuestEquipmentReissueService.resetTransport();
             QuestActionDispatcher.resetSender();
+            QuestServerAPI.resetInvocationObserverForTesting();
+            QuestV2Runtime.resetGameplayObserverForTesting();
             QuestRewardDeliveryReconciler.clear(server);
             QuestActionDispatcher.clear(server);
             QuestV2Runtime.remove(server);
@@ -419,6 +441,144 @@ public final class QuestV1RetirementGameTests {
 
     private static int objectiveProgress(QuestV2Models.Projection projection) {
         return projection.currentPosition().objectiveGroups().getFirst().objectives().getFirst().progress();
+    }
+
+    private static void assertSharedGameplayEventsUseOnlyV2(GameTestHelper helper, ServerPlayer player,
+                                                             AtomicInteger legacyActionSends, String mode) {
+        EnumMap<QuestV2Runtime.GameplayEvent, AtomicInteger> observations =
+                new EnumMap<>(QuestV2Runtime.GameplayEvent.class);
+        for (QuestV2Runtime.GameplayEvent event : QuestV2Runtime.GameplayEvent.values()) {
+            observations.put(event, new AtomicInteger());
+        }
+        AtomicInteger legacyApiInvocations = new AtomicInteger();
+        int legacyActionsBefore = legacyActionSends.get();
+        ItemEntity pickedUp = null;
+        net.minecraft.world.entity.LivingEntity killed = null;
+        net.minecraft.world.entity.Entity giver = null;
+        int priorTickCount = player.tickCount;
+        ServerQuestTable.replaceFromBootstrap(player, List.of(legacyTrap(player)));
+        QuestV2Runtime.installGameplayObserverForTesting((observedPlayer, event) -> {
+            check(observedPlayer == player, mode + " dispatched an event for the wrong player");
+            observations.get(event).incrementAndGet();
+        });
+        QuestServerAPI.installInvocationObserverForTesting((endpoint, playerUuid) ->
+                legacyApiInvocations.incrementAndGet());
+        try {
+            killed = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 1, 1));
+            QuestEventHandler.onEntityDeath(new LivingDeathEvent(
+                    killed, player.damageSources().playerAttack(player)));
+
+            ItemStack pickedStack = new ItemStack(Items.DIAMOND);
+            pickedUp = new ItemEntity(helper.getLevel(), player.getX(), player.getY(), player.getZ(),
+                    pickedStack.copy());
+            helper.getLevel().addFreshEntity(pickedUp);
+            QuestEventHandlers.onItemPickup(new ItemEntityPickupEvent.Post(player, pickedUp, pickedStack.copy()));
+
+            QuestObjectiveWatcher.onQuestItemDestroyed(
+                    player, new ItemStack(Items.DIAMOND), player.blockPosition());
+            player.tickCount = 20;
+            QuestObjectiveWatcher.onPlayerTick(player);
+
+            QuestObjectiveWatcher.onQuestAction(player, QuestAction.CROP_HARVEST,
+                    player.serverLevel(), player.blockPosition(), farmingSubject(player));
+            QuestObjectiveWatcher.fireDirect(player, 232L, "retirement-trap", "escort-arrived",
+                    "escort_arrival");
+
+            giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(2, 1, 2));
+            QuestV2Handins.interact(player, giver);
+            QuestV2Runtime.routeInteract(player, giver.getUUID());
+
+            for (QuestV2Runtime.GameplayEvent event : QuestV2Runtime.GameplayEvent.values()) {
+                check(observations.get(event).get() == 1,
+                        mode + " dispatched " + event + " " + observations.get(event).get() + " times");
+            }
+            check(legacyApiInvocations.get() == 0,
+                    mode + " invoked a legacy kill/trigger transport " + legacyApiInvocations.get() + " times");
+            check(legacyActionSends.get() == legacyActionsBefore,
+                    mode + " sent a farming event through the legacy action transport");
+        } finally {
+            player.tickCount = priorTickCount;
+            QuestServerAPI.resetInvocationObserverForTesting();
+            QuestV2Runtime.resetGameplayObserverForTesting();
+            ServerQuestTable.forget(player.getUUID());
+            if (pickedUp != null) pickedUp.discard();
+            if (killed != null) killed.discard();
+            if (giver != null) giver.discard();
+        }
+    }
+
+    private static ClientQuestEntry legacyTrap(ServerPlayer player) {
+        BlockPos center = player.blockPosition();
+        QuestObjectiveTriggers triggers = new QuestObjectiveTriggers(
+                new QuestObjectiveTriggers.Location("retirement-location",
+                        center.offset(-1, -1, -1), center.offset(1, 1, 1)),
+                new QuestObjectiveTriggers.Pickup("retirement-pickup", "minecraft:diamond"),
+                new QuestObjectiveTriggers.Destroy("retirement-destroy", "minecraft:diamond",
+                        center.offset(-1, -1, -1), center.offset(1, 1, 1)),
+                new QuestObjectiveTriggers.ActionTrigger("retirement-farming", "crop_harvest",
+                        Map.of("crop_id", "wheat"), false, Map.of()),
+                List.of());
+        return new ClientQuestEntry("retirement-trap", "232", "retirement-trap", "Trap giver",
+                "Legacy transport trap", "Must never execute for V2", "", "active", triggers,
+                ClientQuestEntry.JournalDetail.NONE);
+    }
+
+    private static QuestActionSubject farmingSubject(ServerPlayer player) {
+        return QuestActionSubject.builder()
+                .text("plot_key", "retirement-test")
+                .text("crop_id", "wheat")
+                .text("crop_cycle_uuid", UUID.randomUUID().toString())
+                .text("planter_uuid", player.getStringUUID())
+                .build();
+    }
+
+    private static void assertRetiredItemEntitiesStayUnchanged(GameTestHelper helper, ServerPlayer player,
+                                                                ItemStack temporary) {
+        BlockPos expireAt = helper.absolutePos(new BlockPos(2, 2, 2));
+        ItemEntity expiring = new ItemEntity(helper.getLevel(), expireAt.getX() + 0.5D,
+                expireAt.getY() + 0.5D, expireAt.getZ() + 0.5D, temporary.copy());
+        helper.getLevel().addFreshEntity(expiring);
+        var expiringStackBefore = expiring.getItem().save(helper.getLevel().registryAccess());
+        var expiringPositionBefore = expiring.position();
+        ItemExpireEvent expire = new ItemExpireEvent(expiring);
+        QuestEventHandlers.onItemExpire(expire);
+        check(!expiring.isRemoved(), "retirement discarded an expiring temporary-stamped item entity");
+        check(expire.getExtraLife() == 0, "retirement changed an expiring item's lifetime");
+        check(expiringPositionBefore.equals(expiring.position()),
+                "retirement relocated an expiring temporary-stamped item entity");
+        check(expiringStackBefore.equals(expiring.getItem().save(helper.getLevel().registryAccess())),
+                "retirement changed an expiring temporary-stamped item stack");
+        expiring.discard();
+
+        // Keep every connected player outside resolveResponsiblePlayer's six-block fallback so
+        // this exercises the stamped-but-offline-owner branch from the review finding.
+        BlockPos lavaAt = player.blockPosition().above(8);
+        helper.getLevel().setBlock(lavaAt, Blocks.LAVA.defaultBlockState(), 3);
+        ItemStack offlineOwnerStack = temporary.copy();
+        CompoundTag offlineStamp = offlineOwnerStack.getOrDefault(
+                DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+        offlineStamp.putString(QuestItemStamp.OWNER_UUID, UUID.randomUUID().toString());
+        offlineOwnerStack.set(DataComponents.CUSTOM_DATA, CustomData.of(offlineStamp));
+        ItemEntity lavaItem = new ItemEntity(helper.getLevel(), lavaAt.getX() + 0.5D,
+                lavaAt.getY() + 0.1D, lavaAt.getZ() + 0.5D, offlineOwnerStack);
+        helper.getLevel().addFreshEntity(lavaItem);
+        // Entity#isInLava intentionally stays false during firstTick. Advance that lifecycle
+        // state, then restore the fixture position before observing the retirement handler.
+        lavaItem.tick();
+        lavaItem.setPos(lavaAt.getX() + 0.5D, lavaAt.getY() + 0.1D, lavaAt.getZ() + 0.5D);
+        lavaItem.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        lavaItem.updateFluidHeightAndDoFluidPushing(net.minecraft.tags.FluidTags.LAVA, 0.014D);
+        check(lavaItem.isInLava(), "offline-owner preservation fixture was not in lava");
+        var lavaStackBefore = lavaItem.getItem().save(helper.getLevel().registryAccess());
+        var lavaPositionBefore = lavaItem.position();
+        QuestEventHandlers.onItemEntityTick(new EntityTickEvent.Post(lavaItem));
+        check(!lavaItem.isRemoved(), "retirement discarded an offline owner's lava item entity");
+        check(lavaPositionBefore.equals(lavaItem.position()),
+                "retirement relocated an offline owner's lava item entity");
+        check(lavaStackBefore.equals(lavaItem.getItem().save(helper.getLevel().registryAccess())),
+                "retirement changed an offline owner's lava item stack");
+        lavaItem.discard();
+        helper.getLevel().setBlock(lavaAt, Blocks.AIR.defaultBlockState(), 3);
     }
 
     private static QuestV2Loader.ClientSink sink() {

@@ -62,8 +62,9 @@ public final class QuestObjectiveWatcher {
 
     /** Called every server player tick; does its work on a fixed cadence. */
     public static void onPlayerTick(ServerPlayer player) {
-        if (player == null || !QuestV2Runtime.legacyOwns(player, QuestV2Runtime.GameplayEvent.LOCATION)
-                || player.tickCount % CHECK_INTERVAL_TICKS != 0) return;
+        if (player == null || player.tickCount % CHECK_INTERVAL_TICKS != 0) return;
+        if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.LOCATION)
+                != QuestV2Runtime.Executor.LEGACY) return;
 
         BlockPos position = player.blockPosition();
         for (ClientQuestEntry entry : ServerQuestTable.snapshot(player)) {
@@ -78,8 +79,9 @@ public final class QuestObjectiveWatcher {
      * the server moved, so nothing here depends on the client agreeing that it happened.
      */
     public static void onItemPickedUp(ServerPlayer player, ItemStack stack) {
-        if (player == null || !QuestV2Runtime.legacyOwns(player, QuestV2Runtime.GameplayEvent.PICKUP)
-                || stack == null || stack.isEmpty()) return;
+        if (player == null || stack == null || stack.isEmpty()) return;
+        if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.PICKUP)
+                != QuestV2Runtime.Executor.LEGACY) return;
 
         for (ClientQuestEntry entry : ServerQuestTable.snapshot(player)) {
             QuestObjectiveTriggers.Pickup pickup = entry.triggers().pickup();
@@ -94,8 +96,9 @@ public final class QuestObjectiveWatcher {
      * this player's and that it died inside the objective's volume.
      */
     public static void onQuestItemDestroyed(ServerPlayer player, ItemStack stack, BlockPos where) {
-        if (player == null || !QuestV2Runtime.legacyOwns(player, QuestV2Runtime.GameplayEvent.DESTROY)
-                || stack == null || stack.isEmpty()) return;
+        if (player == null || stack == null || stack.isEmpty()) return;
+        if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.DESTROY)
+                != QuestV2Runtime.Executor.LEGACY) return;
 
         for (ClientQuestEntry entry : ServerQuestTable.snapshot(player)) {
             QuestObjectiveTriggers.Destroy destroy = entry.triggers().destroy();
@@ -127,9 +130,9 @@ public final class QuestObjectiveWatcher {
     /** A server-decided trigger with no environmental source, such as an escort arriving. */
     public static void fireDirect(ServerPlayer player, long questId, String questStateId,
                                   String triggerKey, String source) {
-        if (player == null || !QuestV2Runtime.legacyOwns(player,
-                QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL)
-                || questId <= 0 || triggerKey == null || triggerKey.isBlank()) return;
+        if (player == null || questId <= 0 || triggerKey == null || triggerKey.isBlank()) return;
+        if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL)
+                != QuestV2Runtime.Executor.LEGACY) return;
         send(player, questId, questStateId == null ? "" : questStateId, triggerKey, source);
     }
 

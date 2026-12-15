@@ -9,6 +9,7 @@ import com.seggellion.britannia_mod.quest.network.QuestClientPayload;
 import com.seggellion.britannia_mod.quest.network.QuestModels;
 import com.seggellion.britannia_mod.quest.QuestItemMatcher;
 import com.seggellion.britannia_mod.quest.QuestObjectiveWatcher;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Feature;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import com.seggellion.britannia_mod.quest.network.QuestServerAPI;
 import com.seggellion.britannia_mod.network.payload.ItemBurnedS2CPayload;
@@ -111,7 +112,9 @@ public class QuestEventHandlers {
         if (!(event.getEntity() instanceof ServerPlayer serverPlayer)) return;
 
         if (serverPlayer.tickCount % 20 == 0) {
-            processPendingQuestItemReturns(serverPlayer);
+            if (QuestV2Runtime.legacyGameplayAllowed(serverPlayer)) {
+                processPendingQuestItemReturns(serverPlayer);
+            }
             var loader = QuestV2Runtime.find(serverPlayer.getServer());
             if (loader != null && (loader.hasLoginSession(serverPlayer.getUUID())
                     || loader.isV2Player(serverPlayer.getUUID()) || loader.hasPendingRequests(serverPlayer.getUUID()))) {
@@ -147,6 +150,7 @@ public class QuestEventHandlers {
 
         ServerPlayer serverPlayer = resolveResponsiblePlayer(itemEntity, tag);
         UUID returnPlayerUuid = serverPlayer != null ? serverPlayer.getUUID() : getStampedOwnerUuid(tag);
+        if (!legacyItemRecoveryAllowed(itemEntity, returnPlayerUuid)) return;
 
         if (returnPlayerUuid == null) {
             event.addExtraLife((int) QUEST_ITEM_RETURN_DELAY_TICKS);
@@ -197,8 +201,11 @@ public class QuestEventHandlers {
         boolean hasServerContext = questId > 0 && !triggerKey.isBlank();
 
         ServerPlayer serverPlayer = resolveResponsiblePlayer(itemEntity, tag);
+        UUID stampedOwnerUuid = getStampedOwnerUuid(tag);
+        UUID returnPlayerUuid = serverPlayer != null ? serverPlayer.getUUID() : stampedOwnerUuid;
+        if (!legacyItemRecoveryAllowed(itemEntity, returnPlayerUuid)) return;
+
         if (serverPlayer == null) {
-            UUID stampedOwnerUuid = getStampedOwnerUuid(tag);
             if (stampedOwnerUuid != null) {
                 scheduleQuestItemReturn(
                         itemEntity,
@@ -210,14 +217,6 @@ public class QuestEventHandlers {
                 return;
             }
 
-            moveUnresolvedQuestItemOutOfLava(itemEntity);
-            return;
-        }
-
-        if (!com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.legacyOwns(serverPlayer,
-                com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.GameplayEvent.DESTROY)) {
-            // This is a QuestV1-stamped item. V2 ownership must never consume it through the
-            // legacy destroy observer; keep the exact entity/stack alive and out of the lava.
             moveUnresolvedQuestItemOutOfLava(itemEntity);
             return;
         }
@@ -369,6 +368,13 @@ public class QuestEventHandlers {
                     stampedOwnerUuid, tag.getString("quest_item"), tag.getLong("quest_id"), tag.getString("quest_trigger_key"));
             return null;
         }
+    }
+
+    private static boolean legacyItemRecoveryAllowed(ItemEntity itemEntity, UUID playerUuid) {
+        if (!(itemEntity.level() instanceof ServerLevel serverLevel)) return false;
+        MinecraftServer server = serverLevel.getServer();
+        if (QuestV2Feature.legacyRetired(server)) return false;
+        return playerUuid == null || QuestV2Runtime.legacyRequestAllowed(server, playerUuid);
     }
 
     private static void moveUnresolvedQuestItemOutOfLava(ItemEntity itemEntity) {

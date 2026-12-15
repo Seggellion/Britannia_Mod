@@ -44,16 +44,11 @@ public class QuestDestinationBlockEntity extends BlockEntity {
         String requiredDestinationTag = "destination_" + safeCityName;
 
         for (ServerPlayer player : nearbyPlayers) {
-            if (!com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.legacyOwns(player,
-                    com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL)) {
-                continue;
-            }
             String expectedTag = "quest_escort_" + player.getUUID().toString();
 
             List<Mob> nearbyEscorts = level.getEntitiesOfClass(
                 Mob.class, searchBox, entity -> entity.getTags().contains("escort_active")
                         && entity.getTags().contains(expectedTag)
-                        && ServerQuestTable.hasActiveQuestState(player.getUUID(), tagValue(entity, "quest_state_id_"))
             );
 
             if (!nearbyEscorts.isEmpty()) {
@@ -63,6 +58,13 @@ public class QuestDestinationBlockEntity extends BlockEntity {
                 // If not, ignore them and let them keep following the player!
                 if (!escort.getTags().contains(requiredDestinationTag)) {
                     continue; 
+                }
+                var owner = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.dispatch(player,
+                        com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL);
+                if (owner != com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.Executor.LEGACY
+                        || !ServerQuestTable.hasActiveQuestState(
+                        player.getUUID(), tagValue(escort, "quest_state_id_"))) {
+                    continue;
                 }
 
                 long activeQuestId = 0;

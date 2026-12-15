@@ -59,8 +59,8 @@ public class QuestEventHandler {
                 UUID playerUuid = UUID.fromString(playerUuidStr);
                 ServerPlayer player = deceased.level().getServer().getPlayerList().getPlayer(playerUuid);
 
-                if (player != null && QuestV2Runtime.legacyOwns(player,
-                        QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL)
+                if (player != null && QuestV2Runtime.executor(player,
+                        QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL) == QuestV2Runtime.Executor.LEGACY
                         && ServerQuestTable.hasActiveQuestState(player, questStateId)) {
                     player.sendSystemMessage(Component.literal("§cYour ward has fallen in battle! You have failed to protect them."));
                     player.connection.send(new ClientboundCustomPayloadPacket(new CloseScreenS2CPayload()));
@@ -85,7 +85,8 @@ public class QuestEventHandler {
         // 2. COMBAT QUEST LOGIC (Did a player kill a mob?)
         // ==========================================
         if (event.getSource().getEntity() instanceof ServerPlayer player) {
-            if (!QuestV2Runtime.legacyOwns(player, QuestV2Runtime.GameplayEvent.KILL)) return;
+            if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.KILL)
+                    != QuestV2Runtime.Executor.LEGACY) return;
             
             // Extract the mob's registry name (e.g., "mongbat", "zombie")
             String mobType = BuiltInRegistries.ENTITY_TYPE.getKey(deceased.getType()).getPath();
