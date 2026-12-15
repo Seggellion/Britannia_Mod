@@ -63,7 +63,10 @@ public final class QuestObjectiveWatcher {
     /** Called every server player tick; does its work on a fixed cadence. */
     public static void onPlayerTick(ServerPlayer player) {
         if (player == null || player.tickCount % CHECK_INTERVAL_TICKS != 0) return;
-        if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.LOCATION)
+        // The released V2 requirements contract has no location objective/subscription. Merely
+        // sampling a V2 player's position is therefore not an event and must not poll their full
+        // journal. The V2 observation taxonomy is owned by the deferred capability task.
+        if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.LOCATION)
                 != QuestV2Runtime.Executor.LEGACY) return;
 
         BlockPos position = player.blockPosition();
