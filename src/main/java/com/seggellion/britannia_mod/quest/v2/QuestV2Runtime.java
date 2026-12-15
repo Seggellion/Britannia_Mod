@@ -125,7 +125,9 @@ public final class QuestV2Runtime {
 
     /**
      * Dispatch boundary used by every shared gameplay observer. A V2 event crosses this boundary
-     * exactly once before the event-specific V2 handler runs; legacy code may run only when this
+     * exactly once. The observer families that have no correlated V2 write in the released
+     * contract refresh the authoritative V2 projection here; farming, hand-in and giver events
+     * continue into their existing event-specific V2 handlers. Legacy code may run only when this
      * method returns {@link Executor#LEGACY}.
      */
     public static Executor dispatch(ServerPlayer player, GameplayEvent event) {
@@ -133,10 +135,32 @@ public final class QuestV2Runtime {
         if (owner == Executor.V2) {
             LOGGER.debug("event=quest_v2_gameplay_dispatched player_uuid={} gameplay_event={}",
                     player.getStringUUID(), event);
+            if (refreshesV2Progress(event)) {
+                QuestV2Loader loader = get(player.getServer());
+                if (loader != null) {
+                    loader.refresh(player.getServer(), player.getUUID()).whenComplete((refreshed, failure) -> {
+                        if (failure != null) {
+                            LOGGER.warn("event=quest_v2_gameplay_refresh_failed player_uuid={} gameplay_event={}",
+                                    player.getStringUUID(), event, failure);
+                        } else {
+                            LOGGER.debug("event=quest_v2_gameplay_refresh_completed player_uuid={} "
+                                            + "gameplay_event={} refreshed={}",
+                                    player.getStringUUID(), event, refreshed);
+                        }
+                    });
+                }
+            }
             GameplayObserver observer = gameplayObserverForTesting;
             if (observer != null) observer.observe(player, event);
         }
         return owner;
+    }
+
+    private static boolean refreshesV2Progress(GameplayEvent event) {
+        return switch (event) {
+            case KILL, PICKUP, DESTROY, LOCATION, ESCORT_ARRIVAL -> true;
+            case FARMING_ACTION, HAND_IN, QUEST_GIVER_INTERACTION -> false;
+        };
     }
 
     /** True only when this player may still send a QuestV1 request. */

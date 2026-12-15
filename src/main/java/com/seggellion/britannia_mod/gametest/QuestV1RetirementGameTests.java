@@ -252,6 +252,211 @@ public final class QuestV1RetirementGameTests {
         }
     }
 
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v1_retirement_v2_gameplay_results",
+            timeoutTicks = 800)
+    public static void v2OwnedLegacyObserverFamiliesProduceV2ProgressResults(GameTestHelper helper) {
+        try {
+            new GameplayRefreshScenario(helper).start();
+        } catch (Throwable failure) {
+            helper.fail("v2 gameplay refresh setup: " + failure.getMessage());
+        }
+    }
+
+    /**
+     * The five legacy observer families are not correlated writes in the released V2 observation
+     * contract. Their V2 executor result is therefore a fresh authoritative projection. Exercise
+     * the real callers and wait for that projection, rather than treating a dispatch callback as
+     * proof that production code ran.
+     */
+    private static final class GameplayRefreshScenario {
+        private static final QuestV2Runtime.GameplayEvent[] EVENTS = {
+                QuestV2Runtime.GameplayEvent.KILL,
+                QuestV2Runtime.GameplayEvent.PICKUP,
+                QuestV2Runtime.GameplayEvent.DESTROY,
+                QuestV2Runtime.GameplayEvent.LOCATION,
+                QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL
+        };
+        private final GameTestHelper helper;
+        private final MinecraftServer server;
+        private final ServerPlayer player;
+        private final Optional<ServerCredentials> previousCredentials;
+        private final AtomicInteger journalRequests = new AtomicInteger();
+        private final AtomicInteger journalResults = new AtomicInteger();
+        private final AtomicInteger legacyRequests = new AtomicInteger();
+        private final QuestV2Client client;
+        private QuestV2Loader loader;
+        private net.minecraft.world.entity.LivingEntity killed;
+        private int eventIndex;
+        private int modeBaseline;
+        private int priorTickCount;
+        private String mode = "retired";
+
+        private GameplayRefreshScenario(GameTestHelper helper) throws Exception {
+            this.helper = helper;
+            this.server = helper.getLevel().getServer();
+            this.player = helper.makeMockServerPlayerInLevel();
+            this.previousCredentials = ServerAuthRegistry.credentials(server);
+            this.client = new QuestV2Client((ignoredServer, endpoint, query, body) -> {
+                if (endpoint != RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) {
+                    return CompletableFuture.completedFuture(
+                            new QuestV2Client.Response(503, new byte[0], null));
+                }
+                journalRequests.incrementAndGet();
+                byte[] emptyJournal = ("{\"contract_version\":2,\"runs\":[],\"next_cursor\":null}")
+                        .getBytes(StandardCharsets.UTF_8);
+                return CompletableFuture.completedFuture(new QuestV2Client.Response(200, emptyJournal, null));
+            });
+            this.loader = retiredLoader();
+            QuestV2Runtime.installForGameTesting(server, loader);
+            QuestV2Runtime.setChannelSupportForGameTesting(server, player.getUUID(), true);
+            ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                    URI.create("http://127.0.0.1:1"), UUID.randomUUID(), "retired-refresh-gametest",
+                    false, Set.of(), true));
+            QuestServerAPI.installInvocationObserverForTesting((endpoint, playerUuid) ->
+                    legacyRequests.incrementAndGet());
+            ServerQuestTable.replaceFromBootstrap(player, List.of(legacyTrap(player)));
+            priorTickCount = player.tickCount;
+        }
+
+        private QuestV2Loader retiredLoader() throws Exception {
+            return QuestV2Loader.forGameTesting(Files.createTempDirectory("quest-v1-retired-refresh-"),
+                    client, recordingSink(), (pending, status, reason) -> {}, Set.of(),
+                    QuestV2Feature.ServerState.ENABLED, true);
+        }
+
+        private QuestV2Loader mixedLoader() throws Exception {
+            return QuestV2Loader.forGameTesting(Files.createTempDirectory("quest-v2-mixed-refresh-"),
+                    client, recordingSink(), (pending, status, reason) -> {}, Set.of(player.getUUID()),
+                    QuestV2Feature.ServerState.ENABLED);
+        }
+
+        private QuestV2Loader.ClientSink recordingSink() {
+            return new QuestV2Loader.ClientSink() {
+                @Override public void journal(UUID playerUuid, byte[] projection) {
+                    check(playerUuid.equals(player.getUUID()), "V2 progress result crossed players");
+                    journalResults.incrementAndGet();
+                }
+                @Override public boolean terminalNotice(UUID playerUuid, byte[] notice) { return false; }
+                @Override public void message(UUID playerUuid, String message) {}
+            };
+        }
+
+        private void start() {
+            QuestV2ConsumerGameTests.productionLogin(player);
+            await(() -> journalResults.get() == 1, this::beginMode, 180);
+        }
+
+        private void beginMode() {
+            eventIndex = 0;
+            modeBaseline = journalResults.get();
+            invokeNext();
+        }
+
+        private void invokeNext() {
+            if (eventIndex == EVENTS.length) {
+                check(journalResults.get() - modeBaseline == EVENTS.length,
+                        mode + " did not produce one V2 progress result per legacy observer family");
+                check(journalRequests.get() == journalResults.get(),
+                        mode + " returned a V2 result without a V2 journal request");
+                check(legacyRequests.get() == 0, mode + " invoked a legacy quest transport");
+                if (mode.equals("retired")) {
+                    switchToMixed();
+                } else {
+                    finish();
+                }
+                return;
+            }
+
+            QuestV2Runtime.GameplayEvent event = EVENTS[eventIndex];
+            check(QuestV2Runtime.executor(player, event) == QuestV2Runtime.Executor.V2,
+                    mode + " did not assign " + event + " to V2");
+            int before = journalResults.get();
+            invoke(event);
+            await(() -> journalResults.get() == before + 1, () -> {
+                check(legacyRequests.get() == 0, mode + " sent " + event + " through legacy");
+                eventIndex++;
+                invokeNext();
+            }, 180);
+        }
+
+        private void invoke(QuestV2Runtime.GameplayEvent event) {
+            switch (event) {
+                case KILL -> {
+                    killed = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 1, 1));
+                    QuestEventHandler.onEntityDeath(new LivingDeathEvent(
+                            killed, player.damageSources().playerAttack(player)));
+                }
+                case PICKUP -> QuestObjectiveWatcher.onItemPickedUp(player, new ItemStack(Items.DIAMOND));
+                case DESTROY -> QuestObjectiveWatcher.onQuestItemDestroyed(
+                        player, new ItemStack(Items.DIAMOND), player.blockPosition());
+                case LOCATION -> {
+                    player.tickCount = 20;
+                    QuestObjectiveWatcher.onPlayerTick(player);
+                }
+                case ESCORT_ARRIVAL -> QuestObjectiveWatcher.fireDirect(
+                        player, 232L, "retirement-trap", "escort-arrived", "escort_arrival");
+                default -> throw new IllegalArgumentException("not a refresh-backed event: " + event);
+            }
+        }
+
+        private void switchToMixed() {
+            guarded(() -> {
+                QuestEventHandlers.onQuestV2Logout(new PlayerEvent.PlayerLoggedOutEvent(player));
+                loader = mixedLoader();
+                QuestV2Runtime.installForGameTesting(server, loader);
+                QuestV2Runtime.setChannelSupportForGameTesting(server, player.getUUID(), true);
+                ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                        URI.create("http://127.0.0.1:1"), UUID.randomUUID(), "mixed-refresh-gametest",
+                        false, Set.of(player.getUUID()), false));
+                mode = "mixed v2 cohort";
+                int before = journalResults.get();
+                QuestV2ConsumerGameTests.productionLogin(player);
+                await(() -> journalResults.get() == before + 1, this::beginMode, 180);
+            });
+        }
+
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+            helper.runAfterDelay(1, () -> guarded(() -> {
+                if (ready.get()) helper.runAfterDelay(1, () -> guarded(next));
+                else if (attempts == 0) {
+                    helper.fail("timed out waiting for " + mode + " V2 gameplay result event_index="
+                            + eventIndex + " journal_requests=" + journalRequests.get()
+                            + " journal_results=" + journalResults.get());
+                } else {
+                    await(ready, next, attempts - 1);
+                }
+            }));
+        }
+
+        private void guarded(ThrowingRunnable action) {
+            try {
+                action.run();
+            } catch (Throwable failure) {
+                cleanup();
+                helper.fail("V2 gameplay refresh " + mode + ": " + failure.getMessage());
+            }
+        }
+
+        private void finish() {
+            cleanup();
+            helper.succeed();
+        }
+
+        private void cleanup() {
+            player.tickCount = priorTickCount;
+            QuestServerAPI.resetInvocationObserverForTesting();
+            ServerQuestTable.forget(player.getUUID());
+            if (killed != null) killed.discard();
+            QuestV2Runtime.remove(server);
+            if (previousCredentials.isPresent()) {
+                ServerAuthRegistry.installForGameTesting(server, previousCredentials.get());
+            } else {
+                ServerAuthRegistry.clear(server);
+            }
+            QuestV2ConsumerGameTests.removePlayers(server, player);
+        }
+    }
+
     private static final class ProgressRestartScenario {
         private static final UUID FIRST_RUN = UUID.fromString("40000000-0000-4000-8000-000000000001");
         private static final UUID SECOND_RUN = UUID.fromString("40000000-0000-4000-8000-000000000009");
