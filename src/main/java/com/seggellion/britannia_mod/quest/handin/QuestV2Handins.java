@@ -27,7 +27,7 @@ public final class QuestV2Handins {
     /** Called only by the server's entity interaction event. A second observed interaction confirms. */
     public static boolean interact(ServerPlayer player, Entity entity) {
         if (!player.server.isSameThread()) throw new IllegalStateException("server thread required");
-        if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.HAND_IN)
+        if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.HAND_IN)
                 != QuestV2Runtime.Executor.V2) return false;
         QuestV2Loader loader = QuestV2Runtime.get(player.server);
         if (loader == null || !loader.gameplayEnabled(player.getUUID()) || !valid(player, entity)) return false;

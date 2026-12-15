@@ -108,7 +108,7 @@ public final class QuestActionDispatcher {
             return List.of();
         }
 
-        var owner = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.dispatch(player,
+        var owner = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.executor(player,
                 com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.GameplayEvent.FARMING_ACTION);
         var loader = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.find(server);
         if (owner == com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.Executor.V2
@@ -406,10 +406,23 @@ public final class QuestActionDispatcher {
     /** The periodic pass; called from {@code ServerTickEvent.Post}. */
     public static void tick(MinecraftServer server) {
         if (server == null || server.getTickCount() % TICK_INTERVAL != 0) return;
-        State state = state(server);
+        replayDue(server);
+    }
+
+    private static void replayDue(MinecraftServer server) {
         long now = now();
-        for (QuestActionOutboxEntry entry : QuestActionOutbox.all(server)) {
+        for (QuestActionOutboxEntry entry : QuestV2ObservationOutbox.all(server)) {
             if (entry.dueAt(now)) attempt(server, entry);
+        }
+        if (com.seggellion.britannia_mod.quest.v2.QuestV2Feature.legacyRetired(server)) return;
+        for (QuestActionOutboxEntry entry : QuestActionOutbox.all(server)) {
+            if (!entry.dueAt(now)) continue;
+            if (entry.v2() != null) {
+                QuestV2Observations.attemptLegacyOutbox(server, entry);
+            } else if (com.seggellion.britannia_mod.quest.v2.QuestV2Runtime
+                    .legacyRequestAllowed(server, entry.playerUuid())) {
+                attempt(server, entry);
+            }
         }
     }
 
@@ -417,25 +430,41 @@ public final class QuestActionDispatcher {
     public static void onLogin(ServerPlayer player) {
         if (player == null || player.server == null) return;
         MinecraftServer server = player.server;
+        for (QuestActionOutboxEntry entry : QuestV2ObservationOutbox.entriesFor(server, player.getUUID())) {
+            QuestV2ObservationOutbox.note(server, entry.eventUuid(), QuestActionOutboxEntry::dueNow);
+            attempt(server, entry.dueNow());
+        }
+        if (com.seggellion.britannia_mod.quest.v2.QuestV2Feature.legacyRetired(server)) return;
         for (QuestActionOutboxEntry entry : QuestActionOutbox.entriesFor(server, player.getUUID())) {
             if (entry.v2() == null && !com.seggellion.britannia_mod.quest.v2.QuestV2Runtime
                     .legacyRequestAllowed(server, entry.playerUuid())) continue;
             QuestActionOutbox.note(server, entry.eventUuid(), QuestActionOutboxEntry::dueNow);
-            attempt(server, entry.dueNow());
+            if (entry.v2() != null) QuestV2Observations.attemptLegacyOutbox(server, entry.dueNow());
+            else attempt(server, entry.dueNow());
         }
     }
 
     /** Section 2.2: "on server start the whole outbox is scheduled". */
     public static void onServerStarted(MinecraftServer server) {
         if (server == null) return;
-        List<QuestActionOutboxEntry> pending = QuestActionOutbox.all(server);
-        if (pending.isEmpty()) return;
-        LOGGER.info("event=quest_action_outbox_resumed count={}", pending.size());
-        for (QuestActionOutboxEntry entry : pending) {
+        List<QuestActionOutboxEntry> v2Pending = QuestV2ObservationOutbox.all(server);
+        if (!v2Pending.isEmpty()) {
+            LOGGER.info("event=quest_v2_observation_outbox_resumed count={}", v2Pending.size());
+            for (QuestActionOutboxEntry entry : v2Pending) {
+                QuestV2ObservationOutbox.note(server, entry.eventUuid(), QuestActionOutboxEntry::dueNow);
+                attempt(server, entry.dueNow());
+            }
+        }
+        if (com.seggellion.britannia_mod.quest.v2.QuestV2Feature.legacyRetired(server)) return;
+        List<QuestActionOutboxEntry> legacyPending = QuestActionOutbox.all(server);
+        if (legacyPending.isEmpty()) return;
+        LOGGER.info("event=quest_action_outbox_resumed count={}", legacyPending.size());
+        for (QuestActionOutboxEntry entry : legacyPending) {
             if (entry.v2() == null && !com.seggellion.britannia_mod.quest.v2.QuestV2Runtime
                     .legacyRequestAllowed(server, entry.playerUuid())) continue;
             QuestActionOutbox.note(server, entry.eventUuid(), QuestActionOutboxEntry::dueNow);
-            attempt(server, entry.dueNow());
+            if (entry.v2() != null) QuestV2Observations.attemptLegacyOutbox(server, entry.dueNow());
+            else attempt(server, entry.dueNow());
         }
     }
 
@@ -478,5 +507,10 @@ public final class QuestActionDispatcher {
 
     public static boolean isEndpointUnsupported(MinecraftServer server) {
         return server != null && state(server).endpointUnsupported;
+    }
+
+    /** Runs the exact periodic replay body without depending on the server tick modulo. Tests only. */
+    public static void replayDueForTesting(MinecraftServer server) {
+        if (server != null) replayDue(server);
     }
 }

@@ -249,8 +249,8 @@ public final class QuestV2ConsumerGameTests {
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_OBSERVATIONS, 500, ignored -> "{}");
             var ids = QuestActionDispatcher.publish(player, QuestAction.CROP_HARVEST, player.serverLevel(), player.blockPosition(), subject(player));
             check(ids.size() == 1, "only action subscribes; deliver and skill never observe");
-            await(() -> QuestActionOutbox.find(server, ids.getFirst()).orElseThrow().attempts() == 1, () -> {
-                var row = QuestActionOutbox.find(server, ids.getFirst()).orElseThrow();
+            await(() -> QuestV2ObservationOutbox.find(server, ids.getFirst()).orElseThrow().attempts() == 1, () -> {
+                var row = QuestV2ObservationOutbox.find(server, ids.getFirst()).orElseThrow();
                 var loaded = QuestActionOutboxEntry.fromNbt(row.toNbt());
                 check(java.util.Arrays.equals(QuestV2Observations.encode(row), QuestV2Observations.encode(loaded)), "outbox reload changed evidence");
                 followup();
@@ -261,7 +261,7 @@ public final class QuestV2ConsumerGameTests {
                     return answer.toString();
                 });
                 QuestActionDispatcher.attempt(server, loaded);
-                await(() -> QuestActionOutbox.find(server, ids.getFirst()).isEmpty()
+                await(() -> QuestV2ObservationOutbox.find(server, ids.getFirst()).isEmpty()
                         && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS) >= 3
                         && !loader.activeRequirements(player.getUUID()).isEmpty(), () -> extraActions(2), 300);
             }, 300);
@@ -279,12 +279,13 @@ public final class QuestV2ConsumerGameTests {
             else followup();
             var ids = QuestActionDispatcher.publish(player, QuestAction.CROP_HARVEST, player.serverLevel(), player.blockPosition(), subject(player));
             check(ids.size() == 1, "matching action during held requirements refresh must enter the outbox");
-            check(QuestActionOutbox.find(server, ids.getFirst()).isPresent(), "refresh-gap observation was not durable");
+            check(QuestV2ObservationOutbox.find(server, ids.getFirst()).isPresent(),
+                    "refresh-gap observation was not durable");
             if (remaining == 1) {
                 cycle();
                 rails.release(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS, 200, ignored -> requirementsBody());
             }
-            await(() -> QuestActionOutbox.find(server, ids.getFirst()).isEmpty()
+            await(() -> QuestV2ObservationOutbox.find(server, ids.getFirst()).isEmpty()
                             && rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS) > reads,
                     () -> extraActions(remaining - 1), 300);
         }
@@ -317,7 +318,7 @@ public final class QuestV2ConsumerGameTests {
             var ids = QuestActionDispatcher.publish(player, QuestAction.CROP_HARVEST, player.serverLevel(), player.blockPosition(), subject(player));
             check(ids.size() == 1, "current open action did not subscribe");
             actionClosed = true; followup();
-            await(() -> QuestActionOutbox.find(server, ids.getFirst()).isEmpty()
+            await(() -> QuestV2ObservationOutbox.find(server, ids.getFirst()).isEmpty()
                     && !loader.activeRequirements(player.getUUID()).isEmpty()
                     && loader.activeRequirements(player.getUUID()).getFirst().objectives().getFirst().complete(), () -> {
                 check(QuestActionDispatcher.publish(player, QuestAction.CROP_HARVEST, player.serverLevel(), player.blockPosition(), subject(player)).isEmpty(),

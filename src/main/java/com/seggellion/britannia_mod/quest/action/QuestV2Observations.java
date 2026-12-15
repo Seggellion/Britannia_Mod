@@ -42,7 +42,8 @@ public final class QuestV2Observations {
                 var row = new QuestActionOutboxEntry(event, 0, now, 0, "",
                         new QuestActionOutboxEntry.V2Target(run.runPublicId(), objective.publicId(),
                                 objective.activationPublicId(), UUID.randomUUID()));
-                if (QuestActionOutbox.enqueue(player.server, row) == QuestActionOutboxStore.RecordOutcome.CREATED) {
+                if (QuestV2ObservationOutbox.enqueue(player.server, row)
+                        == QuestActionOutboxStore.RecordOutcome.CREATED) {
                     result.add(event.eventUuid());
                     attempt(player.server, row);
                 } else {
@@ -72,25 +73,38 @@ public final class QuestV2Observations {
     }
 
     static void attempt(MinecraftServer server, QuestActionOutboxEntry row) {
+        attempt(server, row, false);
+    }
+
+    /** Compatibility replay for V2 rows written to the shared store before it was separated. */
+    static void attemptLegacyOutbox(MinecraftServer server, QuestActionOutboxEntry row) {
+        attempt(server, row, true);
+    }
+
+    private static void attempt(MinecraftServer server, QuestActionOutboxEntry row,
+                                boolean legacyOutbox) {
         QuestV2Loader loader = QuestV2Runtime.get(server);
         if (loader == null || !loader.gameplayEnabled(row.playerUuid()) || row.lastError().equals("held_malformed_answer")) return;
         Set<UUID> sending = IN_FLIGHT.computeIfAbsent(server, ignored -> new HashSet<>());
         if (!sending.add(row.eventUuid())) return;
         client.observation(server, encode(row)).whenComplete((answer, failure) -> server.execute(() -> {
             sending.remove(row.eventUuid());
-            if (failure != null || answer.retryable()) { retry(server, row, "transport_failure"); return; }
+            if (failure != null || answer.retryable()) {
+                retry(server, row, "transport_failure", legacyOutbox);
+                return;
+            }
             try {
                 validateAnswer(row, answer.status(), answer.body());
                 // A durable follow-up also covers answer loss after Rails committed, and terminal runs.
                 loader.gameplayAnswered(server, row.playerUuid(), row.v2().run());
-                QuestActionOutbox.remove(server, row.eventUuid());
+                remove(server, row.eventUuid(), legacyOutbox);
                 LogUtils.getLogger().info("event=quest_v2_observation_retired event_uuid={} status={}",
                         row.eventUuid(), answer.status());
             } catch (java.io.IOException durableFailure) {
-                retry(server, row, "followup_unavailable");
+                retry(server, row, "followup_unavailable", legacyOutbox);
             } catch (RuntimeException invalid) {
-                QuestActionOutbox.note(server, row.eventUuid(), QuestActionOutboxEntry::holdMalformedAnswer);
-                QuestActionOutbox.forceSynchronousFlush(server);
+                note(server, row.eventUuid(), QuestActionOutboxEntry::holdMalformedAnswer, legacyOutbox);
+                forceSynchronousFlush(server, legacyOutbox);
                 LogUtils.getLogger().error("event=quest_v2_observation_held event_uuid={} reason=malformed_terminal_answer", row.eventUuid());
             }
         }));
@@ -119,8 +133,27 @@ public final class QuestV2Observations {
                 .contains(root.get("result").getAsString())) throw new IllegalArgumentException("correlation");
     }
 
-    private static void retry(MinecraftServer server, QuestActionOutboxEntry row, String reason) {
-        QuestActionOutbox.note(server, row.eventUuid(), saved -> saved.withFailure(reason, QuestActionDispatcher.now()));
+    private static void retry(MinecraftServer server, QuestActionOutboxEntry row, String reason,
+                              boolean legacyOutbox) {
+        note(server, row.eventUuid(), saved -> saved.withFailure(reason, QuestActionDispatcher.now()),
+                legacyOutbox);
+    }
+
+    private static void remove(MinecraftServer server, UUID eventUuid, boolean legacyOutbox) {
+        if (legacyOutbox) QuestActionOutbox.remove(server, eventUuid);
+        else QuestV2ObservationOutbox.remove(server, eventUuid);
+    }
+
+    private static void note(MinecraftServer server, UUID eventUuid,
+                             java.util.function.UnaryOperator<QuestActionOutboxEntry> change,
+                             boolean legacyOutbox) {
+        if (legacyOutbox) QuestActionOutbox.note(server, eventUuid, change);
+        else QuestV2ObservationOutbox.note(server, eventUuid, change);
+    }
+
+    private static void forceSynchronousFlush(MinecraftServer server, boolean legacyOutbox) {
+        if (legacyOutbox) QuestActionOutbox.forceSynchronousFlush(server);
+        else QuestV2ObservationOutbox.forceSynchronousFlush(server);
     }
 
     public static void installClientForTesting(QuestV2Client replacement) {

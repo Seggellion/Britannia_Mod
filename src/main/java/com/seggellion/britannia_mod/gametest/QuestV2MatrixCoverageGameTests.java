@@ -295,10 +295,11 @@ public final class QuestV2MatrixCoverageGameTests {
             check(ids.size() == 1, "matching watcher action must enqueue exactly one observation");
             UUID event = ids.getFirst();
             check(!events.contains(event), "watcher reused an event UUID"); events.add(event);
-            var row = QuestActionOutbox.find(server, event).orElseThrow();
+            var row = QuestV2ObservationOutbox.find(server, event).orElseThrow();
             check(row.v2().run().equals(RUN) && row.v2().objective().equals(second ? OBJECTIVE_B : OBJECTIVE_A)
                     && row.v2().activation().equals(second ? ACTIVATION_B : ACTIVATION_A), "outbox target binding");
-            Path file = server.getWorldPath(LevelResource.ROOT).resolve("data/" + QuestActionOutboxStore.DATA_NAME + ".dat");
+            Path file = server.getWorldPath(LevelResource.ROOT)
+                    .resolve("data/" + QuestActionOutboxStore.V2_DATA_NAME + ".dat");
             var saved = QuestActionOutboxStore.load(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()).getCompound("data"),
                     server.registryAccess());
             check(saved.find(event).isPresent() && Arrays.equals(QuestV2Observations.encode(row),
@@ -307,7 +308,8 @@ public final class QuestV2MatrixCoverageGameTests {
                 check(Arrays.equals(rails.bodies(QUEST_V2_OBSERVATIONS).getLast(), QuestV2Observations.encode(row)),
                         "HTTP observation differs from durable outbox");
                 rails.release(QUEST_V2_OBSERVATIONS, 200, response(bytes -> appliedObservation(bytes, second)));
-                await(() -> QuestActionOutbox.find(server, event).isEmpty() && currentRequirements() != null
+                await(() -> QuestV2ObservationOutbox.find(server, event).isEmpty()
+                        && currentRequirements() != null
                         && currentRequirements().revision() == before + 1 && clientRevision() == before + 1, next);
             });
         }

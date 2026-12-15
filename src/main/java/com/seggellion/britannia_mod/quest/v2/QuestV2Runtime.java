@@ -32,10 +32,6 @@ public final class QuestV2Runtime {
         KILL, PICKUP, DESTROY, LOCATION, FARMING_ACTION, ESCORT_ARRIVAL, HAND_IN, QUEST_GIVER_INTERACTION
     }
     public enum Executor { V2, LEGACY, NONE }
-    @FunctionalInterface
-    public interface GameplayObserver {
-        void observe(ServerPlayer player, GameplayEvent event);
-    }
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<MinecraftServer, QuestV2Loader> LOADERS = new WeakHashMap<>();
     private static final Set<MinecraftServer> EMPTY_DURABLE_COHORT =
@@ -46,7 +42,6 @@ public final class QuestV2Runtime {
     private static final Map<MinecraftServer, Path> TEST_DURABLE_DIRECTORIES = new WeakHashMap<>();
     private static final Map<MinecraftServer, QuestV2DurablePaths.Operations> TEST_PATH_OPERATIONS =
             new WeakHashMap<>();
-    private static volatile GameplayObserver gameplayObserverForTesting;
     private QuestV2Runtime() {}
 
     public static synchronized QuestV2Loader get(MinecraftServer server) {
@@ -104,7 +99,11 @@ public final class QuestV2Runtime {
         return player != null && legacyRequestAllowed(player.getServer(), player.getUUID());
     }
 
-    /** Single-executor decision shared by the gameplay observers and their GameTest matrix. */
+    /**
+     * Single-executor ownership decision shared by the gameplay observers and their GameTest
+     * matrix. Ownership is the exclusion boundary; it does not claim that a deferred V2 event
+     * family has a released progress write.
+     */
     public static Executor executor(ServerPlayer player, GameplayEvent event) {
         if (player == null || event == null || player.getServer() == null) return Executor.NONE;
         MinecraftServer server = player.getServer();
@@ -121,25 +120,6 @@ public final class QuestV2Runtime {
 
     public static boolean legacyOwns(ServerPlayer player, GameplayEvent event) {
         return executor(player, event) == Executor.LEGACY;
-    }
-
-    /**
-     * Dispatch boundary used by shared gameplay observers that have an event callback. A routed V2
-     * event crosses this boundary exactly once. Farming, hand-in and giver events continue into
-     * their existing event-specific V2 handlers. The released contract has no write for the other
-     * legacy observer families, so
-     * this boundary deliberately does not pretend that a read-only journal refresh consumed their
-     * event. Legacy code may run only when this method returns {@link Executor#LEGACY}.
-     */
-    public static Executor dispatch(ServerPlayer player, GameplayEvent event) {
-        Executor owner = executor(player, event);
-        if (owner == Executor.V2) {
-            LOGGER.debug("event=quest_v2_gameplay_dispatched player_uuid={} gameplay_event={}",
-                    player.getStringUUID(), event);
-            GameplayObserver observer = gameplayObserverForTesting;
-            if (observer != null) observer.observe(player, event);
-        }
-        return owner;
     }
 
     /** True only when this player may still send a QuestV1 request. */
@@ -175,7 +155,7 @@ public final class QuestV2Runtime {
 
     public static boolean routeInteract(ServerPlayer player, UUID giverUuid) {
         MinecraftServer server = player.getServer();
-        Executor owner = dispatch(player, GameplayEvent.QUEST_GIVER_INTERACTION);
+        Executor owner = executor(player, GameplayEvent.QUEST_GIVER_INTERACTION);
         if (owner == Executor.LEGACY) return false;
         QuestV2Loader loader = get(server);
         if (loader == null) {
@@ -235,14 +215,6 @@ public final class QuestV2Runtime {
     public static synchronized void installForGameTesting(MinecraftServer server, QuestV2Loader loader) {
         LOADERS.put(server, loader); EMPTY_DURABLE_COHORT.remove(server);
         FAILED_CLOSED.remove(server); STOPPING.remove(server);
-    }
-
-    public static void installGameplayObserverForTesting(GameplayObserver observer) {
-        gameplayObserverForTesting = observer;
-    }
-
-    public static void resetGameplayObserverForTesting() {
-        gameplayObserverForTesting = null;
     }
 
     public static synchronized void setChannelSupportForGameTesting(MinecraftServer server, UUID player,

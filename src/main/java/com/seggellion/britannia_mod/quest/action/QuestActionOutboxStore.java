@@ -42,6 +42,7 @@ import java.util.function.UnaryOperator;
  */
 public final class QuestActionOutboxStore extends SavedData {
     public static final String DATA_NAME = "britannia_quest_action_outbox";
+    public static final String V2_DATA_NAME = "britannia_quest_v2_observation_outbox";
     public static final int SCHEMA_VERSION = 1;
     public static final int MAX_ENTRIES_PER_PLAYER = 64;
     static final int MAX_COLLECTION_ENTRIES = 65_536;
@@ -66,14 +67,23 @@ public final class QuestActionOutboxStore extends SavedData {
     private CompoundTag futureRoot;
 
     public static QuestActionOutboxStore get(MinecraftServer server) {
-        return get(server.overworld());
+        return get(server.overworld(), DATA_NAME);
     }
 
     public static QuestActionOutboxStore get(ServerLevel level) {
+        return get(level, DATA_NAME);
+    }
+
+    /** The V2 observation queue is physically separate so retirement never opens the legacy store. */
+    public static QuestActionOutboxStore getV2(MinecraftServer server) {
+        return get(server.overworld(), V2_DATA_NAME);
+    }
+
+    private static QuestActionOutboxStore get(ServerLevel level, String dataName) {
         ServerLevel overworld = level.getServer().overworld();
         return overworld.getDataStorage().computeIfAbsent(
             new SavedData.Factory<>(QuestActionOutboxStore::new, QuestActionOutboxStore::load),
-            DATA_NAME);
+            dataName);
     }
 
     public static QuestActionOutboxStore load(CompoundTag tag, HolderLookup.Provider provider) {

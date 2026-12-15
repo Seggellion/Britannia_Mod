@@ -59,7 +59,7 @@ public class QuestDestinationBlockEntity extends BlockEntity {
                 if (!escort.getTags().contains(requiredDestinationTag)) {
                     continue; 
                 }
-                var owner = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.dispatch(player,
+                var owner = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.executor(player,
                         com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL);
                 if (owner != com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.Executor.LEGACY
                         || !ServerQuestTable.hasActiveQuestState(

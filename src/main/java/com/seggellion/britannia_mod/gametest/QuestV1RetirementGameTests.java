@@ -63,7 +63,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -236,7 +235,6 @@ public final class QuestV1RetirementGameTests {
             QuestEquipmentReissueService.resetTransport();
             QuestActionDispatcher.resetSender();
             QuestServerAPI.resetInvocationObserverForTesting();
-            QuestV2Runtime.resetGameplayObserverForTesting();
             QuestRewardDeliveryReconciler.clear(server);
             QuestActionDispatcher.clear(server);
             QuestV2Runtime.remove(server);
@@ -273,6 +271,7 @@ public final class QuestV1RetirementGameTests {
         AtomicInteger deliveryAcknowledgements = new AtomicInteger();
         AtomicInteger handinInquiries = new AtomicInteger();
         AtomicInteger legacyApiRequests = new AtomicInteger();
+        AtomicInteger legacyOutboxAccesses = new AtomicInteger();
         try {
             QuestV2Runtime.remove(server);
             ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
@@ -379,8 +378,10 @@ public final class QuestV1RetirementGameTests {
             QuestServerAPI.installInvocationObserverForTesting((endpoint, playerUuid) ->
                     legacyApiRequests.incrementAndGet());
 
+            QuestActionOutbox.installAccessObserverForTesting(legacyOutboxAccesses::incrementAndGet);
             QuestActionDispatcher.onServerStarted(server);
             QuestActionDispatcher.onLogin(player);
+            QuestActionDispatcher.replayDueForTesting(server);
             QuestRewardDeliveryReconciler.onLogin(player, List.of(delivery));
             QuestRewardDeliveryReconciler.onJournalRefreshed(player);
             QuestRewardDeliveryReconciler.reconcileNow(player);
@@ -393,6 +394,9 @@ public final class QuestV1RetirementGameTests {
             check(QuestJournalRefresh.refresh(player, () -> {})
                             == QuestJournalRefresh.Request.REFUSED_COOLDOWN,
                     "retired restart attempted a legacy journal reload");
+            check(legacyOutboxAccesses.get() == 0,
+                    "retired schedulers loaded or visited the legacy action outbox");
+            QuestActionOutbox.resetAccessObserverForTesting();
 
             CompoundTag durablePlayerAfter = durablePlayerState(player);
             CompoundTag actionAfter = QuestActionOutbox.store(server)
@@ -431,6 +435,7 @@ public final class QuestV1RetirementGameTests {
             QuestRewardDeliveryService.resetAcknowledger();
             QuestItemHandinReconciler.resetInquiry();
             QuestServerAPI.resetInvocationObserverForTesting();
+            QuestActionOutbox.resetAccessObserverForTesting();
             QuestActionDispatcher.clear(server);
             QuestRewardDeliveryReconciler.clear(server);
             QuestItemHandinReconciler.clear(server);
@@ -711,11 +716,6 @@ public final class QuestV1RetirementGameTests {
 
     private static void assertSharedGameplayEventsUseOnlyV2(GameTestHelper helper, ServerPlayer player,
                                                              AtomicInteger legacyActionSends, String mode) {
-        EnumMap<QuestV2Runtime.GameplayEvent, AtomicInteger> observations =
-                new EnumMap<>(QuestV2Runtime.GameplayEvent.class);
-        for (QuestV2Runtime.GameplayEvent event : QuestV2Runtime.GameplayEvent.values()) {
-            observations.put(event, new AtomicInteger());
-        }
         AtomicInteger legacyApiInvocations = new AtomicInteger();
         int legacyActionsBefore = legacyActionSends.get();
         ItemEntity pickedUp = null;
@@ -723,10 +723,6 @@ public final class QuestV1RetirementGameTests {
         net.minecraft.world.entity.Entity giver = null;
         int priorTickCount = player.tickCount;
         ServerQuestTable.replaceFromBootstrap(player, List.of(legacyTrap(player)));
-        QuestV2Runtime.installGameplayObserverForTesting((observedPlayer, event) -> {
-            check(observedPlayer == player, mode + " dispatched an event for the wrong player");
-            observations.get(event).incrementAndGet();
-        });
         QuestServerAPI.installInvocationObserverForTesting((endpoint, playerUuid) ->
                 legacyApiInvocations.incrementAndGet());
         try {
@@ -754,12 +750,6 @@ public final class QuestV1RetirementGameTests {
             QuestV2Handins.interact(player, giver);
             QuestV2Runtime.routeInteract(player, giver.getUUID());
 
-            for (QuestV2Runtime.GameplayEvent event : QuestV2Runtime.GameplayEvent.values()) {
-                int expected = event == QuestV2Runtime.GameplayEvent.LOCATION ? 0 : 1;
-                check(observations.get(event).get() == expected,
-                        mode + " dispatched " + event + " " + observations.get(event).get()
-                                + " times instead of " + expected);
-            }
             check(QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.LOCATION)
                             == QuestV2Runtime.Executor.V2,
                     mode + " location ownership was not V2");
@@ -770,7 +760,6 @@ public final class QuestV1RetirementGameTests {
         } finally {
             player.tickCount = priorTickCount;
             QuestServerAPI.resetInvocationObserverForTesting();
-            QuestV2Runtime.resetGameplayObserverForTesting();
             ServerQuestTable.forget(player.getUUID());
             if (pickedUp != null) pickedUp.discard();
             if (killed != null) killed.discard();

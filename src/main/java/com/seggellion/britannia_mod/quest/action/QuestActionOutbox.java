@@ -22,9 +22,18 @@ import java.util.function.UnaryOperator;
  * overworld storage, and a storage device that lies about {@code fsync} is not covered.
  */
 public final class QuestActionOutbox {
+    @FunctionalInterface
+    public interface AccessObserver {
+        void accessed();
+    }
+
+    private static volatile AccessObserver accessObserverForTesting;
+
     private QuestActionOutbox() {}
 
     public static QuestActionOutboxStore store(MinecraftServer server) {
+        AccessObserver observer = accessObserverForTesting;
+        if (observer != null) observer.accessed();
         return QuestActionOutboxStore.get(server);
     }
 
@@ -77,5 +86,13 @@ public final class QuestActionOutbox {
 
     public static void forceSynchronousFlush(MinecraftServer server) {
         server.overworld().getDataStorage().save();
+    }
+
+    public static void installAccessObserverForTesting(AccessObserver observer) {
+        accessObserverForTesting = observer;
+    }
+
+    public static void resetAccessObserverForTesting() {
+        accessObserverForTesting = null;
     }
 }

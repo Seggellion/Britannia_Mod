@@ -85,7 +85,7 @@ public class QuestEventHandler {
         // 2. COMBAT QUEST LOGIC (Did a player kill a mob?)
         // ==========================================
         if (event.getSource().getEntity() instanceof ServerPlayer player) {
-            if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.KILL)
+            if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.KILL)
                     != QuestV2Runtime.Executor.LEGACY) return;
             
             // Extract the mob's registry name (e.g., "mongbat", "zombie")

@@ -83,7 +83,7 @@ public final class QuestObjectiveWatcher {
      */
     public static void onItemPickedUp(ServerPlayer player, ItemStack stack) {
         if (player == null || stack == null || stack.isEmpty()) return;
-        if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.PICKUP)
+        if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.PICKUP)
                 != QuestV2Runtime.Executor.LEGACY) return;
 
         for (ClientQuestEntry entry : ServerQuestTable.snapshot(player)) {
@@ -100,7 +100,7 @@ public final class QuestObjectiveWatcher {
      */
     public static void onQuestItemDestroyed(ServerPlayer player, ItemStack stack, BlockPos where) {
         if (player == null || stack == null || stack.isEmpty()) return;
-        if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.DESTROY)
+        if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.DESTROY)
                 != QuestV2Runtime.Executor.LEGACY) return;
 
         for (ClientQuestEntry entry : ServerQuestTable.snapshot(player)) {
@@ -134,7 +134,7 @@ public final class QuestObjectiveWatcher {
     public static void fireDirect(ServerPlayer player, long questId, String questStateId,
                                   String triggerKey, String source) {
         if (player == null || questId <= 0 || triggerKey == null || triggerKey.isBlank()) return;
-        if (QuestV2Runtime.dispatch(player, QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL)
+        if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL)
                 != QuestV2Runtime.Executor.LEGACY) return;
         send(player, questId, questStateId == null ? "" : questStateId, triggerKey, source);
     }
