@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Feature;
 
 /**
  * When the delivery sequence runs (protocol section 1.8, step 6 and the failure model):
@@ -66,7 +67,7 @@ public final class QuestRewardDeliveryReconciler {
 
     /** Login: apply what the bootstrap listed, then sweep the ledger. Runs after the journal is installed. */
     public static void onLogin(ServerPlayer player, List<QuestRewardDelivery> bootstrapPending) {
-        if (player == null) return;
+        if (player == null || QuestV2Feature.legacyRetired(player.server)) return;
         Set<UUID> handled = new HashSet<>();
         if (bootstrapPending != null) {
             for (QuestRewardDelivery delivery : bootstrapPending) {
@@ -82,7 +83,7 @@ public final class QuestRewardDeliveryReconciler {
 
     /** Journal refresh: ask Rails what it still holds, then sweep the ledger. */
     public static void onJournalRefreshed(ServerPlayer player) {
-        if (player == null) return;
+        if (player == null || QuestV2Feature.legacyRetired(player.server)) return;
         fetchPendingAndApply(player);
         sweep(player, Set.of(), false);
     }
@@ -92,6 +93,9 @@ public final class QuestRewardDeliveryReconciler {
      * The hand-in caller keeps its durable row open until this future succeeds; login recovers it.
      */
     public static CompletableFuture<Boolean> discoverPending(ServerPlayer player) {
+        if (player == null || QuestV2Feature.legacyRetired(player.server)) {
+            return CompletableFuture.completedFuture(false);
+        }
         CompletableFuture<Boolean> completion = new CompletableFuture<>();
         state(player.server).discovery.computeIfAbsent(player.getUUID(), ignored -> new java.util.ArrayList<>()).add(completion);
         fetchPendingAndApply(player);
@@ -104,13 +108,14 @@ public final class QuestRewardDeliveryReconciler {
      * Only login and a journal refresh (section 1.8, step 6) attempt regardless of the schedule.
      */
     public static void reconcileNow(ServerPlayer player) {
-        if (player == null) return;
+        if (player == null || QuestV2Feature.legacyRetired(player.server)) return;
         sweep(player, Set.of(), true);
     }
 
     /** The periodic pass; called from {@code ServerTickEvent.Post}. */
     public static void tick(MinecraftServer server) {
-        if (server == null || server.getTickCount() % TICK_INTERVAL != 0) return;
+        if (server == null || QuestV2Feature.legacyRetired(server)
+                || server.getTickCount() % TICK_INTERVAL != 0) return;
         State state = state(server);
         long now = QuestRewardDeliveryService.now();
 
@@ -161,14 +166,14 @@ public final class QuestRewardDeliveryReconciler {
      * is the one that triggers it.
      */
     public static void noteQueued(ServerPlayer player) {
-        if (player == null || player.server == null) return;
+        if (player == null || player.server == null || QuestV2Feature.legacyRetired(player.server)) return;
         State state = state(player.server);
         state.inventoryFingerprints.put(player.getUUID(), inventoryFingerprint(player));
         state.lastQueuedRetryAt.put(player.getUUID(), QuestRewardDeliveryService.now());
     }
 
     public static void forgetPlayer(MinecraftServer server, UUID playerUuid) {
-        if (server == null || playerUuid == null) return;
+        if (server == null || playerUuid == null || QuestV2Feature.legacyRetired(server)) return;
         State state = STATES.get(server);
         if (state == null) return;
         state.sessions.merge(playerUuid, 1L, Long::sum);

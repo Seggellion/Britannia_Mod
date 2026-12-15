@@ -214,6 +214,14 @@ public class QuestEventHandlers {
             return;
         }
 
+        if (!com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.legacyOwns(serverPlayer,
+                com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.GameplayEvent.DESTROY)) {
+            // This is a QuestV1-stamped item. V2 ownership must never consume it through the
+            // legacy destroy observer; keep the exact entity/stack alive and out of the lava.
+            moveUnresolvedQuestItemOutOfLava(itemEntity);
+            return;
+        }
+
         if (!hasServerContext) {
             // The stack carries no stamped quest context. Before Milestone 6 the server asked the
             // CLIENT whether this mattered; now it asks its own journal, which knows the destroy

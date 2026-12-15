@@ -2683,7 +2683,7 @@ public final class QuestV2ConsumerGameTests {
                 77L, argument, -1, new UUID(0L, 0L), UUID.randomUUID().toString()));
     }
 
-    private static void assertLegacyActionsRefused(ServerPlayer player, String state) {
+    static void assertLegacyActionsRefused(ServerPlayer player, String state) {
         ServerQuestTable.replaceFromBootstrap(player, List.of());
         legacyAction(player, QuestActionC2SPayload.Action.START, "");
         legacyAction(player, QuestActionC2SPayload.Action.TRIGGER, "objective");

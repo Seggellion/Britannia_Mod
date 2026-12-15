@@ -34,6 +34,21 @@ class QuestV2FeatureTest {
         assertEquals(QuestV2Feature.Cohort.LEGACY, QuestV2Feature.cohort(UUID.randomUUID(), configured, Set.of(RETAINED)));
     }
 
+    @Test
+    void retirementEnablesV2ForEveryPlayerWithoutAList() {
+        ServerCredentials retired = ServerCredentialsTestFactory.create(
+                URI.create("http://127.0.0.1:3000"), SERVER, false, Set.of(), true);
+        assertEquals(QuestV2Feature.ServerState.ENABLED, QuestV2Feature.state(retired, Set.of()));
+        assertEquals(QuestV2Feature.Cohort.RETIRED,
+                QuestV2Feature.cohort(UUID.randomUUID(), retired, Set.of()));
+
+        ServerCredentials missingKey = ServerCredentialsTestFactory.create(
+                URI.create("http://127.0.0.1:3000"), null, false, Set.of(), true);
+        assertEquals(QuestV2Feature.ServerState.SUSPENDED, QuestV2Feature.state(missingKey, Set.of()));
+        assertEquals(QuestV2Feature.Cohort.RETIRED,
+                QuestV2Feature.cohort(UUID.randomUUID(), missingKey, Set.of()));
+    }
+
     private static ServerCredentials credentials(boolean enabled, Set<UUID> listed) {
         return ServerCredentialsTestFactory.create(URI.create("http://127.0.0.1:3000"), SERVER, enabled, listed);
     }

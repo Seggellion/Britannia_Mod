@@ -44,6 +44,10 @@ public class QuestDestinationBlockEntity extends BlockEntity {
         String requiredDestinationTag = "destination_" + safeCityName;
 
         for (ServerPlayer player : nearbyPlayers) {
+            if (!com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.legacyOwns(player,
+                    com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL)) {
+                continue;
+            }
             String expectedTag = "quest_escort_" + player.getUUID().toString();
 
             List<Mob> nearbyEscorts = level.getEntitiesOfClass(

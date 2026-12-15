@@ -9,6 +9,7 @@ import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.http.BoundedHttp;
 import com.seggellion.britannia_mod.server.http.ServerHttpExecutor;
 import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver.Endpoint;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -36,6 +37,7 @@ public class QuestCommand {
             source.sendFailure(Component.literal("This command must be run by a player."));
             return 0;
         }
+        if (QuestV2Runtime.refuseLegacyAction(player)) return 0;
 
         source.sendSystemMessage(Component.literal("\u00a7eConsulting the gods to abandon your quests..."));
         UUID playerId = player.getUUID();
@@ -57,6 +59,9 @@ public class QuestCommand {
     private static ClearAllResult requestClearAll(ServerPlayer player, UUID playerId) {
         HttpURLConnection connection = null;
         try {
+            if (!QuestV2Runtime.legacyRequestAllowed(player.server, playerId)) {
+                return new ClearAllResult(false, 409, "");
+            }
             var credentials = ServerAuthRegistry.credentials(player.server).orElseThrow();
             connection = (HttpURLConnection) credentials.apiUrls().resolve(Endpoint.QUEST_CLEAR_ALL)
                 .toURL().openConnection();

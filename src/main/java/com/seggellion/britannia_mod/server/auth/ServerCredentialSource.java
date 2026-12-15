@@ -40,7 +40,8 @@ public final class ServerCredentialSource {
     private static final long MAX_FILE_BYTES = 65_536L;
     private static final Set<String> ALLOWED_KEYS = Set.of(
         "shard_name", "shard_secret", "api_base_url", "minecraft_server_key",
-        "allow_integrated_server", "rails_update_listener_enabled", "quest_v2_enabled", "quest_v2_players"
+        "allow_integrated_server", "rails_update_listener_enabled", "quest_v2_enabled", "quest_v2_players",
+        "quest_v1_retired"
     );
 
     private ServerCredentialSource() {}
@@ -71,7 +72,7 @@ public final class ServerCredentialSource {
                 validateName(environmentName), validateSecret(environmentSecret),
                 validateApiBaseUrl(environmentBaseUrl),
                 ServerCredentials.Source.ENVIRONMENT, false, false,
-                environment.get(MINECRAFT_SERVER_KEY_ENV), false, Set.of()
+                environment.get(MINECRAFT_SERVER_KEY_ENV), false, Set.of(), false
             ));
         }
 
@@ -97,7 +98,8 @@ public final class ServerCredentialSource {
             ServerCredentials.Source.SERVER_FILE,
             parseBoolean(values, "allow_integrated_server", false),
             parseBoolean(values, "rails_update_listener_enabled", false), configuredServerKey,
-            parseBoolean(values, "quest_v2_enabled", false), parseUuidList(values, "quest_v2_players")
+            parseBoolean(values, "quest_v2_enabled", false), parseUuidList(values, "quest_v2_players"),
+            parseBoolean(values, "quest_v1_retired", false)
         ));
     }
 

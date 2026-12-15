@@ -8,6 +8,7 @@ import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.http.BoundedHttp;
 import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver.Endpoint;
 import com.seggellion.britannia_mod.server.http.ServerHttpExecutor;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 
@@ -29,6 +30,10 @@ public final class QuestServerAPI {
 
     public static void recordKill(MinecraftServer server, String playerUuid, String mobType,
                                   Consumer<QuestModels.QuestResponse> callback) {
+        if (!legacyAllowed(server, playerUuid)) {
+            callback.accept(questFailure());
+            return;
+        }
         JsonObject payload = new JsonObject();
         payload.addProperty("player_uuid", playerUuid);
         payload.addProperty("mob_type", mobType);
@@ -38,6 +43,10 @@ public final class QuestServerAPI {
 
     public static void sendTrigger(MinecraftServer server, String playerUuid, long questId, String triggerKey,
                                    Consumer<QuestModels.QuestResponse> callback) {
+        if (!legacyAllowed(server, playerUuid)) {
+            callback.accept(questFailure());
+            return;
+        }
         JsonObject payload = new JsonObject();
         payload.addProperty("player_uuid", playerUuid);
         payload.addProperty("trigger_key", triggerKey);
@@ -48,6 +57,10 @@ public final class QuestServerAPI {
 
     public static void quitQuest(MinecraftServer server, String playerUuid, String questStateId,
                                  Consumer<QuestQuitResult> callback) {
+        if (!legacyAllowed(server, playerUuid)) {
+            callback.accept(new QuestQuitResult(false, "This character uses the new quest system."));
+            return;
+        }
         JsonObject payload = new JsonObject();
         payload.addProperty("player_uuid", playerUuid);
         submit(server, () -> postQuit(server, Endpoint.QUEST_QUIT,
@@ -125,6 +138,14 @@ public final class QuestServerAPI {
         response.success = false;
         response.error = "Quest service unavailable.";
         return response;
+    }
+
+    private static boolean legacyAllowed(MinecraftServer server, String playerUuid) {
+        try {
+            return QuestV2Runtime.legacyRequestAllowed(server, java.util.UUID.fromString(playerUuid));
+        } catch (RuntimeException invalidPlayerUuid) {
+            return false;
+        }
     }
 
     private static String string(JsonObject object, String key) {

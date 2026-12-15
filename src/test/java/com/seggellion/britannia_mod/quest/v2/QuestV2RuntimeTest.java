@@ -35,6 +35,28 @@ class QuestV2RuntimeTest {
     @TempDir Path temp;
 
     @Test
+    void retiredRuntimeAdmitsUnlistedPlayersAndRefusesEveryLegacyRequest() throws Exception {
+        MinecraftServer server = fakeServer();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                java.net.URI.create("http://127.0.0.1:1"), UUID.randomUUID(), "Retired", false,
+                Set.of(), true));
+        QuestV2Runtime.setDurableDirectoryForGameTesting(server, temp.resolve("retired-runtime"));
+        try {
+            QuestV2Loader loader = QuestV2Runtime.get(server);
+            assertNotNull(loader);
+            assertEquals(QuestV2Feature.Cohort.RETIRED, loader.cohort(first));
+            assertEquals(QuestV2Feature.Cohort.RETIRED, loader.cohort(second));
+            assertFalse(QuestV2Runtime.legacyRequestAllowed(server, first));
+            assertFalse(QuestV2Runtime.legacyRequestAllowed(server, second));
+        } finally {
+            QuestV2Runtime.remove(server);
+            ServerAuthRegistry.clear(server);
+        }
+    }
+
+    @Test
     void realStoppingLogoutStoppedOrderNeverRecreatesAndFinallyReleasesRuntime() throws Exception {
         UUID player = UUID.randomUUID();
         UUID run = UUID.randomUUID();

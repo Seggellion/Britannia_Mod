@@ -108,12 +108,14 @@ public final class QuestActionDispatcher {
             return List.of();
         }
 
-        var loader = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.get(server);
-        if (loader != null && loader.cohort(player.getUUID()) !=
-                com.seggellion.britannia_mod.quest.v2.QuestV2Feature.Cohort.LEGACY) {
+        var owner = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.executor(player,
+                com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.GameplayEvent.FARMING_ACTION);
+        var loader = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.find(server);
+        if (owner == com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.Executor.V2
+                && loader != null) {
             return QuestV2Observations.publish(player, action, level, position, subject, loader);
         }
-        if (loader == null && com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.refuseLegacyAction(player)) return List.of();
+        if (owner != com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.Executor.LEGACY) return List.of();
         List<ClientQuestEntry> journal = ServerQuestTable.snapshot(player);
         List<QuestActionSubscriptions.Match> matches =
             QuestActionSubscriptions.matches(player.getUUID(), journal, action, subject);
@@ -164,6 +166,8 @@ public final class QuestActionDispatcher {
     public static void attempt(MinecraftServer server, QuestActionOutboxEntry entry) {
         if (server == null || entry == null) return;
         if (entry.v2() != null) { QuestV2Observations.attempt(server, entry); return; }
+        if (!com.seggellion.britannia_mod.quest.v2.QuestV2Runtime
+                .legacyRequestAllowed(server, entry.playerUuid())) return;
         State state = state(server);
         if (state.endpointUnsupported) {
             dropForUnsupportedEndpoint(server, "endpoint_unsupported");
@@ -414,6 +418,8 @@ public final class QuestActionDispatcher {
         if (player == null || player.server == null) return;
         MinecraftServer server = player.server;
         for (QuestActionOutboxEntry entry : QuestActionOutbox.entriesFor(server, player.getUUID())) {
+            if (entry.v2() == null && !com.seggellion.britannia_mod.quest.v2.QuestV2Runtime
+                    .legacyRequestAllowed(server, entry.playerUuid())) continue;
             QuestActionOutbox.note(server, entry.eventUuid(), QuestActionOutboxEntry::dueNow);
             attempt(server, entry.dueNow());
         }
@@ -426,6 +432,8 @@ public final class QuestActionDispatcher {
         if (pending.isEmpty()) return;
         LOGGER.info("event=quest_action_outbox_resumed count={}", pending.size());
         for (QuestActionOutboxEntry entry : pending) {
+            if (entry.v2() == null && !com.seggellion.britannia_mod.quest.v2.QuestV2Runtime
+                    .legacyRequestAllowed(server, entry.playerUuid())) continue;
             QuestActionOutbox.note(server, entry.eventUuid(), QuestActionOutboxEntry::dueNow);
             attempt(server, entry.dueNow());
         }

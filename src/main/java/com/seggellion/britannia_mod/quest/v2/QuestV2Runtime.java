@@ -28,8 +28,14 @@ import java.util.WeakHashMap;
 
 /** Resolves the D-0119 state before creating files or routing a player to either quest version. */
 public final class QuestV2Runtime {
+    public enum GameplayEvent {
+        KILL, PICKUP, DESTROY, LOCATION, FARMING_ACTION, ESCORT_ARRIVAL, HAND_IN, QUEST_GIVER_INTERACTION
+    }
+    public enum Executor { V2, LEGACY, NONE }
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<MinecraftServer, QuestV2Loader> LOADERS = new WeakHashMap<>();
+    private static final Set<MinecraftServer> EMPTY_DURABLE_COHORT =
+            java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private static final Set<MinecraftServer> FAILED_CLOSED = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private static final Set<MinecraftServer> STOPPING = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private static final Map<MinecraftServer, Map<UUID, Boolean>> TEST_CHANNELS = new WeakHashMap<>();
@@ -57,9 +63,11 @@ public final class QuestV2Runtime {
             QuestV2Loader created = new QuestV2Loader(durable, new QuestV2Client(), new PacketSink(server),
                     Clock.systemUTC(), QuestV2Loader::logRemovalForRuntime,
                     credentials == null ? Set.of() : credentials.questV2Players(), tentative,
+                    credentials != null && credentials.questV1Retired(),
                     TEST_PATH_OPERATIONS.getOrDefault(server, QuestV2DurablePaths.realOperations()));
             Set<UUID> retained = created.durablePlayers();
             if (credentials == null && retained.isEmpty()) {
+                EMPTY_DURABLE_COHORT.add(server);
                 String unavailable = ServerAuthRegistry.unavailableReason(server);
                 if ("credentials_invalid".equals(unavailable) || "integrated_server_disabled".equals(unavailable)) {
                     FAILED_CLOSED.add(server);
@@ -71,10 +79,12 @@ public final class QuestV2Runtime {
             QuestV2Feature.ServerState state = credentials == null
                     ? QuestV2Feature.ServerState.SUSPENDED : QuestV2Feature.state(credentials, retained);
             if (state == QuestV2Feature.ServerState.NEVER_ENABLED) {
+                EMPTY_DURABLE_COHORT.add(server);
                 FAILED_CLOSED.remove(server);
                 return null;
             }
             LOADERS.put(server, created);
+            EMPTY_DURABLE_COHORT.remove(server);
             FAILED_CLOSED.remove(server);
             return created;
         } catch (IOException | RuntimeException failure) {
@@ -84,29 +94,71 @@ public final class QuestV2Runtime {
         }
     }
 
+    /** True only when this player may still execute or replay QuestV1 work. */
+    public static boolean legacyGameplayAllowed(ServerPlayer player) {
+        return player != null && legacyRequestAllowed(player.getServer(), player.getUUID());
+    }
+
+    /** Single-executor decision shared by the gameplay observers and their GameTest matrix. */
+    public static Executor executor(ServerPlayer player, GameplayEvent event) {
+        if (player == null || event == null || player.getServer() == null) return Executor.NONE;
+        MinecraftServer server = player.getServer();
+        UUID playerUuid = player.getUUID();
+        if (legacyRequestAllowed(server, playerUuid)) return Executor.LEGACY;
+        QuestV2Loader loader = find(server);
+        if (loader != null && loader.cohort(playerUuid) != QuestV2Feature.Cohort.LEGACY) {
+            return Executor.V2;
+        }
+        ServerCredentials credentials = ServerAuthRegistry.credentials(server).orElse(null);
+        return credentials != null && (credentials.questV1Retired()
+                || credentials.questV2Players().contains(playerUuid)) ? Executor.V2 : Executor.NONE;
+    }
+
+    public static boolean legacyOwns(ServerPlayer player, GameplayEvent event) {
+        return executor(player, event) == Executor.LEGACY;
+    }
+
+    /** True only when this player may still send a QuestV1 request. */
+    public static boolean legacyRequestAllowed(MinecraftServer server, UUID playerUuid) {
+        if (server == null || playerUuid == null) return false;
+        QuestV2Loader loader = find(server);
+        ServerCredentials credentials = ServerAuthRegistry.credentials(server).orElse(null);
+        synchronized (QuestV2Runtime.class) {
+            if (credentials != null && credentials.questV1Retired()) return false;
+            if (FAILED_CLOSED.contains(server)) return false;
+            if (loader != null) return loader.cohort(playerUuid) == QuestV2Feature.Cohort.LEGACY;
+            if (EMPTY_DURABLE_COHORT.contains(server)) {
+                return credentials == null || !credentials.questV2Players().contains(playerUuid);
+            }
+        }
+        loader = get(server);
+        synchronized (QuestV2Runtime.class) {
+            credentials = ServerAuthRegistry.credentials(server).orElse(null);
+            if (credentials != null && credentials.questV1Retired()) return false;
+            if (FAILED_CLOSED.contains(server)) return false;
+            if (loader != null) return loader.cohort(playerUuid) == QuestV2Feature.Cohort.LEGACY;
+            return credentials == null || !credentials.questV2Players().contains(playerUuid);
+        }
+    }
+
     /** Refuses a legacy action for every known v2 cohort and for an unreadable durable runtime. */
     public static boolean refuseLegacyAction(ServerPlayer player) {
         MinecraftServer server = player.getServer();
-        QuestV2Loader loader = get(server);
-        boolean refused;
-        synchronized (QuestV2Runtime.class) {
-            ServerCredentials credentials = ServerAuthRegistry.credentials(server).orElse(null);
-            refused = FAILED_CLOSED.contains(server)
-                    || loader != null && loader.cohort(player.getUUID()) != QuestV2Feature.Cohort.LEGACY
-                    || loader == null && credentials != null
-                    && credentials.questV2Players().contains(player.getUUID());
-        }
+        boolean refused = !legacyRequestAllowed(server, player.getUUID());
         if (refused) player.sendSystemMessage(Component.literal("This character uses the new quest system."));
         return refused;
     }
 
     public static boolean routeInteract(ServerPlayer player, UUID giverUuid) {
         MinecraftServer server = player.getServer();
+        Executor owner = executor(player, GameplayEvent.QUEST_GIVER_INTERACTION);
+        if (owner == Executor.LEGACY) return false;
         QuestV2Loader loader = get(server);
         if (loader == null) {
             ServerCredentials credentials = ServerAuthRegistry.credentials(server).orElse(null);
             if (FAILED_CLOSED.contains(server)
-                    || credentials != null && credentials.questV2Players().contains(player.getUUID())) {
+                    || credentials != null && (credentials.questV1Retired()
+                    || credentials.questV2Players().contains(player.getUUID()))) {
                 player.sendSystemMessage(Component.literal("Quests are unavailable right now."));
                 return true;
             }
@@ -157,7 +209,8 @@ public final class QuestV2Runtime {
     }
 
     public static synchronized void installForGameTesting(MinecraftServer server, QuestV2Loader loader) {
-        LOADERS.put(server, loader); FAILED_CLOSED.remove(server); STOPPING.remove(server);
+        LOADERS.put(server, loader); EMPTY_DURABLE_COHORT.remove(server);
+        FAILED_CLOSED.remove(server); STOPPING.remove(server);
     }
 
     public static synchronized void setChannelSupportForGameTesting(MinecraftServer server, UUID player,
@@ -166,19 +219,22 @@ public final class QuestV2Runtime {
     }
 
     public static synchronized void setDurableDirectoryForGameTesting(MinecraftServer server, Path directory) {
-        LOADERS.remove(server); FAILED_CLOSED.remove(server); STOPPING.remove(server); TEST_CHANNELS.remove(server);
+        LOADERS.remove(server); EMPTY_DURABLE_COHORT.remove(server);
+        FAILED_CLOSED.remove(server); STOPPING.remove(server); TEST_CHANNELS.remove(server);
         TEST_DURABLE_DIRECTORIES.put(server, directory);
     }
 
     static synchronized void setDurablePathOperationsForTesting(
             MinecraftServer server, QuestV2DurablePaths.Operations operations) {
         LOADERS.remove(server);
+        EMPTY_DURABLE_COHORT.remove(server);
         if (operations == null) TEST_PATH_OPERATIONS.remove(server);
         else TEST_PATH_OPERATIONS.put(server, operations);
     }
 
     public static synchronized void remove(MinecraftServer server) {
-        LOADERS.remove(server); FAILED_CLOSED.remove(server); STOPPING.remove(server); TEST_CHANNELS.remove(server);
+        LOADERS.remove(server); EMPTY_DURABLE_COHORT.remove(server);
+        FAILED_CLOSED.remove(server); STOPPING.remove(server); TEST_CHANNELS.remove(server);
         TEST_DURABLE_DIRECTORIES.remove(server);
         TEST_PATH_OPERATIONS.remove(server);
     }

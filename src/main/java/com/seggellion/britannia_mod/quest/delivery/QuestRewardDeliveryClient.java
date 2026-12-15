@@ -92,6 +92,9 @@ public final class QuestRewardDeliveryClient {
         Optional<ServerCredentials> configured = credentialsProvider.credentials(server);
         if (configured.isEmpty()) return CompletableFuture.completedFuture(new Failure("credentials_unavailable"));
         ServerCredentials credentials = configured.get();
+        if (credentials.questV1Retired()) {
+            return CompletableFuture.completedFuture(new Failure("quest_v1_retired"));
+        }
         Optional<UUID> serverKey = credentials.minecraftServerKey();
         if (serverKey.isEmpty()) {
             return CompletableFuture.completedFuture(new Failure(credentials.minecraftServerKeyUnavailableCode()));
@@ -115,6 +118,9 @@ public final class QuestRewardDeliveryClient {
         Optional<ServerCredentials> configured = credentialsProvider.credentials(server);
         if (configured.isEmpty()) return CompletableFuture.completedFuture(new Failure("credentials_unavailable"));
         ServerCredentials credentials = configured.get();
+        if (credentials.questV1Retired()) {
+            return CompletableFuture.completedFuture(new Failure("quest_v1_retired"));
+        }
         Optional<UUID> serverKey = credentials.minecraftServerKey();
         if (serverKey.isEmpty()) {
             return CompletableFuture.completedFuture(new Failure(credentials.minecraftServerKeyUnavailableCode()));

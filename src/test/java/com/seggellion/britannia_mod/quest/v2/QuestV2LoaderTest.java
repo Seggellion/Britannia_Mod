@@ -30,6 +30,24 @@ class QuestV2LoaderTest {
     private static final String STALE_MESSAGE = "The quest changed; its choices have been refreshed.";
 
     @Test
+    void retiredLoaderOwnsEveryPlayerAndNeverFallsBackToLegacyInteraction() throws Exception {
+        FakeExchange http = new FakeExchange();
+        RecordingSink sink = new RecordingSink();
+        QuestV2Loader loader = QuestV2Loader.forGameTesting(temp.resolve("retired-all"),
+                new QuestV2Client(http), sink, (pending, status, reason) -> {}, Set.of(),
+                QuestV2Feature.ServerState.ENABLED, true);
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+
+        assertEquals(QuestV2Feature.Cohort.RETIRED, loader.cohort(first));
+        assertEquals(QuestV2Feature.Cohort.RETIRED, loader.cohort(second));
+        assertTrue(loader.isV2Player(first));
+        assertTrue(loader.isV2Player(second));
+        assertTrue(loader.interact(null, first, null, () -> true),
+                "a retired-mode giver interaction must be claimed by v2 even before hello");
+    }
+
+    @Test
     void auditA1RetryResentAfterReconnectIsToldToTheResendingEpoch() throws Exception {
         FakeExchange http = new FakeExchange(); RecordingSink sink = new RecordingSink();
         UUID player = UUID.randomUUID(); MutableClock clock = new MutableClock(1_000L);

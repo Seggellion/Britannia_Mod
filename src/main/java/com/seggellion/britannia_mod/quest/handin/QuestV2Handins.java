@@ -27,6 +27,8 @@ public final class QuestV2Handins {
     /** Called only by the server's entity interaction event. A second observed interaction confirms. */
     public static boolean interact(ServerPlayer player, Entity entity) {
         if (!player.server.isSameThread()) throw new IllegalStateException("server thread required");
+        if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.HAND_IN)
+                != QuestV2Runtime.Executor.V2) return false;
         QuestV2Loader loader = QuestV2Runtime.get(player.server);
         if (loader == null || !loader.gameplayEnabled(player.getUUID()) || !valid(player, entity)) return false;
         UUID recipient = ((CitizenEntity) entity).getWorldNpcPublicId();
@@ -263,6 +265,13 @@ public final class QuestV2Handins {
                 case ABANDONED -> QuestHandinLocalState.ABANDONED;
                 default -> throw new IllegalArgumentException("unsettled action");
             };
+            if (QuestV2Feature.legacyRetired(player.server)) {
+                // Retirement cannot ask the QuestV1 delivery listing to corroborate a native V2
+                // hand-in. The V2 reconcile/result answer above is the authoritative settlement.
+                transition(player, row, "settle_" + action,
+                        current -> current.withMatchedSettlement(state, System.currentTimeMillis()));
+                return;
+            }
             // Retain the durable recovery row until a listing newer than this outcome succeeds.
             UUID epoch = epoch(player);
             QuestRewardDeliveryReconciler.discoverPending(player).thenAccept(fetched -> {

@@ -27,18 +27,28 @@ public final class ServerCredentials {
     private final MinecraftServerKeyStatus minecraftServerKeyStatus;
     private final boolean questV2Enabled;
     private final Set<UUID> questV2Players;
+    private final boolean questV1Retired;
 
     ServerCredentials(String shardName, String shardSecret, URI serviceOrigin, Source source,
                       boolean integratedServerAllowed, boolean railsUpdateListenerEnabled,
                       String configuredMinecraftServerKey) {
         this(shardName, shardSecret, serviceOrigin, source, integratedServerAllowed,
-                railsUpdateListenerEnabled, configuredMinecraftServerKey, false, Set.of());
+                railsUpdateListenerEnabled, configuredMinecraftServerKey, false, Set.of(), false);
     }
 
     ServerCredentials(String shardName, String shardSecret, URI serviceOrigin, Source source,
                       boolean integratedServerAllowed, boolean railsUpdateListenerEnabled,
                       String configuredMinecraftServerKey, boolean questV2Enabled,
                       Set<UUID> questV2Players) {
+        this(shardName, shardSecret, serviceOrigin, source, integratedServerAllowed,
+                railsUpdateListenerEnabled, configuredMinecraftServerKey, questV2Enabled,
+                questV2Players, false);
+    }
+
+    ServerCredentials(String shardName, String shardSecret, URI serviceOrigin, Source source,
+                      boolean integratedServerAllowed, boolean railsUpdateListenerEnabled,
+                      String configuredMinecraftServerKey, boolean questV2Enabled,
+                      Set<UUID> questV2Players, boolean questV1Retired) {
         this.shardName = Objects.requireNonNull(shardName, "shardName");
         this.shardSecret = Objects.requireNonNull(shardSecret, "shardSecret");
         this.serviceOrigin = Objects.requireNonNull(serviceOrigin, "serviceOrigin");
@@ -61,6 +71,7 @@ public final class ServerCredentials {
         this.minecraftServerKeyStatus = parsedStatus;
         this.questV2Enabled = questV2Enabled;
         this.questV2Players = Set.copyOf(Objects.requireNonNull(questV2Players, "questV2Players"));
+        this.questV1Retired = questV1Retired;
     }
 
     /**
@@ -93,9 +104,18 @@ public final class ServerCredentials {
                                                    @javax.annotation.Nullable UUID minecraftServerKey,
                                                    String shardName, boolean questV2Enabled,
                                                    Set<UUID> questV2Players) {
+        return forGameTesting(serviceOrigin, minecraftServerKey, shardName, questV2Enabled,
+                questV2Players, false);
+    }
+
+    public static ServerCredentials forGameTesting(URI serviceOrigin,
+                                                   @javax.annotation.Nullable UUID minecraftServerKey,
+                                                   String shardName, boolean questV2Enabled,
+                                                   Set<UUID> questV2Players, boolean questV1Retired) {
         return new ServerCredentials(
                 shardName, "test-only-secret-sentinel", serviceOrigin, Source.SERVER_FILE, false, false,
-                minecraftServerKey == null ? null : minecraftServerKey.toString(), questV2Enabled, questV2Players
+                minecraftServerKey == null ? null : minecraftServerKey.toString(), questV2Enabled,
+                questV2Players, questV1Retired
         );
     }
 
@@ -111,6 +131,7 @@ public final class ServerCredentials {
     public MinecraftServerKeyStatus minecraftServerKeyStatus() { return minecraftServerKeyStatus; }
     public boolean questV2Enabled() { return questV2Enabled; }
     public Set<UUID> questV2Players() { return questV2Players; }
+    public boolean questV1Retired() { return questV1Retired; }
     public String minecraftServerKeyUnavailableCode() {
         return minecraftServerKeyStatus == MinecraftServerKeyStatus.INVALID
             ? "minecraft_server_key_invalid" : "minecraft_server_key_missing";

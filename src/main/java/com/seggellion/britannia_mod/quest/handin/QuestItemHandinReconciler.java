@@ -115,15 +115,20 @@ public final class QuestItemHandinReconciler {
      * decision below needs both, so this is where they are made.
      */
     public static void onLogin(ServerPlayer player) {
+        if (player == null || com.seggellion.britannia_mod.quest.v2.QuestV2Feature
+                .legacyRetired(player.server)) return;
         sweep(player, "login");
     }
 
     public static void onJournalRefreshed(ServerPlayer player) {
+        if (player == null || com.seggellion.britannia_mod.quest.v2.QuestV2Feature
+                .legacyRetired(player.server)) return;
         sweep(player, "journal_refresh");
     }
 
     public static void tick(MinecraftServer server) {
-        if (server == null) return;
+        if (server == null || com.seggellion.britannia_mod.quest.v2.QuestV2Feature
+                .legacyRetired(server)) return;
         int ticks = TICKS.merge(server, 1, Integer::sum);
         if (ticks % TICK_INTERVAL != 0) return;
         for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
@@ -140,7 +145,8 @@ public final class QuestItemHandinReconciler {
      * at once.
      */
     public static void forgetPlayer(MinecraftServer server, UUID playerUuid) {
-        if (server == null || playerUuid == null) return;
+        if (server == null || playerUuid == null || com.seggellion.britannia_mod.quest.v2.QuestV2Feature
+                .legacyRetired(server)) return;
         Set<UUID> owned = new HashSet<>();
         for (QuestHandinLedgerEntry entry : QuestHandinLedgerStore.get(server).entriesFor(playerUuid)) {
             owned.add(entry.handinUuid());
@@ -564,6 +570,7 @@ public final class QuestItemHandinReconciler {
 
     /** Every unsettled transaction on this server, for an operator report at boot. */
     public static List<QuestHandinLedgerEntry> outstanding(MinecraftServer server) {
+        if (com.seggellion.britannia_mod.quest.v2.QuestV2Feature.legacyRetired(server)) return List.of();
         List<QuestHandinLedgerEntry> found = new ArrayList<>();
         for (QuestHandinLedgerEntry entry : QuestHandinLedgerStore.get(server).openEntries()) {
             if (entry.localState().itemsRemoved()) found.add(entry);
