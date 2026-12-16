@@ -162,6 +162,12 @@ public final class QuestV2ConsumerGameTests {
         catch (Throwable failure) { throw new GameTestAssertException("stale prepare setup: " + failure.getMessage()); }
     }
 
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_legacy_handin_compatibility", timeoutTicks = 1200)
+    public static void legacyCompatibilityRowPreventsASecondTransactionForTheSameActivation(GameTestHelper helper) {
+        try { var scenario = new GameplayScenario(helper); scenario.legacyCompatibility = true; scenario.start(); }
+        catch (Throwable failure) { throw new GameTestAssertException("legacy compatibility setup: " + failure.getMessage()); }
+    }
+
     private static final class GameplayScenario {
         final GameTestHelper helper;
         final MinecraftServer server;
@@ -172,9 +178,10 @@ public final class QuestV2ConsumerGameTests {
         final QuestV2Loader loader;
         final RecordingSink sink;
         UUID handin;
-        boolean recoveryMatrix, refundAndIsolation, pauseRemoved, selection, identicalItems, abandonmentRace, selectionAuthority, respawnDiscovery, respawnSettlement, stalePrepare;
+        boolean recoveryMatrix, refundAndIsolation, pauseRemoved, selection, identicalItems, abandonmentRace, selectionAuthority, respawnDiscovery, respawnSettlement, stalePrepare, legacyCompatibility;
         String blockedFirst; boolean blockedSeeded;
         final UUID secondObjective = UUID.randomUUID(), secondActivation = UUID.randomUUID();
+        UUID legacyCompatibilityHandin;
         final Map<UUID, UUID> refundIds = new java.util.concurrent.ConcurrentHashMap<>();
         final Map<UUID, UUID> concurrentHandins = new java.util.concurrent.ConcurrentHashMap<>();
         boolean actionClosed;
@@ -208,7 +215,7 @@ public final class QuestV2ConsumerGameTests {
         }
         void start() {
             cycle(); productionLogin(player);
-            await(() -> loader.journal(player.getUUID()) != null, () -> { if (stalePrepare) stalePrepare(); else if (respawnDiscovery) respawnDiscovery(); else if (abandonmentRace) race(); else if (selectionAuthority) selectionAuthority(); else if (selection) selectSecond(); else if (recoveryMatrix) matrix(); else if (refundAndIsolation) concurrent(); else observe(); }, 300);
+            await(() -> loader.journal(player.getUUID()) != null, () -> { if (legacyCompatibility) legacyCompatibility(); else if (stalePrepare) stalePrepare(); else if (respawnDiscovery) respawnDiscovery(); else if (abandonmentRace) race(); else if (selectionAuthority) selectionAuthority(); else if (selection) selectSecond(); else if (recoveryMatrix) matrix(); else if (refundAndIsolation) concurrent(); else observe(); }, 300);
         }
         void cycle() {
             rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL, 200, ignored -> gameplayJournal());
@@ -430,6 +437,40 @@ public final class QuestV2ConsumerGameTests {
             }, 300);
         }
 
+        void legacyCompatibility() {
+            var run = loader.activeRequirements(player.getUUID()).getFirst();
+            var objective = run.objectives().stream().filter(row -> row.objectiveType().equals("deliver"))
+                    .findFirst().orElseThrow();
+            var binding = new QuestHandinLedgerEntry.V2Binding(run.runPublicId(), objective.publicId(),
+                    objective.activationPublicId(), recipient.getWorldNpcPublicId(),
+                    List.of(QuestHandinRemoval.literal(0, objective.referenceKey(), objective.quantity())));
+            var compatibilityRow = QuestHandinLedgerEntry.preparedV2(
+                    player.getUUID(), binding, System.currentTimeMillis());
+            legacyCompatibilityHandin = compatibilityRow.handinUuid();
+            check(QuestHandinLedger.record(server, compatibilityRow)
+                            == QuestHandinLedgerStore.RecordOutcome.CREATED,
+                    "legacy compatibility row was not created");
+            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS, 200, bytes -> {
+                var request = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+                check(request.get("handin_uuid").getAsString().equals(legacyCompatibilityHandin.toString()),
+                        "interaction prepared a second hand-in UUID");
+                return prepare(bytes);
+            });
+            clickRecipient(player); clickRecipient(player);
+            await(() -> QuestHandinLedger.find(server, legacyCompatibilityHandin).orElseThrow()
+                    .lastError().equals("items_missing"), () -> {
+                check(QuestV2HandinLedger.store(server).entriesFor(player.getUUID()).isEmpty(),
+                        "compatibility interaction created a V2 ledger row");
+                check(QuestHandinLedger.store(server).entriesFor(player.getUUID()).stream()
+                                .filter(row -> row.v2() != null
+                                        && row.v2().activation().equals(binding.activation())).count() == 1,
+                        "compatibility interaction duplicated the activation");
+                check(rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS) == 1,
+                        "compatibility interaction prepared more than once");
+                cleanup(); helper.succeed();
+            }, 300);
+        }
+
         void respawnDiscovery() {
             QuestRewardDeliveryReconciler.clear(server);
             var held = new CompletableFuture<QuestRewardDeliveryClient.PendingResult>();
@@ -511,7 +552,7 @@ public final class QuestV2ConsumerGameTests {
                             check(PlayerDataStore.handinRemovalRecorded(player, handin), "sweep erased newer proof");
                             var savedResult = QuestV2HandinProtocol.result(QuestV2HandinLedger.find(server, handin).orElseThrow());
                             QuestV2HandinLedger.forceSynchronousFlush(server);
-                            var ledgerFile = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data").resolve(QuestHandinLedgerStore.DATA_NAME + ".dat");
+                            var ledgerFile = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data").resolve(QuestHandinLedgerStore.V2_DATA_NAME + ".dat");
                             var ledgerTag = net.minecraft.nbt.NbtIo.readCompressed(ledgerFile, net.minecraft.nbt.NbtAccounter.unlimitedHeap()).getCompound("data");
                             var restoredLedger = QuestHandinLedgerStore.load(ledgerTag, server.registryAccess());
                             var playerFile = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.PLAYER_DATA_DIR).resolve(player.getUUID() + ".dat");
@@ -520,7 +561,7 @@ public final class QuestV2ConsumerGameTests {
                             player = server.getPlayerList().respawn(player, true, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
                             player.connection.player = player; player.load(playerTag);
                             player.teleportTo(recipient.getX() + 1, recipient.getY(), recipient.getZ());
-                            server.overworld().getDataStorage().set(QuestHandinLedgerStore.DATA_NAME, restoredLedger);
+                            server.overworld().getDataStorage().set(QuestHandinLedgerStore.V2_DATA_NAME, restoredLedger);
                             check(PlayerDataStore.handinRemovalRecorded(player, handin), "disk reload lost removal proof");
                             check(java.util.Arrays.equals(savedResult, QuestV2HandinProtocol.result(QuestV2HandinLedger.find(server, handin).orElseThrow())), "disk reload changed result bytes");
                             QuestV2Handins.pauseAfterRemovalForTesting(false);
@@ -951,6 +992,11 @@ public final class QuestV2ConsumerGameTests {
             for (var row : QuestV2HandinLedger.store(server).entriesFor(other.getUUID())) {
                 QuestV2HandinLedger.store(server).removeForTesting(row.handinUuid());
                 PlayerDataStore.forgetHandinRemoval(other, row.handinUuid()); QuestItemHandinReconciler.release(server, row.handinUuid());
+            }
+            if (legacyCompatibilityHandin != null) {
+                QuestHandinLedger.store(server).removeForTesting(legacyCompatibilityHandin);
+                PlayerDataStore.forgetHandinRemoval(player, legacyCompatibilityHandin);
+                QuestItemHandinReconciler.release(server, legacyCompatibilityHandin);
             }
             refundIds.values().forEach(id -> QuestRewardDeliveryLedger.store(server).removeForTesting(id));
             QuestV2Runtime.remove(server); removePlayers(server, player, other); recipient.discard();

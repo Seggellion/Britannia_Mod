@@ -100,27 +100,35 @@ public final class QuestV2Handins {
         QuestHandinLedgerEntry row = store.entriesFor(player.getUUID()).stream()
                 .filter(r -> r.v2() != null && r.v2().activation().equals(binding.activation())
                         && r.localState() != QuestHandinLocalState.ABANDONED).findFirst().orElse(null);
+        Ledger ledger = Ledger.V2;
+        if (row == null && !QuestV2Feature.legacyRetired(player.server)) {
+            row = QuestHandinLedger.store(player.server).entriesFor(player.getUUID()).stream()
+                    .filter(r -> r.v2() != null && r.v2().activation().equals(binding.activation())
+                            && r.localState() != QuestHandinLocalState.ABANDONED).findFirst().orElse(null);
+            if (row != null) ledger = Ledger.LEGACY_COMPATIBILITY;
+        }
         if (row == null) {
             row = QuestHandinLedgerEntry.preparedV2(player.getUUID(), binding, System.currentTimeMillis());
             if (QuestV2HandinLedger.record(player.server, row) != QuestHandinLedgerStore.RecordOutcome.CREATED) return;
         }
+        final Ledger selectedLedger = ledger;
         if (row.localState() != QuestHandinLocalState.PREPARED || PlayerDataStore.handinRemovalRecorded(player, row.handinUuid())) {
-            inquire(player, row, true, Ledger.V2); return;
+            inquire(player, row, true, selectedLedger); return;
         }
         if (!QuestItemHandinReconciler.reserve(player.server, row.handinUuid())) return;
-        var attempt = transition(player, row, "prepare_attempt", QuestHandinLedgerEntry::withPrepared, Ledger.V2);
+        var attempt = transition(player, row, "prepare_attempt", QuestHandinLedgerEntry::withPrepared, selectedLedger);
         if (attempt.isEmpty()) { QuestItemHandinReconciler.release(player.server, row.handinUuid()); return; }
         final QuestHandinLedgerEntry prepared = attempt.get();
         UUID epoch = epoch(player);
         CLIENT.prepareV2(player.server, prepared).whenComplete((answer, failure) -> player.server.execute(() -> {
             QuestItemHandinReconciler.release(player.server, prepared.handinUuid());
             if (!connected(player) || !Objects.equals(epoch, epoch(player))
-                    || !matches(player, prepared, "prepare_answer", Ledger.V2)) return;
-            if (failure != null || answer.retryable()) { defer(player, prepared, "prepare_uncertain", Ledger.V2); return; }
+                    || !matches(player, prepared, "prepare_answer", selectedLedger)) return;
+            if (failure != null || answer.retryable()) { defer(player, prepared, "prepare_uncertain", selectedLedger); return; }
             try {
                 JsonObject root = QuestV2HandinProtocol.answer(answer.status(), answer.body(), prepared, false);
                 if (answer.status() != 200) {
-                    settle(player, prepared, QuestV2HandinRecovery.Action.ABANDONED, Ledger.V2); return;
+                    settle(player, prepared, QuestV2HandinRecovery.Action.ABANDONED, selectedLedger); return;
                 }
                 if (!"prepared".equals(root.get("result").getAsString())) throw new IllegalArgumentException("prepare result");
                 QuestV2HandinProtocol.equal(root, "activation_public_id", binding.activation());
@@ -128,8 +136,8 @@ public final class QuestV2Handins {
                     throw new IllegalArgumentException("requirements changed");
                 // Recheck the server-observed recipient after the asynchronous prepare.
                 if (!eligible(player, entity, binding)) return;
-                remove(player, prepared, Ledger.V2);
-            } catch (RuntimeException malformed) { defer(player, prepared, "prepare_unreadable", Ledger.V2); }
+                remove(player, prepared, selectedLedger);
+            } catch (RuntimeException malformed) { defer(player, prepared, "prepare_unreadable", selectedLedger); }
         }));
     }
 
