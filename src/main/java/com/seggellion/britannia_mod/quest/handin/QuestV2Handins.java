@@ -181,8 +181,28 @@ public final class QuestV2Handins {
     public static void recover(ServerPlayer player) {
         var loader = QuestV2Runtime.get(player.server);
         if (loader == null || !loader.gameplayEnabled(player.getUUID())) return;
-        for (var row : QuestV2HandinLedger.store(player.server).entriesFor(player.getUUID())) {
+        var store = QuestV2HandinLedger.store(player.server);
+        reapSettledMarkers(player, store);
+        for (var row : store.entriesFor(player.getUUID())) {
             if (row.v2() != null && !row.localState().settled()) inquire(player, row, false, Ledger.V2);
+        }
+    }
+
+    /** Frees bounded removal evidence only after the V2 ledger durably records a matched ending. */
+    private static void reapSettledMarkers(ServerPlayer player, QuestHandinLedgerStore store) {
+        boolean dropped = false;
+        for (PlayerDataStore.HandinRemovalMarker marker : PlayerDataStore.handinRemovals(player)) {
+            var row = store.find(marker.handinUuid()).orElse(null);
+            if (row == null || row.v2() == null || row.settledGeneration() == 0
+                    || row.settledGeneration() != row.generation()
+                    || (row.localState() != QuestHandinLocalState.CONSUMED
+                    && row.localState() != QuestHandinLocalState.REFUNDED)
+                    || !row.requestUuid().equals(marker.requestUuid()) || !row.proof().equals(marker.proof())) continue;
+            dropped |= PlayerDataStore.forgetHandinRemoval(player, marker.handinUuid());
+        }
+        if (dropped) {
+            com.seggellion.britannia_mod.bank.transfer.BankTransferPlayerDurability.forceSave(player);
+            LogUtils.getLogger().info("event=quest_v2_handin_markers_reaped player_uuid={}", player.getStringUUID());
         }
     }
 

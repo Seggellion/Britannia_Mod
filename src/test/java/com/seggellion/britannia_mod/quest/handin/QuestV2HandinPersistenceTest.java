@@ -49,6 +49,36 @@ class QuestV2HandinPersistenceTest {
         }
     }
 
+    @Test void retiredRecoveryReapsFullMatchedMarkerSetWithoutOpeningLegacy() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger legacyAccesses = new java.util.concurrent.atomic.AtomicInteger();
+        QuestHandinLedgerStore.installLegacyAccessObserverForTesting(legacyAccesses::incrementAndGet);
+        try (Rig rig = new Rig(directory, true)) {
+            List<QuestHandinRemoval> proof = List.of(QuestHandinRemoval.literal(0, "minecraft:wheat", 3));
+            for (int i = 0; i < PlayerDataStore.MAX_HANDIN_REMOVAL_MARKERS; i++) {
+                var prepared = rig.prepared();
+                var settled = QuestV2HandinLedger.transition(rig.server, rig.handin,
+                        row -> row.withRemovalIntent(proof, 2)
+                                .withMatchedSettlement(QuestHandinLocalState.CONSUMED, 3)).orElseThrow();
+                assertTrue(PlayerDataStore.markHandinRemoved(rig.player,
+                        new PlayerDataStore.HandinRemovalMarker(rig.handin, prepared.requestUuid(), 2, settled.proof())));
+            }
+            assertEquals(PlayerDataStore.MAX_HANDIN_REMOVAL_MARKERS,
+                    PlayerDataStore.handinRemovals(rig.player).size());
+            var next = new PlayerDataStore.HandinRemovalMarker(
+                    UUID.randomUUID(), UUID.randomUUID(), 4, proof);
+            assertFalse(PlayerDataStore.markHandinRemoved(rig.player, next), "the boundary must refuse marker 65");
+
+            QuestV2Handins.recover(rig.player);
+
+            assertTrue(PlayerDataStore.handinRemovals(rig.player).isEmpty());
+            assertTrue(PlayerDataStore.markHandinRemoved(rig.player, next),
+                    "retired V2 recovery must free capacity for the next hand-in");
+            assertEquals(0, legacyAccesses.get(), "V2 marker reaping must not open the legacy ledger");
+        } finally {
+            QuestHandinLedgerStore.resetLegacyAccessObserverForTesting();
+        }
+    }
+
     @Test void crashBetweenInventoryMutationAndProofRestoresSavedInventoryAndRepairsIntent() throws Exception {
         try (Rig rig = new Rig(directory)) {
             rig.player.getInventory().add(new ItemStack(Items.WHEAT, 3)); rig.savePlayer();
@@ -296,10 +326,16 @@ class QuestV2HandinPersistenceTest {
         ServerPlayer player; UUID handin; volatile String outcome = "pending", refusal, malformedRefusal, malformedReconcile;
         volatile int inquiries; long now = 100_000; int listingCalls;
         final Queue<CompletableFuture<com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryClient.PendingResult>> listings = new ArrayDeque<>();
-        Rig(Path directory) throws Exception {
+        Rig(Path directory) throws Exception { this(directory, false); }
+        Rig(Path directory, boolean retired) throws Exception {
             this.directory = Files.createTempDirectory(directory, "rig-");
             world = new QuestV2TestWorld(this.directory); owner = world.owner;
             server = world.server; player = world.player; callbacks = world.callbacks;
+            if (retired) {
+                com.seggellion.britannia_mod.server.auth.ServerAuthRegistry.installForGameTesting(server,
+                        com.seggellion.britannia_mod.server.auth.ServerCredentials.forGameTesting(
+                                URI.create("http://127.0.0.1"), null, "Retired Test Shard", true, Set.of(), true));
+            }
             store = QuestV2HandinLedger.store(server);
             Path loaderDirectory = Files.createDirectory(this.directory.resolve("v2"));
             Files.createDirectory(loaderDirectory.resolve("modes"));
@@ -415,6 +451,7 @@ class QuestV2HandinPersistenceTest {
             QuestItemHandinService.afterInventoryMutationForTesting = () -> {}; QuestV2Handins.afterRemovalForTesting = () -> {};
             BankTransferPlayerDurability.resetSaveDelegateForTesting(); QuestItemHandinClient.installV2ClientForTesting(null);
             rails.stop(0); QuestV2Runtime.remove(server); QuestRewardDeliveryReconciler.clear(server);
+            com.seggellion.britannia_mod.server.auth.ServerAuthRegistry.clear(server);
             QuestRewardDeliveryReconciler.resetPendingFetcher(); com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryService.resetClock();
         }
     }
