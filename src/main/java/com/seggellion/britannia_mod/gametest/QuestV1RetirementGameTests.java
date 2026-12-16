@@ -144,8 +144,6 @@ public final class QuestV1RetirementGameTests {
 
             check(QuestJournalRefresh.refresh(first, () -> {}) == QuestJournalRefresh.Request.REFUSED_COOLDOWN,
                     "retirement started a legacy journal read");
-            check(!QuestRewardDeliveryReconciler.discoverPending(first).join(),
-                    "retirement reported a legacy delivery listing");
             QuestItemHandinReconciler.onLogin(first);
             check(QuestEquipmentReissueService.request(first, "rowan_farming_1",
                     "britannia_mod:britannia_shovel") == QuestEquipmentReissuePolicy.Outcome.UNAVAILABLE,
@@ -563,14 +561,21 @@ public final class QuestV1RetirementGameTests {
         private final AtomicInteger handinPrepares = new AtomicInteger();
         private final AtomicInteger handinResults = new AtomicInteger();
         private final AtomicInteger handinInquiries = new AtomicInteger();
+        private final AtomicInteger legacyDeliveryStoreAccesses = new AtomicInteger();
+        private final AtomicInteger v2DeliveryStoreAccesses = new AtomicInteger();
         private final UUID legacyRow = UUID.randomUUID();
+        private final UUID legacyDelivery = UUID.randomUUID();
+        private final UUID normalReward = UUID.randomUUID();
+        private final UUID refundDelivery = UUID.randomUUID();
         private final CompoundTag legacyBefore;
+        private final CompoundTag legacyDeliveryBefore;
         private volatile boolean farmingComplete;
         private volatile boolean handinComplete;
         private int v2AccessesAfterLogin;
         private boolean observerInstalled;
         private boolean cleaned;
         private String stage = "completed handshake";
+        private long deliveryTime = 100_000L;
 
         private RetiredGameplayEffectsScenario(GameTestHelper helper) throws Exception {
             this.helper = helper;
@@ -586,6 +591,16 @@ public final class QuestV1RetirementGameTests {
             check(QuestHandinLedger.record(server, legacy) == QuestHandinLedgerStore.RecordOutcome.CREATED,
                     "could not seed the retired legacy hand-in ledger");
             this.legacyBefore = QuestHandinLedger.store(server)
+                    .save(new CompoundTag(), server.registryAccess());
+            QuestRewardDelivery oldDelivery = new QuestRewardDelivery(legacyDelivery, 232L,
+                    "legacy-state", "legacy:retired-v2-effects",
+                    List.of(new QuestRewardDeliveryItem("minecraft:coal", 1, false)),
+                    "pending", "2026-12-16T00:00:00Z");
+            check(QuestRewardDeliveryLedger.record(server,
+                            QuestRewardDeliveryLedgerEntry.pendingLocal(oldDelivery, player.getUUID(), 1L))
+                            == QuestRewardDeliveryLedgerStore.RecordOutcome.CREATED,
+                    "could not seed the retired legacy delivery ledger");
+            this.legacyDeliveryBefore = QuestRewardDeliveryLedger.store(server)
                     .save(new CompoundTag(), server.registryAccess());
 
             this.sink = new QuestV2ConsumerGameTests.RecordingSink(server, Map.of(player.getUUID(), player));
@@ -605,6 +620,19 @@ public final class QuestV1RetirementGameTests {
                     legacyHandinStoreAccesses::incrementAndGet);
             QuestHandinLedgerStore.installV2AccessObserverForTesting(
                     v2HandinStoreAccesses::incrementAndGet);
+            QuestRewardDeliveryLedgerStore.installLegacyAccessObserverForTesting(
+                    legacyDeliveryStoreAccesses::incrementAndGet);
+            QuestRewardDeliveryLedgerStore.installV2AccessObserverForTesting(
+                    v2DeliveryStoreAccesses::incrementAndGet);
+            QuestRewardDeliveryReconciler.installPendingFetcher((ignored, owner) ->
+                    CompletableFuture.completedFuture(new QuestRewardDeliveryClient.PendingFetched(
+                            new QuestRewardDeliveryParser.PendingListing(owner, pendingDeliveries()))));
+            QuestRewardDeliveryService.installAcknowledger((ignored, request) ->
+                    CompletableFuture.completedFuture(new QuestRewardDeliveryClient.Acknowledged(
+                            new QuestRewardDeliveryProtocol.AcknowledgementResponse(
+                                    1, request.deliveryUuid(), "acknowledged",
+                                    request.outcome().wireName(), false))));
+            QuestRewardDeliveryService.installClock(() -> deliveryTime);
             observerInstalled = true;
         }
 
@@ -656,7 +684,10 @@ public final class QuestV1RetirementGameTests {
             return observationWrites.get() == 1
                     && QuestV2ObservationOutbox.entriesFor(server, player.getUUID()).isEmpty()
                     && requirement(0).map(QuestV2Models.Requirement::complete).orElse(false)
-                    && journal != null && journal.size() == 1 && objectiveProgress(journal.getFirst()) == 1;
+                    && journal != null && journal.size() == 1 && objectiveProgress(journal.getFirst()) == 1
+                    && player.getInventory().countItem(Items.EMERALD) == 1
+                    && QuestV2RewardDeliveryLedger.find(server, normalReward).map(
+                            row -> row.localState() == QuestRewardDeliveryLocalState.ACKNOWLEDGED).orElse(false);
         }
 
         private void questGiverEffect() {
@@ -680,17 +711,33 @@ public final class QuestV1RetirementGameTests {
         private boolean handinEffectVisible() {
             List<QuestHandinLedgerEntry> rows = QuestV2HandinLedger.store(server).entriesFor(player.getUUID());
             return handinPrepares.get() == 1 && handinResults.get() == 1 && handinInquiries.get() == 1
-                    && rows.size() == 1 && rows.getFirst().localState() == QuestHandinLocalState.CONSUMED
-                    && player.getInventory().countItem(Items.WHEAT) == 0
+                    && rows.size() == 1 && rows.getFirst().localState() == QuestHandinLocalState.REFUNDED
+                    && player.getInventory().countItem(Items.WHEAT) == 2
+                    && PlayerDataStore.handinRemovalRecorded(player, rows.getFirst().handinUuid())
+                    && QuestV2RewardDeliveryLedger.find(server, refundDelivery).map(
+                            row -> row.localState() == QuestRewardDeliveryLocalState.ACKNOWLEDGED).orElse(false)
                     && requirement(1).map(QuestV2Models.Requirement::complete).orElse(false);
         }
 
         private void finish() throws Exception {
             check(handinComplete, "hand-in write did not change the V2 requirement source");
+            check(PlayerDataStore.hasDeliveryProof(player, normalReward)
+                            && PlayerDataStore.hasDeliveryProof(player, refundDelivery),
+                    "retired V2 reward or refund lacks permanent delivery proof");
+            QuestV2Handins.recover(player);
+            check(!PlayerDataStore.handinRemovalRecorded(player,
+                            QuestV2HandinLedger.store(server).entriesFor(player.getUUID()).getFirst().handinUuid()),
+                    "refund removal marker was not reaped after the delivery was applied");
             check(legacyHandinStoreAccesses.get() == 0,
                     "a retired V2 login, periodic recovery, or real hand-in opened the legacy store");
+            check(legacyDeliveryStoreAccesses.get() == 0,
+                    "retired V2 reward or refund opened the legacy delivery store");
+            check(v2DeliveryStoreAccesses.get() > 0,
+                    "retired V2 reward and refund did not use V2 delivery durability");
             QuestHandinLedgerStore.resetLegacyAccessObserverForTesting();
             QuestHandinLedgerStore.resetV2AccessObserverForTesting();
+            QuestRewardDeliveryLedgerStore.resetLegacyAccessObserverForTesting();
+            QuestRewardDeliveryLedgerStore.resetV2AccessObserverForTesting();
             observerInstalled = false;
             check(QuestHandinLedger.store(server).entriesFor(player.getUUID()).stream()
                             .noneMatch(row -> row.v2() != null),
@@ -698,6 +745,9 @@ public final class QuestV1RetirementGameTests {
             check(Arrays.equals(bytes(legacyBefore), bytes(QuestHandinLedger.store(server)
                             .save(new CompoundTag(), server.registryAccess()))),
                     "the real V2 hand-in changed the populated legacy ledger");
+            check(Arrays.equals(bytes(legacyDeliveryBefore), bytes(QuestRewardDeliveryLedger.store(server)
+                            .save(new CompoundTag(), server.registryAccess()))),
+                    "retired V2 reward or refund changed the populated legacy delivery ledger");
             cleanup();
             helper.succeed();
         }
@@ -776,6 +826,28 @@ public final class QuestV1RetirementGameTests {
             return requirements.toString();
         }
 
+        private List<QuestRewardDelivery> pendingDeliveries() {
+            java.util.ArrayList<QuestRewardDelivery> pending = new java.util.ArrayList<>();
+            if (farmingComplete) {
+                pending.add(v2Delivery(normalReward, "node_reward", "minecraft:emerald", 1));
+            }
+            if (handinComplete) {
+                List<QuestHandinLedgerEntry> rows = QuestV2HandinLedger.store(server).entriesFor(player.getUUID());
+                if (!rows.isEmpty()) {
+                    pending.add(v2Delivery(refundDelivery, "handin_refund:" + rows.getFirst().handinUuid(),
+                            "minecraft:wheat", 2));
+                }
+            }
+            return List.copyOf(pending);
+        }
+
+        private QuestRewardDelivery v2Delivery(UUID id, String effect, String item, int count) {
+            return new QuestRewardDelivery(id, 0L, "", "v2:" + RUN + ":"
+                    + "50000000-0000-4000-8000-000000000002:" + effect,
+                    List.of(new QuestRewardDeliveryItem(item, count, false)),
+                    "pending", "2026-12-16T00:00:00Z");
+        }
+
         private String prepare(byte[] body) {
             JsonObject request = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
             JsonObject answer = QuestV2ConsumerGameTests.fixture("handin_envelopes.json")
@@ -794,12 +866,13 @@ public final class QuestV1RetirementGameTests {
             UUID handin = UUID.fromString(request.get("handin_uuid").getAsString());
             QuestHandinLedgerEntry row = QuestV2HandinLedger.find(server, handin).orElseThrow();
             JsonObject answer = QuestV2ConsumerGameTests.fixture("handin_envelopes.json")
-                    .getAsJsonObject("cases").getAsJsonObject("result_consumed")
+                    .getAsJsonObject("cases").getAsJsonObject("result_cancelled_refunded")
                     .getAsJsonObject("response").deepCopy();
             answer.add("handin_uuid", request.get("handin_uuid"));
             answer.add("request_uuid", request.get("request_uuid"));
             answer.addProperty("run_public_id", row.v2().run().toString());
             answer.addProperty("objective_public_id", row.v2().objective().toString());
+            answer.addProperty("refund_delivery_uuid", refundDelivery.toString());
             return answer.toString();
         }
 
@@ -813,10 +886,11 @@ public final class QuestV1RetirementGameTests {
             JsonArray rows = new JsonArray();
             for (var value : answer.getAsJsonArray("handins")) {
                 JsonObject row = value.getAsJsonObject();
-                if (!"consumed".equals(row.get("outcome").getAsString())) continue;
+                if (!"cancelled_refunded".equals(row.get("outcome").getAsString())) continue;
                 row.addProperty("handin_uuid", handin.toString());
                 row.add("required_items", QuestV2HandinProtocol.items(saved.v2().required(), false));
                 row.add("removed_items", QuestV2HandinProtocol.items(saved.proof(), true));
+                row.addProperty("refund_delivery_uuid", refundDelivery.toString());
                 rows.add(row);
             }
             answer.add("handins", rows);
@@ -827,6 +901,7 @@ public final class QuestV1RetirementGameTests {
         private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
             helper.runAfterDelay(1, () -> {
                 try {
+                    deliveryTime += 1_000L;
                     if (ready.get()) next.run();
                     else if (attempts == 0) {
                         cleanup();
@@ -847,8 +922,13 @@ public final class QuestV1RetirementGameTests {
             if (observerInstalled) {
                 QuestHandinLedgerStore.resetLegacyAccessObserverForTesting();
                 QuestHandinLedgerStore.resetV2AccessObserverForTesting();
+                QuestRewardDeliveryLedgerStore.resetLegacyAccessObserverForTesting();
+                QuestRewardDeliveryLedgerStore.resetV2AccessObserverForTesting();
                 observerInstalled = false;
             }
+            QuestRewardDeliveryReconciler.resetPendingFetcher();
+            QuestRewardDeliveryService.resetAcknowledger();
+            QuestRewardDeliveryService.resetClock();
             QuestV2Observations.installClientForTesting(null);
             QuestItemHandinClient.installV2ClientForTesting(null);
             QuestV2Handins.logout(player);
@@ -861,6 +941,13 @@ public final class QuestV1RetirementGameTests {
                 QuestV2ObservationOutbox.remove(server, row.eventUuid());
             }
             QuestHandinLedger.store(server).removeForTesting(legacyRow);
+            QuestRewardDeliveryLedger.store(server).removeForTesting(legacyDelivery);
+            for (UUID delivery : List.of(normalReward, refundDelivery)) {
+                QuestV2RewardDeliveryLedger.store(server).removeForTesting(delivery);
+                QuestRewardDeliveryService.forgetScheduleForTesting(delivery);
+            }
+            QuestRewardDeliveryService.forgetScheduleForTesting(legacyDelivery);
+            QuestRewardDeliveryReconciler.clear(server);
             QuestItemHandinReconciler.clear(server);
             QuestV2Runtime.remove(server);
             if (previousCredentials.isPresent()) {

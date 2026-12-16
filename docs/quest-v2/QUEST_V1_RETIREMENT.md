@@ -9,7 +9,7 @@ quest_v1_retired=true
 The default is `false`, which preserves the existing mixed-mode behaviour. When the value is
 `true`, every player is admitted to QuestV2 without a `quest_v2_players` entry. Quest-giver
 interactions route to QuestV2, and the loader refuses every QuestV1 observer, endpoint, durable
-replay, reward-delivery reconciliation, item-hand-in reconciliation, journal load, and cleanup
+replay, legacy reward-delivery reconciliation, item-hand-in reconciliation, journal load, and cleanup
 pass. A valid `minecraft_server_key` is still required; without it QuestV2 is suspended and the
 server does not fall back to QuestV1.
 
@@ -19,7 +19,12 @@ separate `britannia_quest_v2_observation_outbox` SavedData identity, so their re
 not open or walk `britannia_quest_action_outbox` in retirement mode. Native V2 hand-ins likewise
 use `britannia_quest_v2_item_handins`; compatible login recovery, periodic recovery, and live V2
 hand-ins do not open or modify the legacy `britannia_quest_item_handins` ledger. Retirement also
-creates and deletes no item.
+keeps V2 rewards and hand-in refunds live through the V2 pending/result delivery contract. Only
+canonical V2 transition keys are accepted into the separate
+`britannia_quest_v2_reward_deliveries` ledger; the legacy
+`britannia_quest_reward_deliveries` store is neither opened nor replayed. Enabling retirement
+itself creates and deletes no item; later V2 gameplay may grant its normal rewards or return a
+cancelled hand-in through that V2 delivery path.
 Temporary-stamped items are the objective items whose `britannia_mod:quest_item` stamp contains a
 `quest_trigger_key`: today that includes the magic ring named by a pickup or destroy objective, and
 also any delivery Rails explicitly marked `temporary: true` (using `temporary_item` when Rails did

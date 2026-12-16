@@ -89,10 +89,22 @@ public final class QuestRewardDeliveryClient {
 
     public CompletableFuture<AcknowledgeResult> acknowledge(MinecraftServer server,
                                                             QuestRewardDeliveryProtocol.AcknowledgementRequest request) {
+        return acknowledge(server, request, false);
+    }
+
+    /** The same V2 contract, explicitly authorized for the retired-mode V2 delivery path. */
+    CompletableFuture<AcknowledgeResult> acknowledgeV2(MinecraftServer server,
+                                                       QuestRewardDeliveryProtocol.AcknowledgementRequest request) {
+        return acknowledge(server, request, true);
+    }
+
+    private CompletableFuture<AcknowledgeResult> acknowledge(MinecraftServer server,
+                                                             QuestRewardDeliveryProtocol.AcknowledgementRequest request,
+                                                             boolean v2Path) {
         Optional<ServerCredentials> configured = credentialsProvider.credentials(server);
         if (configured.isEmpty()) return CompletableFuture.completedFuture(new Failure("credentials_unavailable"));
         ServerCredentials credentials = configured.get();
-        if (credentials.questV1Retired()) {
+        if (credentials.questV1Retired() && !v2Path) {
             return CompletableFuture.completedFuture(new Failure("quest_v1_retired"));
         }
         Optional<UUID> serverKey = credentials.minecraftServerKey();
@@ -114,11 +126,21 @@ public final class QuestRewardDeliveryClient {
     }
 
     public CompletableFuture<PendingResult> fetchPending(MinecraftServer server, UUID playerUuid) {
+        return fetchPending(server, playerUuid, false);
+    }
+
+    /** The pending V2 reward/refund listing used after QuestV1 retirement. */
+    CompletableFuture<PendingResult> fetchPendingV2(MinecraftServer server, UUID playerUuid) {
+        return fetchPending(server, playerUuid, true);
+    }
+
+    private CompletableFuture<PendingResult> fetchPending(MinecraftServer server, UUID playerUuid,
+                                                          boolean v2Path) {
         Objects.requireNonNull(playerUuid, "playerUuid");
         Optional<ServerCredentials> configured = credentialsProvider.credentials(server);
         if (configured.isEmpty()) return CompletableFuture.completedFuture(new Failure("credentials_unavailable"));
         ServerCredentials credentials = configured.get();
-        if (credentials.questV1Retired()) {
+        if (credentials.questV1Retired() && !v2Path) {
             return CompletableFuture.completedFuture(new Failure("quest_v1_retired"));
         }
         Optional<UUID> serverKey = credentials.minecraftServerKey();

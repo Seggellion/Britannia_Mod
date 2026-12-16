@@ -10,7 +10,10 @@ import java.util.concurrent.atomic.*;
 import static org.junit.jupiter.api.Assertions.*;
 import com.seggellion.britannia_mod.quest.handin.QuestV2TestWorld;
 import org.junit.jupiter.api.io.TempDir;
+import java.net.URI;
 import java.nio.file.Path;
+import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
+import com.seggellion.britannia_mod.server.auth.ServerCredentials;
 
 class QuestV2DeliveryDiscoveryTest {
     @TempDir Path directory;
@@ -164,6 +167,70 @@ class QuestV2DeliveryDiscoveryTest {
             assertEquals(3, calls.get()); assertTrue(refund.join());
         } finally {
             QuestRewardDeliveryReconciler.clear(server); QuestRewardDeliveryReconciler.resetPendingFetcher(); QuestRewardDeliveryService.resetClock();
+        }
+    }
+
+    @Test void retiredDiscoveryAppliesOnlyCanonicalV2RowsWithoutOpeningLegacyLedger() throws Exception {
+        var world = new QuestV2TestWorld(directory);
+        UUID legacyId = UUID.randomUUID();
+        UUID rewardId = UUID.randomUUID();
+        UUID refundId = UUID.randomUUID();
+        UUID run = UUID.randomUUID();
+        UUID node = UUID.randomUUID();
+        UUID handin = UUID.randomUUID();
+        var legacy = new QuestRewardDelivery(legacyId, 232L, "legacy-state", "legacy:reward",
+                List.of(new QuestRewardDeliveryItem("minecraft:coal", 1, false)),
+                "pending", "2026-12-16T00:00:00Z");
+        var reward = new QuestRewardDelivery(rewardId, 0L, "", "v2:" + run + ":" + node + ":node_reward",
+                List.of(new QuestRewardDeliveryItem("minecraft:emerald", 1, false)),
+                "pending", "2026-12-16T00:00:00Z");
+        var refund = new QuestRewardDelivery(refundId, 0L, "",
+                "v2:" + run + ":" + node + ":handin_refund:" + handin,
+                List.of(new QuestRewardDeliveryItem("minecraft:wheat", 2, false)),
+                "pending", "2026-12-16T00:00:00Z");
+        AtomicInteger legacyAccesses = new AtomicInteger();
+        try {
+            ServerAuthRegistry.installForGameTesting(world.server, ServerCredentials.forGameTesting(
+                    URI.create("http://127.0.0.1:1"), UUID.randomUUID(), "retired-delivery-test",
+                    false, Set.of(), true));
+            assertEquals(QuestRewardDeliveryLedgerStore.RecordOutcome.CREATED,
+                    QuestRewardDeliveryLedger.record(world.server,
+                            QuestRewardDeliveryLedgerEntry.pendingLocal(legacy, world.owner, 1L)));
+            QuestRewardDeliveryLedgerStore.installLegacyAccessObserverForTesting(legacyAccesses::incrementAndGet);
+            QuestRewardDeliveryService.installPlayerSaver(ignored -> {
+                try { world.saveDeliveryPlayer(); } catch (Exception failure) { throw new RuntimeException(failure); }
+            });
+            QuestRewardDeliveryService.installAcknowledger((server, request) ->
+                    CompletableFuture.completedFuture(new QuestRewardDeliveryClient.Acknowledged(
+                            new QuestRewardDeliveryProtocol.AcknowledgementResponse(
+                                    1, request.deliveryUuid(), "acknowledged", request.outcome().wireName(), false))));
+            QuestRewardDeliveryReconciler.installPendingFetcher((server, owner) ->
+                    CompletableFuture.completedFuture(new QuestRewardDeliveryClient.PendingFetched(
+                            new QuestRewardDeliveryParser.PendingListing(owner, List.of(legacy, reward, refund)))));
+
+            CompletableFuture<Boolean> discovery = QuestRewardDeliveryReconciler.discoverPending(world.player);
+            world.drain();
+
+            assertTrue(discovery.join());
+            assertEquals(1, world.player.getInventory().countItem(net.minecraft.world.item.Items.EMERALD));
+            assertEquals(2, world.player.getInventory().countItem(net.minecraft.world.item.Items.WHEAT));
+            assertEquals(0, world.player.getInventory().countItem(net.minecraft.world.item.Items.COAL));
+            assertTrue(QuestV2RewardDeliveryLedger.find(world.server, rewardId).isPresent());
+            assertTrue(QuestV2RewardDeliveryLedger.find(world.server, refundId).isPresent());
+            assertEquals(0, legacyAccesses.get(), "retired V2 discovery opened the legacy delivery ledger");
+        } finally {
+            QuestRewardDeliveryLedgerStore.resetLegacyAccessObserverForTesting();
+            QuestRewardDeliveryReconciler.clear(world.server);
+            QuestRewardDeliveryReconciler.resetPendingFetcher();
+            QuestRewardDeliveryService.resetAcknowledger();
+            QuestRewardDeliveryService.resetPlayerSaver();
+            QuestRewardDeliveryLedger.store(world.server).removeForTesting(legacyId);
+            QuestV2RewardDeliveryLedger.store(world.server).removeForTesting(rewardId);
+            QuestV2RewardDeliveryLedger.store(world.server).removeForTesting(refundId);
+            for (UUID id : List.of(legacyId, rewardId, refundId)) {
+                QuestRewardDeliveryService.forgetScheduleForTesting(id);
+            }
+            ServerAuthRegistry.clear(world.server);
         }
     }
 }

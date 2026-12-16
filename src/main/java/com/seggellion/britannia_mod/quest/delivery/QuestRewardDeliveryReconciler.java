@@ -46,7 +46,9 @@ public final class QuestRewardDeliveryReconciler {
     }
 
     private static final QuestRewardDeliveryClient CLIENT = new QuestRewardDeliveryClient();
-    private static final PendingFetcher DEFAULT_PENDING_FETCHER = CLIENT::fetchPending;
+    private static final PendingFetcher DEFAULT_PENDING_FETCHER = (server, playerUuid) ->
+        QuestV2Feature.legacyRetired(server)
+            ? CLIENT.fetchPendingV2(server, playerUuid) : CLIENT.fetchPending(server, playerUuid);
     private static volatile PendingFetcher pendingFetcher = DEFAULT_PENDING_FETCHER;
 
     private static final Map<MinecraftServer, State> STATES = new ConcurrentHashMap<>();
@@ -93,7 +95,7 @@ public final class QuestRewardDeliveryReconciler {
      * The hand-in caller keeps its durable row open until this future succeeds; login recovers it.
      */
     public static CompletableFuture<Boolean> discoverPending(ServerPlayer player) {
-        if (player == null || QuestV2Feature.legacyRetired(player.server)) {
+        if (player == null || player.server == null) {
             return CompletableFuture.completedFuture(false);
         }
         CompletableFuture<Boolean> completion = new CompletableFuture<>();
@@ -114,15 +116,17 @@ public final class QuestRewardDeliveryReconciler {
 
     /** The periodic pass; called from {@code ServerTickEvent.Post}. */
     public static void tick(MinecraftServer server) {
-        if (server == null || QuestV2Feature.legacyRetired(server)
-                || server.getTickCount() % TICK_INTERVAL != 0) return;
+        if (server == null || server.getTickCount() % TICK_INTERVAL != 0) return;
         State state = state(server);
         long now = QuestRewardDeliveryService.now();
+        boolean v2Path = QuestV2Feature.legacyRetired(server);
 
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             UUID playerUuid = player.getUUID();
             if (state.discovery.containsKey(playerUuid)) fetchPendingAndApply(player);
-            List<QuestRewardDeliveryLedgerEntry> open = QuestRewardDeliveryLedger.openEntriesFor(server, playerUuid);
+            List<QuestRewardDeliveryLedgerEntry> open = v2Path
+                ? QuestV2RewardDeliveryLedger.openEntriesFor(server, playerUuid)
+                : QuestRewardDeliveryLedger.openEntriesFor(server, playerUuid);
             if (open.isEmpty()) {
                 state.inventoryFingerprints.remove(playerUuid);
                 state.lastQueuedRetryAt.remove(playerUuid);
@@ -143,13 +147,13 @@ public final class QuestRewardDeliveryReconciler {
             for (QuestRewardDeliveryLedgerEntry entry : open) {
                 switch (entry.localState()) {
                     case QUEUED -> {
-                        if (queuedDue) QuestRewardDeliveryService.reconcile(player, entry, true);
+                        if (queuedDue) reconcile(player, entry, true, v2Path);
                         else if (entry.acknowledgementOutstanding()
                             && QuestRewardDeliveryService.acknowledgementDue(entry.deliveryUuid(), now)) {
-                            QuestRewardDeliveryService.acknowledge(server, entry.deliveryUuid(), true);
+                            acknowledge(server, entry.deliveryUuid(), true, v2Path);
                         }
                     }
-                    case PENDING_LOCAL, APPLIED -> QuestRewardDeliveryService.reconcile(player, entry, true);
+                    case PENDING_LOCAL, APPLIED -> reconcile(player, entry, true, v2Path);
                     case ACKNOWLEDGED -> { }
                 }
             }
@@ -167,13 +171,23 @@ public final class QuestRewardDeliveryReconciler {
      */
     public static void noteQueued(ServerPlayer player) {
         if (player == null || player.server == null || QuestV2Feature.legacyRetired(player.server)) return;
+        noteQueued(player, false);
+    }
+
+    static void noteV2Queued(ServerPlayer player) {
+        if (player == null || player.server == null) return;
+        noteQueued(player, true);
+    }
+
+    private static void noteQueued(ServerPlayer player, boolean v2Path) {
+        if (v2Path != QuestV2Feature.legacyRetired(player.server)) return;
         State state = state(player.server);
         state.inventoryFingerprints.put(player.getUUID(), inventoryFingerprint(player));
         state.lastQueuedRetryAt.put(player.getUUID(), QuestRewardDeliveryService.now());
     }
 
     public static void forgetPlayer(MinecraftServer server, UUID playerUuid) {
-        if (server == null || playerUuid == null || QuestV2Feature.legacyRetired(server)) return;
+        if (server == null || playerUuid == null) return;
         State state = STATES.get(server);
         if (state == null) return;
         state.sessions.merge(playerUuid, 1L, Long::sum);
@@ -202,11 +216,19 @@ public final class QuestRewardDeliveryReconciler {
      * @param respectSchedule whether an outstanding acknowledgement must wait for its backoff
      */
     private static void sweep(ServerPlayer player, Set<UUID> alreadyVisited, boolean respectSchedule) {
+        sweep(player, alreadyVisited, respectSchedule, false);
+    }
+
+    private static void sweep(ServerPlayer player, Set<UUID> alreadyVisited, boolean respectSchedule,
+                              boolean v2Path) {
         MinecraftServer server = player.server;
         if (server == null) return;
-        for (QuestRewardDeliveryLedgerEntry entry : QuestRewardDeliveryLedger.openEntriesFor(server, player.getUUID())) {
+        List<QuestRewardDeliveryLedgerEntry> open = v2Path
+            ? QuestV2RewardDeliveryLedger.openEntriesFor(server, player.getUUID())
+            : QuestRewardDeliveryLedger.openEntriesFor(server, player.getUUID());
+        for (QuestRewardDeliveryLedgerEntry entry : open) {
             if (alreadyVisited.contains(entry.deliveryUuid())) continue;
-            QuestRewardDeliveryService.reconcile(player, entry, respectSchedule);
+            reconcile(player, entry, respectSchedule, v2Path);
         }
     }
 
@@ -271,6 +293,7 @@ public final class QuestRewardDeliveryReconciler {
                                              QuestRewardDeliveryClient.PendingResult result, Throwable failure) {
         State state = state(server);
         UUID playerUuid = player.getUUID();
+        boolean v2Path = QuestV2Feature.legacyRetired(server);
         state.pendingFetchInFlight.remove(playerUuid);
         if (server.getPlayerList().getPlayer(playerUuid) != player) return false;
 
@@ -286,14 +309,17 @@ public final class QuestRewardDeliveryReconciler {
                 Set<UUID> listed = new HashSet<>();
                 boolean allRecorded = true;
                 for (QuestRewardDelivery delivery : fetched.listing().deliveries()) {
-                    var applied = QuestRewardDeliveryService.apply(player, delivery, QuestRewardDeliveryService.Source.PENDING_LISTING);
+                    if (v2Path && !isV2Delivery(delivery)) continue;
+                    var applied = v2Path
+                        ? QuestRewardDeliveryService.applyV2(player, delivery, QuestRewardDeliveryService.Source.PENDING_LISTING)
+                        : QuestRewardDeliveryService.apply(player, delivery, QuestRewardDeliveryService.Source.PENDING_LISTING);
                     if (applied == QuestRewardDeliveryService.ApplyOutcome.REJECTED
                             || (applied == QuestRewardDeliveryService.ApplyOutcome.UNAVAILABLE
-                            && QuestRewardDeliveryLedger.find(server, delivery.deliveryUuid()).isEmpty())) allRecorded = false;
+                            && find(server, delivery.deliveryUuid(), v2Path).isEmpty())) allRecorded = false;
                     listed.add(delivery.deliveryUuid());
                 }
                 // The refresh's own sweep already gave every open row its immediate attempt.
-                sweep(player, listed, true);
+                sweep(player, listed, true, v2Path);
                 // D-0110 caps the oldest-first listing at 50. A full page says nothing
                 // about a later reward/refund. Keep discovery queued while acknowledgements
                 // drain this page, then fetch again on the existing cooldown.
@@ -328,6 +354,45 @@ public final class QuestRewardDeliveryReconciler {
 
     private static State state(MinecraftServer server) {
         return STATES.computeIfAbsent(server, ignored -> new State());
+    }
+
+    static boolean isV2Delivery(QuestRewardDelivery delivery) {
+        if (delivery == null) return false;
+        String[] fields = delivery.transitionKey().split(":", -1);
+        if (fields.length < 4 || !"v2".equals(fields[0])
+                || !canonicalUuid(fields[1]) || !canonicalUuid(fields[2])) return false;
+        return switch (fields[3]) {
+            case "reward", "node_reward", "quest_reward" -> fields.length == 4;
+            case "handin_refund" -> fields.length == 5 && canonicalUuid(fields[4]);
+            default -> false;
+        };
+    }
+
+    private static boolean canonicalUuid(String value) {
+        try {
+            return UUID.fromString(value).toString().equals(value);
+        } catch (RuntimeException invalid) {
+            return false;
+        }
+    }
+
+    private static java.util.Optional<QuestRewardDeliveryLedgerEntry> find(
+            MinecraftServer server, UUID deliveryUuid, boolean v2Path) {
+        return v2Path
+            ? QuestV2RewardDeliveryLedger.find(server, deliveryUuid)
+            : QuestRewardDeliveryLedger.find(server, deliveryUuid);
+    }
+
+    private static void reconcile(ServerPlayer player, QuestRewardDeliveryLedgerEntry entry,
+                                  boolean respectSchedule, boolean v2Path) {
+        if (v2Path) QuestRewardDeliveryService.reconcileV2(player, entry, respectSchedule);
+        else QuestRewardDeliveryService.reconcile(player, entry, respectSchedule);
+    }
+
+    private static void acknowledge(MinecraftServer server, UUID deliveryUuid,
+                                    boolean respectSchedule, boolean v2Path) {
+        if (v2Path) QuestRewardDeliveryService.acknowledgeV2(server, deliveryUuid, respectSchedule);
+        else QuestRewardDeliveryService.acknowledge(server, deliveryUuid, respectSchedule);
     }
 
     // --- test seams -------------------------------------------------------------------------

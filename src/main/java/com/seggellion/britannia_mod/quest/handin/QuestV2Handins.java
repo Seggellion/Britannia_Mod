@@ -320,13 +320,6 @@ public final class QuestV2Handins {
                 case ABANDONED -> QuestHandinLocalState.ABANDONED;
                 default -> throw new IllegalArgumentException("unsettled action");
             };
-            if (QuestV2Feature.legacyRetired(player.server)) {
-                // Retirement cannot ask the QuestV1 delivery listing to corroborate a native V2
-                // hand-in. The V2 reconcile/result answer above is the authoritative settlement.
-                transition(player, row, "settle_" + action,
-                        current -> current.withMatchedSettlement(state, System.currentTimeMillis()), ledger);
-                return;
-            }
             // Retain the durable recovery row until a listing newer than this outcome succeeds.
             UUID epoch = epoch(player);
             QuestRewardDeliveryReconciler.discoverPending(player).thenAccept(fetched -> {
