@@ -1,10 +1,14 @@
 package com.seggellion.britannia_mod.gametest;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.seggellion.britannia_mod.BritanniaMod;
 import com.seggellion.britannia_mod.event.LegacyQuestRetirementHandler;
 import com.seggellion.britannia_mod.event.QuestEventHandler;
+import com.seggellion.britannia_mod.event.QuestItemHandinReconcilerHandler;
+import com.seggellion.britannia_mod.entity.QuestGiverEntity;
 import com.seggellion.britannia_mod.player.PlayerDataStore;
 import com.seggellion.britannia_mod.quest.ClientQuestEntry;
 import com.seggellion.britannia_mod.quest.QuestCleanupService;
@@ -24,7 +28,10 @@ import com.seggellion.britannia_mod.quest.handin.QuestHandinLedgerEntry;
 import com.seggellion.britannia_mod.quest.handin.QuestHandinLedgerStore;
 import com.seggellion.britannia_mod.quest.handin.QuestHandinRemoval;
 import com.seggellion.britannia_mod.quest.handin.QuestItemHandinReconciler;
+import com.seggellion.britannia_mod.quest.handin.QuestV2HandinLedger;
+import com.seggellion.britannia_mod.quest.handin.QuestV2HandinProtocol;
 import com.seggellion.britannia_mod.quest.handin.QuestV2Handins;
+import com.seggellion.britannia_mod.quest.handin.QuestHandinLocalState;
 import com.seggellion.britannia_mod.quest.network.QuestServerAPI;
 import com.seggellion.britannia_mod.quest.v2.*;
 import com.seggellion.britannia_mod.registry.EntityRegistry;
@@ -55,6 +62,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -520,6 +528,350 @@ public final class QuestV1RetirementGameTests {
             else ServerAuthRegistry.clear(server);
             QuestV2ConsumerGameTests.removePlayers(server, player);
             helper.fail("unsubscribed V2 location setup: " + failure.getMessage());
+        }
+    }
+
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v1_retirement_v2_effects",
+            timeoutTicks = 1200)
+    public static void retiredModeProducesFarmingHandinAndQuestGiverEffectsWithoutLegacyLedgerAccess(
+            GameTestHelper helper) {
+        try {
+            new RetiredGameplayEffectsScenario(helper).start();
+        } catch (Throwable failure) {
+            helper.fail("retired V2 gameplay setup: " + failure.getMessage());
+        }
+    }
+
+    private static final class RetiredGameplayEffectsScenario {
+        private static final UUID RUN = UUID.fromString("40000000-0000-4000-8000-000000000001");
+        private static final UUID RECIPIENT = UUID.fromString("b0000000-0000-4000-8000-000000000001");
+        private static final UUID OFFER_GIVER = UUID.fromString("b0000000-0000-4000-8000-000000000009");
+
+        private final GameTestHelper helper;
+        private final MinecraftServer server;
+        private final ServerPlayer player;
+        private final QuestGiverEntity recipient;
+        private final QuestGiverEntity offerGiver;
+        private final Optional<ServerCredentials> previousCredentials;
+        private final QuestV2Client client;
+        private final QuestV2Loader loader;
+        private final QuestV2ConsumerGameTests.RecordingSink sink;
+        private final AtomicInteger legacyHandinStoreAccesses = new AtomicInteger();
+        private final AtomicInteger v2HandinStoreAccesses = new AtomicInteger();
+        private final AtomicInteger observationWrites = new AtomicInteger();
+        private final AtomicInteger offerReads = new AtomicInteger();
+        private final AtomicInteger handinPrepares = new AtomicInteger();
+        private final AtomicInteger handinResults = new AtomicInteger();
+        private final AtomicInteger handinInquiries = new AtomicInteger();
+        private final UUID legacyRow = UUID.randomUUID();
+        private final CompoundTag legacyBefore;
+        private volatile boolean farmingComplete;
+        private volatile boolean handinComplete;
+        private int v2AccessesAfterLogin;
+        private boolean observerInstalled;
+        private boolean cleaned;
+        private String stage = "completed handshake";
+
+        private RetiredGameplayEffectsScenario(GameTestHelper helper) throws Exception {
+            this.helper = helper;
+            this.server = helper.getLevel().getServer();
+            this.recipient = giver(new BlockPos(1, 1, 1), RECIPIENT);
+            this.offerGiver = giver(new BlockPos(3, 1, 1), OFFER_GIVER);
+            this.player = QuestV2ConsumerGameTests.playerBy(recipient, helper);
+            this.previousCredentials = ServerAuthRegistry.credentials(server);
+
+            QuestHandinLedgerEntry legacy = QuestHandinLedgerEntry.prepared(
+                    legacyRow, player.getUUID(), "232", "retired-v2-effects", "hand_over",
+                    UUID.randomUUID(), 1L);
+            check(QuestHandinLedger.record(server, legacy) == QuestHandinLedgerStore.RecordOutcome.CREATED,
+                    "could not seed the retired legacy hand-in ledger");
+            this.legacyBefore = QuestHandinLedger.store(server)
+                    .save(new CompoundTag(), server.registryAccess());
+
+            this.sink = new QuestV2ConsumerGameTests.RecordingSink(server, Map.of(player.getUUID(), player));
+            this.client = new QuestV2Client(this::exchange);
+            this.loader = QuestV2Loader.forGameTesting(
+                    Files.createTempDirectory("quest-v1-retired-v2-effects-"), client, sink,
+                    (pending, status, reason) -> {}, Set.of(), QuestV2Feature.ServerState.ENABLED, true);
+            sink.loader = loader;
+            QuestV2Runtime.installForGameTesting(server, loader);
+            QuestV2Runtime.setChannelSupportForGameTesting(server, player.getUUID(), true);
+            QuestV2Observations.installClientForTesting(client);
+            QuestItemHandinClient.installV2ClientForTesting(client);
+            ServerAuthRegistry.installForGameTesting(server, ServerCredentials.forGameTesting(
+                    URI.create("http://127.0.0.1:1"), UUID.randomUUID(), "retired-v2-effects",
+                    false, Set.of(), true));
+            QuestHandinLedgerStore.installLegacyAccessObserverForTesting(
+                    legacyHandinStoreAccesses::incrementAndGet);
+            QuestHandinLedgerStore.installV2AccessObserverForTesting(
+                    v2HandinStoreAccesses::incrementAndGet);
+            observerInstalled = true;
+        }
+
+        private QuestGiverEntity giver(BlockPos position, UUID publicId) {
+            QuestGiverEntity giver = helper.spawn(EntityRegistry.QUEST_GIVER.get(), position);
+            giver.setNoAi(true);
+            giver.setWorldNpcPublicId(publicId);
+            giver.setQuestGiverApiId("");
+            giver.setPersonalName("");
+            return giver;
+        }
+
+        private void start() {
+            player.getInventory().clearContent();
+            player.getInventory().add(new ItemStack(Items.WHEAT, 2));
+            QuestV2ConsumerGameTests.productionLogin(player);
+            await(() -> loader.hasLoginSession(player.getUUID())
+                            && !loader.activeRequirements(player.getUUID()).isEmpty(),
+                    this::loginRecovery, 180);
+        }
+
+        private void loginRecovery() {
+            check(loader.cohort(player.getUUID()) == QuestV2Feature.Cohort.RETIRED,
+                    "completed handshake did not admit the unlisted retired player");
+            check(legacyHandinStoreAccesses.get() == 0,
+                    "completed retired login recovery opened the legacy hand-in store");
+            check(v2HandinStoreAccesses.get() > 0,
+                    "completed retired login did not visit the V2 hand-in store");
+            v2AccessesAfterLogin = v2HandinStoreAccesses.get();
+            stage = "periodic V2 recovery";
+            await(() -> server.getTickCount() % QuestItemHandinReconciler.TICK_INTERVAL == 0,
+                    this::periodicRecovery, 40);
+        }
+
+        private void periodicRecovery() {
+            QuestItemHandinReconcilerHandler.onServerTick(new ServerTickEvent.Post(() -> false, server));
+            check(legacyHandinStoreAccesses.get() == 0,
+                    "retired periodic recovery opened the legacy hand-in store");
+            check(v2HandinStoreAccesses.get() > v2AccessesAfterLogin,
+                    "retired periodic recovery did not visit the V2 hand-in store");
+            stage = "farming progress";
+            QuestObjectiveWatcher.onQuestAction(player, QuestAction.CROP_HARVEST,
+                    player.serverLevel(), player.blockPosition(), farmingSubject(player));
+            await(this::farmingEffectVisible, this::questGiverEffect, 180);
+        }
+
+        private boolean farmingEffectVisible() {
+            List<QuestV2Models.Projection> journal = loader.journal(player.getUUID());
+            return observationWrites.get() == 1
+                    && QuestV2ObservationOutbox.entriesFor(server, player.getUUID()).isEmpty()
+                    && requirement(0).map(QuestV2Models.Requirement::complete).orElse(false)
+                    && journal != null && journal.size() == 1 && objectiveProgress(journal.getFirst()) == 1;
+        }
+
+        private void questGiverEffect() {
+            check(farmingComplete, "farming write did not change the V2 requirement source");
+            QuestV2ConsumerGameTests.interact(player, offerGiver, 2321L);
+            stage = "quest-giver offers";
+            await(() -> offerReads.get() == 1 && sink.offerCounts.equals(List.of(2)),
+                    this::handinEffect, 180);
+        }
+
+        private void handinEffect() {
+            check(!sink.offerTokens.isEmpty(), "retired quest-giver interaction installed no V2 offer session");
+            check(player.getInventory().countItem(Items.WHEAT) == 2,
+                    "hand-in fixture did not start with two wheat");
+            check(QuestV2Handins.interact(player, recipient), "retired V2 hand-in did not offer the objective");
+            check(QuestV2Handins.interact(player, recipient), "retired V2 hand-in did not confirm the objective");
+            stage = "hand-in settlement";
+            await(this::handinEffectVisible, this::finish, 240);
+        }
+
+        private boolean handinEffectVisible() {
+            List<QuestHandinLedgerEntry> rows = QuestV2HandinLedger.store(server).entriesFor(player.getUUID());
+            return handinPrepares.get() == 1 && handinResults.get() == 1 && handinInquiries.get() == 1
+                    && rows.size() == 1 && rows.getFirst().localState() == QuestHandinLocalState.CONSUMED
+                    && player.getInventory().countItem(Items.WHEAT) == 0
+                    && requirement(1).map(QuestV2Models.Requirement::complete).orElse(false);
+        }
+
+        private void finish() throws Exception {
+            check(handinComplete, "hand-in write did not change the V2 requirement source");
+            check(legacyHandinStoreAccesses.get() == 0,
+                    "a retired V2 login, periodic recovery, or real hand-in opened the legacy store");
+            QuestHandinLedgerStore.resetLegacyAccessObserverForTesting();
+            QuestHandinLedgerStore.resetV2AccessObserverForTesting();
+            observerInstalled = false;
+            check(QuestHandinLedger.store(server).entriesFor(player.getUUID()).stream()
+                            .noneMatch(row -> row.v2() != null),
+                    "the real V2 hand-in wrote a row into the legacy ledger");
+            check(Arrays.equals(bytes(legacyBefore), bytes(QuestHandinLedger.store(server)
+                            .save(new CompoundTag(), server.registryAccess()))),
+                    "the real V2 hand-in changed the populated legacy ledger");
+            cleanup();
+            helper.succeed();
+        }
+
+        private Optional<QuestV2Models.Requirement> requirement(int index) {
+            List<QuestV2Models.Requirements> requirements = loader.activeRequirements(player.getUUID());
+            if (requirements.size() != 1 || requirements.getFirst().objectives().size() <= index) {
+                return Optional.empty();
+            }
+            return Optional.of(requirements.getFirst().objectives().get(index));
+        }
+
+        private CompletableFuture<QuestV2Client.Response> exchange(MinecraftServer ignored,
+                RailsApiUrlResolver.Endpoint endpoint, Map<String, String> query, byte[] body) {
+            String response;
+            if (endpoint == RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL) {
+                response = journalBody();
+            } else if (endpoint == RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS) {
+                response = requirementsBody();
+            } else if (endpoint == RailsApiUrlResolver.Endpoint.QUEST_V2_OBSERVATIONS) {
+                observationWrites.incrementAndGet();
+                farmingComplete = true;
+                JsonObject request = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+                JsonObject answer = QuestV2ConsumerGameTests.fixture("observation_receipts.json")
+                        .getAsJsonObject("applied").deepCopy();
+                answer.add("run_public_id", request.get("run_public_id"));
+                answer.add("event_uuid", request.get("event_uuid"));
+                answer.add("request_uuid", request.get("request_uuid"));
+                response = answer.toString();
+            } else if (endpoint == RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS) {
+                offerReads.incrementAndGet();
+                check(OFFER_GIVER.toString().equals(query.get("giver_public_id")),
+                        "retired offer read did not name the interacted giver");
+                response = QuestV2ConsumerGameTests.fixture("offers.json").toString();
+            } else if (endpoint == RailsApiUrlResolver.Endpoint.QUEST_V2_HANDINS) {
+                handinPrepares.incrementAndGet();
+                response = prepare(body);
+            } else if (endpoint == RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RESULT) {
+                handinResults.incrementAndGet();
+                handinComplete = true;
+                response = result(body);
+            } else if (endpoint == RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE) {
+                handinInquiries.incrementAndGet();
+                response = inquiry(body);
+            } else {
+                return CompletableFuture.completedFuture(new QuestV2Client.Response(503, new byte[0], null));
+            }
+            return CompletableFuture.completedFuture(new QuestV2Client.Response(
+                    200, response.getBytes(StandardCharsets.UTF_8), null));
+        }
+
+        private String journalBody() {
+            JsonObject page = QuestV2ConsumerGameTests.fixture("journal.json")
+                    .getAsJsonArray("pages").get(0).getAsJsonObject().deepCopy();
+            while (page.getAsJsonArray("runs").size() > 1) page.getAsJsonArray("runs").remove(1);
+            JsonObject objective = page.getAsJsonArray("runs").get(0).getAsJsonObject()
+                    .getAsJsonObject("current_position").getAsJsonArray("objective_groups")
+                    .get(0).getAsJsonObject().getAsJsonArray("objectives").get(0).getAsJsonObject();
+            objective.addProperty("progress", farmingComplete ? 1 : 0);
+            objective.addProperty("target", 1);
+            objective.addProperty("complete", farmingComplete);
+            page.add("next_cursor", JsonNull.INSTANCE);
+            return page.toString();
+        }
+
+        private String requirementsBody() {
+            JsonObject requirements = QuestV2ConsumerGameTests.fixture("requirements.json")
+                    .getAsJsonObject("open").deepCopy();
+            JsonObject action = requirements.getAsJsonArray("objectives").get(0).getAsJsonObject();
+            action.addProperty("quantity", 1);
+            action.addProperty("complete", farmingComplete);
+            if (farmingComplete) action.add("activation_public_id", JsonNull.INSTANCE);
+            JsonObject deliver = requirements.getAsJsonArray("objectives").get(1).getAsJsonObject();
+            deliver.addProperty("complete", handinComplete);
+            if (handinComplete) deliver.add("activation_public_id", JsonNull.INSTANCE);
+            return requirements.toString();
+        }
+
+        private String prepare(byte[] body) {
+            JsonObject request = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject answer = QuestV2ConsumerGameTests.fixture("handin_envelopes.json")
+                    .getAsJsonObject("cases").getAsJsonObject("prepare_applied")
+                    .getAsJsonObject("response").deepCopy();
+            for (String field : List.of("request_uuid", "handin_uuid", "run_public_id", "objective_public_id")) {
+                answer.add(field, request.get(field));
+            }
+            answer.addProperty("activation_public_id", "a0000000-0000-4000-8000-000000000011");
+            answer.getAsJsonArray("required_items").get(0).getAsJsonObject().addProperty("count", 2);
+            return answer.toString();
+        }
+
+        private String result(byte[] body) {
+            JsonObject request = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+            UUID handin = UUID.fromString(request.get("handin_uuid").getAsString());
+            QuestHandinLedgerEntry row = QuestV2HandinLedger.find(server, handin).orElseThrow();
+            JsonObject answer = QuestV2ConsumerGameTests.fixture("handin_envelopes.json")
+                    .getAsJsonObject("cases").getAsJsonObject("result_consumed")
+                    .getAsJsonObject("response").deepCopy();
+            answer.add("handin_uuid", request.get("handin_uuid"));
+            answer.add("request_uuid", request.get("request_uuid"));
+            answer.addProperty("run_public_id", row.v2().run().toString());
+            answer.addProperty("objective_public_id", row.v2().objective().toString());
+            return answer.toString();
+        }
+
+        private String inquiry(byte[] body) {
+            JsonObject request = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+            UUID handin = UUID.fromString(request.getAsJsonArray("handin_uuids").get(0).getAsString());
+            QuestHandinLedgerEntry saved = QuestV2HandinLedger.find(server, handin).orElseThrow();
+            JsonObject answer = QuestV2ConsumerGameTests.fixture("handin_envelopes.json")
+                    .getAsJsonObject("cases").getAsJsonObject("reconcile")
+                    .getAsJsonObject("response").deepCopy();
+            JsonArray rows = new JsonArray();
+            for (var value : answer.getAsJsonArray("handins")) {
+                JsonObject row = value.getAsJsonObject();
+                if (!"consumed".equals(row.get("outcome").getAsString())) continue;
+                row.addProperty("handin_uuid", handin.toString());
+                row.add("required_items", QuestV2HandinProtocol.items(saved.v2().required(), false));
+                row.add("removed_items", QuestV2HandinProtocol.items(saved.proof(), true));
+                rows.add(row);
+            }
+            answer.add("handins", rows);
+            answer.add("request_uuid", request.get("request_uuid"));
+            return answer.toString();
+        }
+
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+            helper.runAfterDelay(1, () -> {
+                try {
+                    if (ready.get()) next.run();
+                    else if (attempts == 0) {
+                        cleanup();
+                        helper.fail("timed out waiting for " + stage);
+                    } else {
+                        await(ready, next, attempts - 1);
+                    }
+                } catch (Throwable failure) {
+                    cleanup();
+                    helper.fail("retired V2 " + stage + ": " + failure.getMessage());
+                }
+            });
+        }
+
+        private void cleanup() {
+            if (cleaned) return;
+            cleaned = true;
+            if (observerInstalled) {
+                QuestHandinLedgerStore.resetLegacyAccessObserverForTesting();
+                QuestHandinLedgerStore.resetV2AccessObserverForTesting();
+                observerInstalled = false;
+            }
+            QuestV2Observations.installClientForTesting(null);
+            QuestItemHandinClient.installV2ClientForTesting(null);
+            QuestV2Handins.logout(player);
+            for (QuestHandinLedgerEntry row : QuestV2HandinLedger.store(server).entriesFor(player.getUUID())) {
+                QuestV2HandinLedger.store(server).removeForTesting(row.handinUuid());
+                PlayerDataStore.forgetHandinRemoval(player, row.handinUuid());
+                QuestItemHandinReconciler.release(server, row.handinUuid());
+            }
+            for (QuestActionOutboxEntry row : QuestV2ObservationOutbox.entriesFor(server, player.getUUID())) {
+                QuestV2ObservationOutbox.remove(server, row.eventUuid());
+            }
+            QuestHandinLedger.store(server).removeForTesting(legacyRow);
+            QuestItemHandinReconciler.clear(server);
+            QuestV2Runtime.remove(server);
+            if (previousCredentials.isPresent()) {
+                ServerAuthRegistry.installForGameTesting(server, previousCredentials.get());
+            } else {
+                ServerAuthRegistry.clear(server);
+            }
+            recipient.discard();
+            offerGiver.discard();
+            QuestV2ConsumerGameTests.removePlayers(server, player);
+            server.overworld().getDataStorage().save();
         }
     }
 

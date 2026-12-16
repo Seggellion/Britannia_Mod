@@ -424,6 +424,10 @@ public final class QuestV2Loader {
         retryDue(server, playerUuid);
         retryRequirements(server, playerUuid);
         refresh(server, playerUuid);
+        if (server != null) {
+            net.minecraft.server.level.ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
+            if (player != null) com.seggellion.britannia_mod.quest.handin.QuestV2Handins.recover(player);
+        }
     }
 
     public void checkHelloTimeout(UUID playerUuid) {

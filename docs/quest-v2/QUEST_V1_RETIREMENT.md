@@ -16,8 +16,10 @@ server does not fall back to QuestV1.
 Retirement deliberately does not migrate, replay, truncate, or delete the legacy SavedData stores
 or player NBT. They remain on disk as rollback evidence. Native V2 farming observations use the
 separate `britannia_quest_v2_observation_outbox` SavedData identity, so their retry scheduler does
-not open or walk `britannia_quest_action_outbox` in retirement mode. Retirement also creates and
-deletes no item.
+not open or walk `britannia_quest_action_outbox` in retirement mode. Native V2 hand-ins likewise
+use `britannia_quest_v2_item_handins`; compatible login recovery, periodic recovery, and live V2
+hand-ins do not open or modify the legacy `britannia_quest_item_handins` ledger. Retirement also
+creates and deletes no item.
 Temporary-stamped items are the objective items whose `britannia_mod:quest_item` stamp contains a
 `quest_trigger_key`: today that includes the magic ring named by a pickup or destroy objective, and
 also any delivery Rails explicitly marked `temporary: true` (using `temporary_item` when Rails did

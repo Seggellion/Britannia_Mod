@@ -194,15 +194,20 @@ public final class QuestItemHandinReconciler {
         MinecraftServer server = player.server;
         QuestHandinLedgerStore store = QuestHandinLedgerStore.get(server);
         if (store.isReadOnlyFutureSchema()) return;
+        QuestHandinLedgerStore v2Store = QuestV2HandinLedger.store(server);
 
         List<QuestHandinLedgerEntry> rows = store.entriesFor(player.getUUID());
         Set<UUID> known = new HashSet<>();
         rows.forEach(entry -> known.add(entry.handinUuid()));
+        v2Store.entriesFor(player.getUUID()).forEach(entry -> known.add(entry.handinUuid()));
 
         adoptOrphanMarkers(player, known, trigger);
         reapSettledMarkers(player, store);
+        reapSettledMarkers(player, v2Store);
 
         QuestV2Handins.recover(player);
+        rows.stream().filter(entry -> entry.v2() != null)
+                .forEach(entry -> QuestV2Handins.recoverLegacyRow(player, entry));
         long now = System.currentTimeMillis();
         int started = 0;
         for (QuestHandinLedgerEntry entry : store.entriesFor(player.getUUID())) {

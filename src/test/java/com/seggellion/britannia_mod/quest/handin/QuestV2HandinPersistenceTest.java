@@ -34,6 +34,21 @@ class QuestV2HandinPersistenceTest {
     @BeforeAll static void bootstrap() { SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); }
     static final class Crash extends Error {}
 
+    @Test void v2LedgerUsesItsOwnSavedDataIdentityWithoutOpeningLegacy() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger legacyAccesses = new java.util.concurrent.atomic.AtomicInteger();
+        QuestHandinLedgerStore.installLegacyAccessObserverForTesting(legacyAccesses::incrementAndGet);
+        try (Rig rig = new Rig(directory)) {
+            rig.prepared();
+            assertEquals(0, legacyAccesses.get());
+            assertTrue(Files.isRegularFile(rig.directory.resolve("data")
+                    .resolve(QuestHandinLedgerStore.V2_DATA_NAME + ".dat")));
+            assertFalse(Files.exists(rig.directory.resolve("data")
+                    .resolve(QuestHandinLedgerStore.DATA_NAME + ".dat")));
+        } finally {
+            QuestHandinLedgerStore.resetLegacyAccessObserverForTesting();
+        }
+    }
+
     @Test void crashBetweenInventoryMutationAndProofRestoresSavedInventoryAndRepairsIntent() throws Exception {
         try (Rig rig = new Rig(directory)) {
             rig.player.getInventory().add(new ItemStack(Items.WHEAT, 3)); rig.savePlayer();
@@ -162,8 +177,8 @@ class QuestV2HandinPersistenceTest {
                 QuestV2HandinRecovery.Action.ABANDONED, QuestV2HandinRecovery.Action.PREPARED, QuestV2HandinRecovery.Action.STRANDED)) {
             for (boolean sameState : List.of(false, true)) try (Rig rig = new Rig(directory)) {
                 var expected = rig.prepared();
-                QuestHandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2));
-                if (sameState) QuestHandinLedger.transition(rig.server, rig.handin, QuestHandinLedgerEntry::withPrepared);
+                QuestV2HandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2));
+                if (sameState) QuestV2HandinLedger.transition(rig.server, rig.handin, QuestHandinLedgerEntry::withPrepared);
                 var newer = rig.row(); settle(rig, expected, action);
                 for (int i = 0; i < 3; i++) { rig.world.drain(); rig.now += 30_000; QuestRewardDeliveryReconciler.tick(rig.server); }
                 rig.world.drain(); assertEquals(newer, rig.row(), action + " sameState=" + sameState);
@@ -175,7 +190,7 @@ class QuestV2HandinPersistenceTest {
         for (boolean marker : List.of(false, true)) try (Rig rig = new Rig(directory)) {
             var row = rig.prepared();
             if (marker) PlayerDataStore.markHandinRemoved(rig.player, new PlayerDataStore.HandinRemovalMarker(rig.handin, row.requestUuid(), 2, row.v2().required()));
-            else QuestHandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2));
+            else QuestV2HandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2));
             var expected = rig.row(); settle(rig, expected, QuestV2HandinRecovery.Action.ABANDONED);
             for (int i = 0; i < 3; i++) { rig.world.drain(); rig.now += 30_000; QuestRewardDeliveryReconciler.tick(rig.server); }
             rig.world.drain(); assertEquals(expected.localState(), rig.row().localState());
@@ -189,13 +204,13 @@ class QuestV2HandinPersistenceTest {
             for (boolean sameState : List.of(false, true)) try (Rig rig = new Rig(directory)) {
             var old = rig.prepared();
             if (sameState) {
-                old = QuestHandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2).withRemovedLocally(3)).orElseThrow();
+                old = QuestV2HandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2).withRemovedLocally(3)).orElseThrow();
                 PlayerDataStore.markHandinRemoved(rig.player, new PlayerDataStore.HandinRemovalMarker(rig.handin, old.requestUuid(), 3, old.proof()));
             }
             var held = new CompletableFuture<QuestV2Client.Response>();
             QuestItemHandinClient.installV2ClientForTesting(new QuestV2Client((server, endpoint, query, body) -> held));
             QuestV2Handins.recover(rig.player);
-            QuestHandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2).withRemovedLocally(3));
+            QuestV2HandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2).withRemovedLocally(3));
             PlayerDataStore.markHandinRemoved(rig.player, new PlayerDataStore.HandinRemovalMarker(rig.handin, old.requestUuid(), 3, old.v2().required()));
             var newer = rig.row();
             var answer = QuestV2HandinLoopbackTest.reconcileFixture(QuestV2HandinRecovery.Outcome.valueOf(outcome.toUpperCase(Locale.ROOT)), old);
@@ -258,7 +273,7 @@ class QuestV2HandinPersistenceTest {
         reap.setAccessible(true);
         for (var state : QuestHandinLocalState.values()) try (Rig rig = new Rig(directory)) {
             var row = rig.prepared();
-            QuestHandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2).withSettled(state, 3));
+            QuestV2HandinLedger.transition(rig.server, rig.handin, r -> r.withRemovalIntent(r.v2().required(), 2).withSettled(state, 3));
             PlayerDataStore.markHandinRemoved(rig.player, new PlayerDataStore.HandinRemovalMarker(rig.handin, row.requestUuid(), 2, row.v2().required()));
             reap.invoke(null, rig.player, rig.store);
             assertTrue(PlayerDataStore.handinRemovalRecorded(rig.player, rig.handin), state.toString());
@@ -285,7 +300,7 @@ class QuestV2HandinPersistenceTest {
             this.directory = Files.createTempDirectory(directory, "rig-");
             world = new QuestV2TestWorld(this.directory); owner = world.owner;
             server = world.server; player = world.player; callbacks = world.callbacks;
-            store = QuestHandinLedger.store(server);
+            store = QuestV2HandinLedger.store(server);
             Path loaderDirectory = Files.createDirectory(this.directory.resolve("v2"));
             Files.createDirectory(loaderDirectory.resolve("modes"));
             Files.writeString(loaderDirectory.resolve("modes/players.log"), owner.toString() + "\n");
@@ -369,7 +384,7 @@ class QuestV2HandinPersistenceTest {
         QuestHandinLedgerEntry prepared() {
             var row = QuestHandinLedgerEntry.preparedV2(owner, new QuestHandinLedgerEntry.V2Binding(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                     List.of(QuestHandinRemoval.literal(0, "minecraft:wheat", 3))), 1);
-            handin = row.handinUuid(); QuestHandinLedger.record(server, row); return row;
+            handin = row.handinUuid(); QuestV2HandinLedger.record(server, row); return row;
         }
         QuestHandinLedgerEntry row() { return store.find(handin).orElseThrow(); }
         void savePlayer() throws Exception { world.savePlayer(); }
@@ -377,7 +392,7 @@ class QuestV2HandinPersistenceTest {
             QuestV2Handins.logout(player); callbacks.clear();
             QuestItemHandinService.afterInventoryMutationForTesting = () -> {};
             QuestV2Handins.afterRemovalForTesting = () -> {};
-            world.reloadStorage(); store = QuestHandinLedger.store(server);
+            world.reloadStorage(); store = QuestV2HandinLedger.store(server);
             world.restorePlayer(); player = world.player;
         }
         boolean inquiryFinished() {
