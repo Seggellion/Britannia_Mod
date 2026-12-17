@@ -88,6 +88,7 @@ public final class QuestV2Loader {
     private final QuestV2Feature.ServerState serverState;
     private final Map<UUID, JournalSnapshot> journals = new HashMap<>();
     private final Map<UUID, Map<UUID, QuestV2Models.Requirements>> requirements = new HashMap<>();
+    private final Map<UUID, Set<UUID>> rowanObservedRuns = new HashMap<>();
     private final Map<UUID, List<Offer>> offers = new HashMap<>();
     private final Map<UUID, Long> offerGenerations = new HashMap<>();
     private final Map<UUID, Long> successfulOfferGenerations = new HashMap<>();
@@ -589,6 +590,7 @@ public final class QuestV2Loader {
         loginSessions.remove(playerUuid);
         journals.remove(playerUuid);
         requirements.remove(playerUuid);
+        rowanObservedRuns.remove(playerUuid);
         journalRefreshInFlight.remove(playerUuid);
         journalRefreshRequested.remove(playerUuid);
         skillGainRefreshes.remove(playerUuid);
@@ -811,13 +813,39 @@ public final class QuestV2Loader {
                     scheduleJournalRetry(playerUuid);
                     return CompletableFuture.completedFuture(false);
                 }
+                List<QuestV2Models.Projection> acceptedRowan = new ArrayList<>();
+                List<QuestV2Models.Projection> refreshedRowan = new ArrayList<>();
                 synchronized (this) {
                     if (!sessionApplies(playerUuid, epoch)) return CompletableFuture.completedFuture(false);
                     if (sessionBound || modes.contains(playerUuid)) {
+                        boolean journalWasInstalled = journals.containsKey(playerUuid);
+                        Set<UUID> observed = rowanObservedRuns.computeIfAbsent(playerUuid,
+                                ignored -> new HashSet<>());
+                        Set<UUID> visibleRuns = visible.stream().map(QuestV2Models.Projection::runPublicId)
+                                .collect(java.util.stream.Collectors.toSet());
+                        observed.retainAll(visibleRuns);
+                        for (QuestV2Models.Projection projection : visible) {
+                            if (com.seggellion.britannia_mod.quest.RowanQuestlineHooks
+                                    .stageKeyFromV2Projection(projection) == null) continue;
+                            boolean newlyObserved = observed.add(projection.runPublicId());
+                            if (newlyObserved && journalWasInstalled) {
+                                acceptedRowan.add(projection);
+                            } else {
+                                refreshedRowan.add(projection);
+                            }
+                        }
                         sink.journal(playerUuid, clientJournal);
                         journals.put(playerUuid, new JournalSnapshot(epoch, visible));
                         com.seggellion.britannia_mod.quest.handin.QuestV2Handins.requirementsChanged(server, playerUuid);
                     }
+                }
+                net.minecraft.server.level.ServerPlayer player = server == null
+                        ? null : server.getPlayerList().getPlayer(playerUuid);
+                if (player != null) {
+                    acceptedRowan.forEach(projection -> com.seggellion.britannia_mod.quest.RowanQuestlineHooks
+                            .onV2StageAccepted(player, projection));
+                    refreshedRowan.forEach(projection -> com.seggellion.britannia_mod.quest.RowanQuestlineHooks
+                            .onV2StageRefreshed(player, projection));
                 }
                 return CompletableFuture.completedFuture(true);
             }, completionExecutor(server));

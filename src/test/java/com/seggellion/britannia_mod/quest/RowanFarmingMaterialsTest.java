@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -124,6 +125,26 @@ class RowanFarmingMaterialsTest {
         assertFalse(RowanQuestlineHooks.expeditesDung("rowan_farming_2"));
         assertFalse(RowanQuestlineHooks.expeditesDung("rowan_farming_3"));
         assertFalse(RowanQuestlineHooks.expeditesDung(null));
+    }
+
+    @Test
+    void recreatedV2TitlesMapOnlyTheFiveAuthoredStagesToLegacyBehaviorKeys() {
+        List<String> titles = List.of(
+                "From Soil to Supper (1 of 5): Shovel Dung",
+                "From Soil to Supper (2 of 5): Shovel Dirt",
+                "From Soil to Supper (3 of 5): Fill the Water Bucket",
+                "From Soil to Supper (4 of 5): Mix Fertilized Dirt",
+                "From Soil to Supper (5 of 5): Plant and Harvest");
+        for (int stage = 1; stage <= titles.size(); stage++) {
+            assertEquals("rowan_farming_" + stage, RowanQuestlineHooks.stageKeyFromV2Title(
+                    titles.get(stage - 1)));
+        }
+        assertNull(RowanQuestlineHooks.stageKeyFromV2Title("From Soil to Supper"));
+        assertNull(RowanQuestlineHooks.stageKeyFromV2Title(
+                "Another quest (1 of 5): must not inherit Rowan behavior"));
+        assertNull(RowanQuestlineHooks.stageKeyFromV2Title(
+                "From Soil to Supper (6 of 5): impossible stage"));
+        assertNull(RowanQuestlineHooks.stageKeyFromV2Title(null));
     }
 
     @Test
