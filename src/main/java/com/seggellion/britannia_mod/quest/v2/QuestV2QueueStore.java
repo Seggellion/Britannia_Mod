@@ -138,6 +138,22 @@ public final class QuestV2QueueStore {
         return pending.stream().anyMatch(item -> item.playerUuid().equals(player));
     }
 
+    public synchronized boolean hasPendingRowanAcceptance(UUID player, UUID questDefinitionPublicId) {
+        for (Pending item : pending) {
+            if (!item.playerUuid().equals(player) || item.kind() != Kind.ACCEPTANCE
+                    || item.rowanGiver() == null) continue;
+            try {
+                JsonObject body = QuestV2StrictJson.read(item.body()).getAsJsonObject();
+                if (QuestV2StrictJson.canonicalUuid(body.get("quest_definition_public_id").getAsString())
+                        .equals(questDefinitionPublicId)) return true;
+            } catch (RuntimeException malformed) {
+                // A Rowan acceptance that cannot be correlated must fail closed until queue recovery handles it.
+                return true;
+            }
+        }
+        return false;
+    }
+
     public synchronized void retryLater(UUID localId, long now) throws IOException {
         for (int i = 0; i < pending.size(); i++) if (pending.get(i).localId().equals(localId)) {
             Pending retried = pending.get(i).afterFailure(now);

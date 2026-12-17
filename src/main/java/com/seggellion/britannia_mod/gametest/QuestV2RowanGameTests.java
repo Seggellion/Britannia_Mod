@@ -66,6 +66,10 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -139,6 +143,7 @@ public final class QuestV2RowanGameTests {
         private final Map<UUID, PlayerState> states = new HashMap<>();
         private final RowanSink sink;
         private final QuestV2Client client;
+        private final MutableClock loaderClock = new MutableClock(System.currentTimeMillis());
         private QuestV2Loader loader;
         private final Path durableDirectory;
         private final Map<UUID, Integer> acknowledgements = new HashMap<>();
@@ -151,6 +156,9 @@ public final class QuestV2RowanGameTests {
         private QuestV2Client.Response delayedFirstAcceptanceResponse;
         private boolean firstJournalHeld;
         private boolean firstAcceptanceHeld;
+        private boolean futureBackoffGateObserved;
+        private int firstBackoffJournalReads;
+        private int acceptanceReplayCalls;
         private boolean cleaned;
         private String waitingFor = "both v2 logins";
         private int firstStage = 1;
@@ -175,7 +183,7 @@ public final class QuestV2RowanGameTests {
             this.durableDirectory = Files.createTempDirectory("quest-v2-rowan-");
             this.loader = QuestV2Loader.forGameTesting(durableDirectory,
                     client, sink, (pending, status, reason) -> {}, Set.of(),
-                    QuestV2Feature.ServerState.ENABLED, true);
+                    QuestV2Feature.ServerState.ENABLED, true, loaderClock);
 
             QuestV2Runtime.installForGameTesting(server, loader);
             QuestV2Runtime.setChannelSupportForGameTesting(server, first.getUUID(), true);
@@ -254,6 +262,7 @@ public final class QuestV2RowanGameTests {
             }
             waitingFor = "stage " + stage + " acceptance for " + player.getUUID();
             await(() -> state(player).activeStage == stage && activeRequirements(player, stage)
+                    && (player != first || stage != 1 || futureBackoffGateObserved)
                     && loader.journal(player.getUUID()) != null, () -> {
                 assertAuthoredJournal(player, stage);
                 if (player == first && stage == 1) {
@@ -261,6 +270,8 @@ public final class QuestV2RowanGameTests {
                             new ChunkPos(acceptedGiverPosition), WildResourceEntries.DUNG);
                     check(scheduled < dungExpediteSentinel,
                             "restarted acceptance did not expedite dung at its unavailable original Rowan giver");
+                    check(acceptanceReplayCalls == 1 && loader.queue().all().isEmpty(),
+                            "the backed-off Rowan acceptance did not replay and retire exactly once");
                     rowan = spawnRowan();
                     first.teleportTo(rowan.getX() + 1.0D, rowan.getY(), rowan.getZ() + 1.0D);
                 }
@@ -274,7 +285,7 @@ public final class QuestV2RowanGameTests {
                 } else {
                     beginFirstActions();
                 }
-            }, 240);
+            }, player == first && stage == 1 ? 1200 : 240);
         }
 
         private void restartFirstAcceptance() {
@@ -283,7 +294,7 @@ public final class QuestV2RowanGameTests {
                         "the accepted Rowan giver was still available after removal");
                 QuestV2Loader restarted = QuestV2Loader.forGameTesting(durableDirectory,
                         client, sink, (pending, status, reason) -> {}, Set.of(),
-                        QuestV2Feature.ServerState.ENABLED, true);
+                        QuestV2Feature.ServerState.ENABLED, true, loaderClock);
                 check(restarted.queue().all().size() == 1,
                         "the Rowan acceptance did not survive the loader restart");
                 var durable = restarted.queue().all().getFirst();
@@ -294,10 +305,33 @@ public final class QuestV2RowanGameTests {
                                 && durable.rowanGiver().y() == acceptedGiverPosition.getY()
                                 && durable.rowanGiver().z() == acceptedGiverPosition.getZ(),
                         "the durable Rowan acceptance lost its giver dimension or position");
+                long backoffStarted = loaderClock.millis();
+                restarted.queue().retryLater(durable.localId(), backoffStarted);
+                restarted.queue().retryLater(durable.localId(), backoffStarted);
+                durable = restarted.queue().all().getFirst();
+                check(durable.attempts() == 2 && durable.nextAttemptEpochMillis() > backoffStarted,
+                        "the restarted Rowan acceptance was not durably backed off into the future");
                 loader = restarted;
                 QuestV2Runtime.installForGameTesting(server, restarted);
                 QuestV2Runtime.setChannelSupportForGameTesting(server, first.getUUID(), true);
                 QuestV2ConsumerGameTests.productionLogin(first);
+                waitingFor = "future-backoff Rowan journal gate";
+                await(() -> firstBackoffJournalReads > 0, () -> {
+                    var queued = loader.queue().all().getFirst();
+                    check(queued.nextAttemptEpochMillis() > loaderClock.millis(),
+                            "the Rowan retry became due before its backoff gate was observed");
+                    check(acceptanceReplayCalls == 0,
+                            "the backed-off Rowan acceptance replayed before its due time");
+                    check(loader.journal(first.getUUID()) == null,
+                            "the backed-off Rowan acceptance was installed as an ordinary refresh");
+                    long scheduled = WildResourceSavedData.get(helper.getLevel()).nextAttempt(
+                            new ChunkPos(acceptedGiverPosition), WildResourceEntries.DUNG);
+                    check(scheduled == dungExpediteSentinel,
+                            "Rowan dung expedite ran before the backed-off acceptance replay succeeded");
+                    futureBackoffGateObserved = true;
+                    loaderClock.advanceMillis(10_000L);
+                    loader.maintain(server, first.getUUID());
+                }, 600);
             } catch (Throwable failure) {
                 fail(failure);
             }
@@ -564,7 +598,10 @@ public final class QuestV2RowanGameTests {
                         UUID replayIdentity = UUID.fromString(
                                 request.get("acceptance_replay_identity").getAsString());
                         QuestV2Client.Response replayed = acceptanceReplays.get(replayIdentity);
-                        if (replayed != null) return CompletableFuture.completedFuture(replayed);
+                        if (replayed != null) {
+                            acceptanceReplayCalls++;
+                            return CompletableFuture.completedFuture(replayed);
+                        }
                         PlayerState state = states.get(UUID.fromString(request.get("player_uuid").getAsString()));
                         int stage = stageForDefinition(UUID.fromString(
                                 request.get("quest_definition_public_id").getAsString()));
@@ -601,6 +638,9 @@ public final class QuestV2RowanGameTests {
                         if (playerUuid.equals(first.getUUID()) && !firstJournalHeld) {
                             firstJournalHeld = true;
                             return initialFirstJournal;
+                        }
+                        if (playerUuid.equals(first.getUUID()) && state(first).activeStage == 1) {
+                            firstBackoffJournalReads++;
                         }
                         response = journalBody(states.get(playerUuid));
                     }
@@ -1018,6 +1058,16 @@ public final class QuestV2RowanGameTests {
 
     @FunctionalInterface
     private interface ThrowingRunnable { void run() throws Exception; }
+
+    private static final class MutableClock extends Clock {
+        private volatile long millis;
+
+        private MutableClock(long millis) { this.millis = millis; }
+        private void advanceMillis(long delta) { millis += delta; }
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+        @Override public Instant instant() { return Instant.ofEpochMilli(millis); }
+    }
 
     private static void check(boolean condition, String message) {
         if (!condition) throw new GameTestAssertException(message);

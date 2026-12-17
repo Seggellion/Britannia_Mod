@@ -190,7 +190,16 @@ public final class QuestV2Loader {
                                                QueueRemovalLogger removalLogger, Set<UUID> listedPlayers,
                                                QuestV2Feature.ServerState serverState,
                                                boolean allPlayersV2) throws IOException {
-        return new QuestV2Loader(durableDirectory, client, sink, Clock.systemUTC(), removalLogger,
+        return forGameTesting(durableDirectory, client, sink, removalLogger, listedPlayers,
+                serverState, allPlayersV2, Clock.systemUTC());
+    }
+
+    /** GameTest seam with a controllable clock for durable retry boundaries. */
+    public static QuestV2Loader forGameTesting(Path durableDirectory, QuestV2Client client, ClientSink sink,
+                                               QueueRemovalLogger removalLogger, Set<UUID> listedPlayers,
+                                               QuestV2Feature.ServerState serverState,
+                                               boolean allPlayersV2, Clock clock) throws IOException {
+        return new QuestV2Loader(durableDirectory, client, sink, clock, removalLogger,
                 true, listedPlayers, serverState, allPlayersV2, null, null,
                 QuestV2Loader::logDroppedAcceptance, QuestV2DurablePaths.realOperations());
     }
@@ -829,6 +838,14 @@ public final class QuestV2Loader {
                 byte[] clientJournal = QuestV2Protocol.clientJournal(visible);
                 if (!fitsClientFraming(clientJournal)) {
                     LOGGER.warn("Quest v2 journal rejected player={} reason=response_too_large", playerUuid);
+                    return CompletableFuture.completedFuture(false);
+                }
+                boolean awaitingRowanAcceptance = visible.stream().anyMatch(projection ->
+                        rowanAcceptances.find(playerUuid, projection.runPublicId()) == null
+                                && queue.hasPendingRowanAcceptance(
+                                        playerUuid, projection.questDefinitionPublicId()));
+                if (awaitingRowanAcceptance) {
+                    scheduleJournalRetry(playerUuid);
                     return CompletableFuture.completedFuture(false);
                 }
                 if (hasUncommittedSuccessfulTerminal(playerUuid)) {
