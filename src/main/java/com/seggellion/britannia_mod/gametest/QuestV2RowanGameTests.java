@@ -65,6 +65,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -98,6 +99,7 @@ public final class QuestV2RowanGameTests {
     private static final class RowanScenario {
         private static final UUID ROWAN_PUBLIC_ID =
                 UUID.fromString("b0000000-0000-4000-8000-000000000233");
+        private static final BlockPos ROWAN_TEST_POSITION = new BlockPos(1, 1, 1);
         private static final String[] TITLES = {
                 "",
                 "From Soil to Supper (1 of 5): Shovel Dung",
@@ -130,15 +132,17 @@ public final class QuestV2RowanGameTests {
 
         private final GameTestHelper helper;
         private final MinecraftServer server;
-        private final QuestGiverEntity rowan;
+        private QuestGiverEntity rowan;
         private final ServerPlayer first;
         private final ServerPlayer second;
         private final Optional<ServerCredentials> previousCredentials;
         private final Map<UUID, PlayerState> states = new HashMap<>();
         private final RowanSink sink;
         private final QuestV2Client client;
-        private final QuestV2Loader loader;
+        private QuestV2Loader loader;
+        private final Path durableDirectory;
         private final Map<UUID, Integer> acknowledgements = new HashMap<>();
+        private final Map<UUID, QuestV2Client.Response> acceptanceReplays = new HashMap<>();
         private final Map<ChunkPos, Long> originalDungSchedule = new HashMap<>();
         private final AtomicInteger legacyActionRequests = new AtomicInteger();
         private final AtomicInteger legacyReissueRequests = new AtomicInteger();
@@ -152,15 +156,13 @@ public final class QuestV2RowanGameTests {
         private int firstStage = 1;
         private int firstAction;
         private long dungExpediteSentinel;
+        private BlockPos acceptedGiverPosition;
+        private UUID unavailableGiverUuid;
 
         RowanScenario(GameTestHelper helper) throws Exception {
             this.helper = helper;
             this.server = helper.getLevel().getServer();
-            this.rowan = helper.spawn(EntityRegistry.QUEST_GIVER.get(), new BlockPos(1, 1, 1));
-            rowan.setNoAi(true);
-            rowan.setQuestGiverApiId(QuestGiverSpawnBlockEntity.ROWAN_ARCHETYPE);
-            rowan.setPersonalName("Rowan");
-            rowan.setWorldNpcPublicId(ROWAN_PUBLIC_ID);
+            this.rowan = spawnRowan();
             rememberDungSchedule();
             this.first = QuestV2ConsumerGameTests.playerBy(rowan, helper);
             this.second = helper.makeMockServerPlayerInLevel();
@@ -170,7 +172,8 @@ public final class QuestV2RowanGameTests {
             this.previousCredentials = ServerAuthRegistry.credentials(server);
             this.sink = new RowanSink();
             this.client = new QuestV2Client(this::exchange);
-            this.loader = QuestV2Loader.forGameTesting(Files.createTempDirectory("quest-v2-rowan-"),
+            this.durableDirectory = Files.createTempDirectory("quest-v2-rowan-");
+            this.loader = QuestV2Loader.forGameTesting(durableDirectory,
                     client, sink, (pending, status, reason) -> {}, Set.of(),
                     QuestV2Feature.ServerState.ENABLED, true);
 
@@ -243,7 +246,11 @@ public final class QuestV2RowanGameTests {
                 first.teleportTo(rowan.getX() + 160.0D, rowan.getY(), rowan.getZ());
                 check(first.distanceToSqr(rowan) > 64.0D,
                         "the player did not move away from Rowan during delayed acceptance");
-                helper.runAfterDelay(2, this::releaseDelayedFirstAcceptance);
+                acceptedGiverPosition = rowan.blockPosition();
+                unavailableGiverUuid = rowan.getUUID();
+                QuestV2Runtime.logout(first);
+                rowan.discard();
+                helper.runAfterDelay(2, this::restartFirstAcceptance);
             }
             waitingFor = "stage " + stage + " acceptance for " + player.getUUID();
             await(() -> state(player).activeStage == stage && activeRequirements(player, stage)
@@ -251,9 +258,10 @@ public final class QuestV2RowanGameTests {
                 assertAuthoredJournal(player, stage);
                 if (player == first && stage == 1) {
                     long scheduled = WildResourceSavedData.get(helper.getLevel()).nextAttempt(
-                            new ChunkPos(rowan.blockPosition()), WildResourceEntries.DUNG);
+                            new ChunkPos(acceptedGiverPosition), WildResourceEntries.DUNG);
                     check(scheduled < dungExpediteSentinel,
-                            "fresh-session acceptance did not expedite dung at its original Rowan giver");
+                            "restarted acceptance did not expedite dung at its unavailable original Rowan giver");
+                    rowan = spawnRowan();
                     first.teleportTo(rowan.getX() + 1.0D, rowan.getY(), rowan.getZ() + 1.0D);
                 }
                 if (player == first && stage >= 4) assertMaterialGuidance(player, stage);
@@ -269,27 +277,39 @@ public final class QuestV2RowanGameTests {
             }, 240);
         }
 
-        private void releaseDelayedFirstAcceptance() {
+        private void restartFirstAcceptance() {
             try {
-                check(loader.journal(first.getUUID()) == null,
-                        "the first successful journal arrived before delayed acceptance completed");
-                check(delayedFirstAcceptance.complete(delayedFirstAcceptanceResponse),
-                        "the delayed Rowan acceptance was already completed");
-                helper.runAfterDelay(2, this::releaseInitialFirstJournal);
+                check(helper.getLevel().getEntity(unavailableGiverUuid) == null,
+                        "the accepted Rowan giver was still available after removal");
+                QuestV2Loader restarted = QuestV2Loader.forGameTesting(durableDirectory,
+                        client, sink, (pending, status, reason) -> {}, Set.of(),
+                        QuestV2Feature.ServerState.ENABLED, true);
+                check(restarted.queue().all().size() == 1,
+                        "the Rowan acceptance did not survive the loader restart");
+                var durable = restarted.queue().all().getFirst();
+                check(durable.rowanGiver() != null
+                                && durable.rowanGiver().dimension().equals(
+                                        helper.getLevel().dimension().location().toString())
+                                && durable.rowanGiver().x() == acceptedGiverPosition.getX()
+                                && durable.rowanGiver().y() == acceptedGiverPosition.getY()
+                                && durable.rowanGiver().z() == acceptedGiverPosition.getZ(),
+                        "the durable Rowan acceptance lost its giver dimension or position");
+                loader = restarted;
+                QuestV2Runtime.installForGameTesting(server, restarted);
+                QuestV2Runtime.setChannelSupportForGameTesting(server, first.getUUID(), true);
+                QuestV2ConsumerGameTests.productionLogin(first);
             } catch (Throwable failure) {
                 fail(failure);
             }
         }
 
-        private void releaseInitialFirstJournal() {
-            try {
-                check(loader.journal(first.getUUID()) == null,
-                        "a different journal completed before the held initial journal");
-                check(initialFirstJournal.complete(response(200, journalBody(state(first)))),
-                        "the held initial journal was already completed");
-            } catch (Throwable failure) {
-                fail(failure);
-            }
+        private QuestGiverEntity spawnRowan() {
+            QuestGiverEntity spawned = helper.spawn(EntityRegistry.QUEST_GIVER.get(), ROWAN_TEST_POSITION);
+            spawned.setNoAi(true);
+            spawned.setQuestGiverApiId(QuestGiverSpawnBlockEntity.ROWAN_ARCHETYPE);
+            spawned.setPersonalName("Rowan");
+            spawned.setWorldNpcPublicId(ROWAN_PUBLIC_ID);
+            return spawned;
         }
 
         private void beginFirstStage() throws Exception {
@@ -541,6 +561,10 @@ public final class QuestV2RowanGameTests {
                     }
                     case QUEST_V2_ACCEPTANCES -> {
                         JsonObject request = json(body);
+                        UUID replayIdentity = UUID.fromString(
+                                request.get("acceptance_replay_identity").getAsString());
+                        QuestV2Client.Response replayed = acceptanceReplays.get(replayIdentity);
+                        if (replayed != null) return CompletableFuture.completedFuture(replayed);
                         PlayerState state = states.get(UUID.fromString(request.get("player_uuid").getAsString()));
                         int stage = stageForDefinition(UUID.fromString(
                                 request.get("quest_definition_public_id").getAsString()));
@@ -562,10 +586,12 @@ public final class QuestV2RowanGameTests {
                             answer.addProperty("quest_publication_public_id", publication(stage).toString());
                             answer.add("acceptance_replay_identity", request.get("acceptance_replay_identity"));
                             response = answer.toString();
+                            QuestV2Client.Response accepted = response(200, response);
+                            acceptanceReplays.put(replayIdentity, accepted);
                             if (state.playerUuid.equals(first.getUUID()) && stage == 1
                                     && !firstAcceptanceHeld) {
                                 firstAcceptanceHeld = true;
-                                delayedFirstAcceptanceResponse = response(200, response);
+                                delayedFirstAcceptanceResponse = accepted;
                                 return delayedFirstAcceptance;
                             }
                         }

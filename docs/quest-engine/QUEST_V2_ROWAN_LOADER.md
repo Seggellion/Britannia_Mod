@@ -8,13 +8,15 @@ back to Rowan's legacy `origin_npc` string and does not send a QuestV1 request.
 The five authored stages remain, in order, `rowan_farming_1` through `rowan_farming_5`. The v2
 client projection intentionally omits authoring keys, so local-only Rowan behavior recognizes the
 exact authored title form `From Soil to Supper (n of 5): ...`. A successful Rowan acceptance is
-tracked by its returned run UUID until a strictly validated v2 journal installs that run. This is
-independent of whether a prior journal exists, so an acceptance racing the login journal still
-performs Rowan's accept-time behavior exactly once. The offer session also carries the interacted
-Rowan entity UUID through acceptance completion, keeping the dung schedule centred on that giver
-if the player moves while the request or its retries are in flight. Later journal refreshes repeat
-only the throttled material guidance. A reconnect to an already-active run does not replay the
-accept-time expedite.
+tracked durably by its returned run UUID until a strictly validated v2 journal installs that run
+and the local accept hook completes. The queued acceptance stores the interacted Rowan's dimension
+and block position, then promotes that location to a durable hook-pending store before retiring the
+acceptance. This is independent of login epochs and loader lifetime: a disconnect, process restart,
+or login-journal race cannot reclassify the newly accepted run as an ordinary refresh. Dung
+scheduling remains centred on the accepted giver's original dimension and position even if its
+entity or chunk is unavailable when a retry completes. Later journal refreshes repeat only the
+throttled material guidance. A reconnect to an already-active run with no pending accept hook does
+not replay the accept-time expedite.
 
 Farming progress has no Rowan-specific transport. These server-observed action keys use the
 existing durable QuestV2 observation outbox:

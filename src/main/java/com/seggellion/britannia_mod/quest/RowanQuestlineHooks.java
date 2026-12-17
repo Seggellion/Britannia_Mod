@@ -110,9 +110,24 @@ public final class RowanQuestlineHooks {
      * Nothing here invokes a quest endpoint: the run and its text have already been validated by
      * the v2 loader, while dung scheduling and guidance are local game behavior.
      */
-    public static void onV2StageAccepted(ServerPlayer player, QuestV2Models.Projection projection,
-                                         @Nullable UUID questGiverUuid) {
-        onStageAccepted(player, stageKeyFromV2Projection(projection), questGiverUuid);
+    public static boolean onV2StageAccepted(ServerPlayer player, QuestV2Models.Projection projection,
+                                            String giverDimension, int giverX, int giverY, int giverZ) {
+        String questKey = stageKeyFromV2Projection(projection);
+        if (player == null || questKey == null) return true;
+        if (expeditesDung(questKey)) {
+            ServerLevel giverLevel = level(player, giverDimension);
+            if (giverLevel == null) {
+                LOGGER.warn("event=rowan_dung_schedule_deferred player_uuid={} quest_key={} dimension={}",
+                        player.getStringUUID(), questKey, giverDimension);
+                return false;
+            }
+            int expedited = WildResourceQuestScheduling.expediteDungNear(
+                    giverLevel, new BlockPos(giverX, giverY, giverZ));
+            LOGGER.info("event=rowan_dung_schedule_expedited player_uuid={} quest_key={} chunks={}",
+                    player.getStringUUID(), questKey, expedited);
+        }
+        sendMaterialGuidance(player, questKey);
+        return true;
     }
 
     /** Repeats only the legacy journal-refresh guidance for an already-active v2 stage. */
@@ -232,5 +247,15 @@ public final class RowanQuestlineHooks {
                 .orElse(null);
         if (rowan != null) return rowan.blockPosition();
         return player.blockPosition();
+    }
+
+    @Nullable
+    private static ServerLevel level(ServerPlayer player, String dimension) {
+        ResourceLocation dimensionId = ResourceLocation.tryParse(dimension);
+        if (dimensionId == null || player.getServer() == null) return null;
+        for (ServerLevel level : player.getServer().getAllLevels()) {
+            if (dimensionId.equals(level.dimension().location())) return level;
+        }
+        return null;
     }
 }
