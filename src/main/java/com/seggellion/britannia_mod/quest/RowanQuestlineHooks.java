@@ -110,8 +110,9 @@ public final class RowanQuestlineHooks {
      * Nothing here invokes a quest endpoint: the run and its text have already been validated by
      * the v2 loader, while dung scheduling and guidance are local game behavior.
      */
-    public static void onV2StageAccepted(ServerPlayer player, QuestV2Models.Projection projection) {
-        onStageAccepted(player, stageKeyFromV2Projection(projection), null);
+    public static void onV2StageAccepted(ServerPlayer player, QuestV2Models.Projection projection,
+                                         @Nullable UUID questGiverUuid) {
+        onStageAccepted(player, stageKeyFromV2Projection(projection), questGiverUuid);
     }
 
     /** Repeats only the legacy journal-refresh guidance for an already-active v2 stage. */

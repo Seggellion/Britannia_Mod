@@ -170,7 +170,7 @@ public final class QuestV2Runtime {
         }
         Entity entity = player.serverLevel().getEntity(giverUuid);
         UUID giverPublicId = entity instanceof QuestGiverEntity giver ? giver.getWorldNpcPublicId() : null;
-        return loader.interact(server, player.getUUID(), giverPublicId,
+        return loader.interact(server, player.getUUID(), giverPublicId, giverUuid,
                 () -> giverPublicId != null && validGiver(player, giverUuid, giverPublicId));
     }
 

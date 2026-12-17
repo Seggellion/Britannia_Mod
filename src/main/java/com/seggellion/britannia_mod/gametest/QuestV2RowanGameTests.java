@@ -142,6 +142,11 @@ public final class QuestV2RowanGameTests {
         private final Map<ChunkPos, Long> originalDungSchedule = new HashMap<>();
         private final AtomicInteger legacyActionRequests = new AtomicInteger();
         private final AtomicInteger legacyReissueRequests = new AtomicInteger();
+        private final CompletableFuture<QuestV2Client.Response> initialFirstJournal = new CompletableFuture<>();
+        private final CompletableFuture<QuestV2Client.Response> delayedFirstAcceptance = new CompletableFuture<>();
+        private QuestV2Client.Response delayedFirstAcceptanceResponse;
+        private boolean firstJournalHeld;
+        private boolean firstAcceptanceHeld;
         private boolean cleaned;
         private String waitingFor = "both v2 logins";
         private int firstStage = 1;
@@ -203,7 +208,8 @@ public final class QuestV2RowanGameTests {
             second.getInventory().clearContent();
             QuestV2ConsumerGameTests.productionLogin(first);
             QuestV2ConsumerGameTests.productionLogin(second);
-            await(() -> ready(first) && ready(second), this::startSecondPlayer, 240);
+            await(() -> loader.gameplayEnabled(first.getUUID()) && ready(second),
+                    this::startSecondPlayer, 240);
         }
 
         private boolean ready(ServerPlayer player) {
@@ -211,6 +217,8 @@ public final class QuestV2RowanGameTests {
         }
 
         private void startSecondPlayer() throws Exception {
+            check(firstJournalHeld && loader.journal(first.getUUID()) == null,
+                    "the fresh-session Rowan acceptance did not begin with its initial journal in flight");
             check(loader.cohort(first.getUUID()) == QuestV2Feature.Cohort.RETIRED
                             && loader.cohort(second.getUUID()) == QuestV2Feature.Cohort.RETIRED,
                     "legacy-retired mode did not place both players in the retired cohort");
@@ -227,14 +235,26 @@ public final class QuestV2RowanGameTests {
             if (player == first && stage >= 4) readChatKeys(player);
             check(loader.accept(server, player.getUUID(), token, stage - 1),
                     "Rowan stage acceptance was not enqueued");
+            if (player == first && stage == 1) {
+                check(firstAcceptanceHeld && delayedFirstAcceptanceResponse != null,
+                        "the first Rowan acceptance was not delayed");
+                check(loader.journal(first.getUUID()) == null,
+                        "the initial journal completed before the fresh-session acceptance");
+                first.teleportTo(rowan.getX() + 160.0D, rowan.getY(), rowan.getZ());
+                check(first.distanceToSqr(rowan) > 64.0D,
+                        "the player did not move away from Rowan during delayed acceptance");
+                helper.runAfterDelay(2, this::releaseDelayedFirstAcceptance);
+            }
             waitingFor = "stage " + stage + " acceptance for " + player.getUUID();
-            await(() -> state(player).activeStage == stage && activeRequirements(player, stage), () -> {
+            await(() -> state(player).activeStage == stage && activeRequirements(player, stage)
+                    && loader.journal(player.getUUID()) != null, () -> {
                 assertAuthoredJournal(player, stage);
                 if (player == first && stage == 1) {
                     long scheduled = WildResourceSavedData.get(helper.getLevel()).nextAttempt(
                             new ChunkPos(rowan.blockPosition()), WildResourceEntries.DUNG);
                     check(scheduled < dungExpediteSentinel,
-                            "accepting Rowan's v2 first stage did not expedite the nearby dung schedule");
+                            "fresh-session acceptance did not expedite dung at its original Rowan giver");
+                    first.teleportTo(rowan.getX() + 1.0D, rowan.getY(), rowan.getZ() + 1.0D);
                 }
                 if (player == first && stage >= 4) assertMaterialGuidance(player, stage);
                 if (player == second) {
@@ -247,6 +267,29 @@ public final class QuestV2RowanGameTests {
                     beginFirstActions();
                 }
             }, 240);
+        }
+
+        private void releaseDelayedFirstAcceptance() {
+            try {
+                check(loader.journal(first.getUUID()) == null,
+                        "the first successful journal arrived before delayed acceptance completed");
+                check(delayedFirstAcceptance.complete(delayedFirstAcceptanceResponse),
+                        "the delayed Rowan acceptance was already completed");
+                helper.runAfterDelay(2, this::releaseInitialFirstJournal);
+            } catch (Throwable failure) {
+                fail(failure);
+            }
+        }
+
+        private void releaseInitialFirstJournal() {
+            try {
+                check(loader.journal(first.getUUID()) == null,
+                        "a different journal completed before the held initial journal");
+                check(initialFirstJournal.complete(response(200, journalBody(state(first)))),
+                        "the held initial journal was already completed");
+            } catch (Throwable failure) {
+                fail(failure);
+            }
         }
 
         private void beginFirstStage() throws Exception {
@@ -519,10 +562,22 @@ public final class QuestV2RowanGameTests {
                             answer.addProperty("quest_publication_public_id", publication(stage).toString());
                             answer.add("acceptance_replay_identity", request.get("acceptance_replay_identity"));
                             response = answer.toString();
+                            if (state.playerUuid.equals(first.getUUID()) && stage == 1
+                                    && !firstAcceptanceHeld) {
+                                firstAcceptanceHeld = true;
+                                delayedFirstAcceptanceResponse = response(200, response);
+                                return delayedFirstAcceptance;
+                            }
                         }
                     }
-                    case QUEST_V2_JOURNAL -> response = journalBody(
-                            states.get(UUID.fromString(query.get("player_uuid"))));
+                    case QUEST_V2_JOURNAL -> {
+                        UUID playerUuid = UUID.fromString(query.get("player_uuid"));
+                        if (playerUuid.equals(first.getUUID()) && !firstJournalHeld) {
+                            firstJournalHeld = true;
+                            return initialFirstJournal;
+                        }
+                        response = journalBody(states.get(playerUuid));
+                    }
                     case QUEST_V2_REQUIREMENTS -> response = requirementsBody(
                             states.get(UUID.fromString(query.get("player_uuid"))));
                     case QUEST_V2_OBSERVATIONS -> response = observation(body);
@@ -799,6 +854,10 @@ public final class QuestV2RowanGameTests {
 
         private JsonObject json(byte[] body) {
             return JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+        }
+
+        private QuestV2Client.Response response(int status, String body) {
+            return new QuestV2Client.Response(status, body.getBytes(StandardCharsets.UTF_8), null);
         }
 
         private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
