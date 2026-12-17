@@ -20,8 +20,10 @@ not open or walk `britannia_quest_action_outbox` in retirement mode. Native V2 h
 use `britannia_quest_v2_item_handins`; compatible login recovery, periodic recovery, and live V2
 hand-ins do not open or modify the legacy `britannia_quest_item_handins` ledger. Retirement also
 keeps V2 rewards and hand-in refunds live through the V2 pending/result delivery contract. Only
-canonical V2 transition keys are accepted into the separate
-`britannia_quest_v2_reward_deliveries` ledger; the legacy
+delivery rows whose payload `quest_id` and `quest_state_id` are both null enter the separate
+`britannia_quest_v2_reward_deliveries` ledger; the parser represents those nulls internally as
+`0` and an empty identifier. Their `transition_key` values are opaque: unfamiliar suffixes and
+future reward kinds remain eligible without transition-key parsing or validation. The legacy
 `britannia_quest_reward_deliveries` store is neither opened nor replayed. Enabling retirement
 itself creates and deletes no item; later V2 gameplay may grant its normal rewards or return a
 cancelled hand-in through that V2 delivery path.
