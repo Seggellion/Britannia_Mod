@@ -170,24 +170,65 @@ class QuestV2DeliveryDiscoveryTest {
         }
     }
 
-    @Test void retiredDiscoveryAppliesOnlyCanonicalV2RowsWithoutOpeningLegacyLedger() throws Exception {
+    @Test void fullLegacyPageAheadOfV2KeepsRetiredDiscoveryUnsettled() throws Exception {
+        var world = new QuestV2TestWorld(directory);
+        AtomicLong now = new AtomicLong(100_000L);
+        AtomicInteger calls = new AtomicInteger();
+        var pending = new ArrayList<QuestRewardDelivery>();
+        for (int index = 0; index < 50; index++) {
+            pending.add(new QuestRewardDelivery(UUID.randomUUID(), 232L, "legacy-" + index,
+                    "legacy:reward:" + index,
+                    List.of(new QuestRewardDeliveryItem("minecraft:coal", 1, false)),
+                    "pending", "2026-12-16T00:00:00Z"));
+        }
+        QuestRewardDelivery v2BehindLegacy = v2Delivery(UUID.randomUUID(),
+                "v2:opaque:future_reward_kind", "minecraft:emerald", 1);
+        pending.add(v2BehindLegacy);
+        try {
+            ServerAuthRegistry.installForGameTesting(world.server, ServerCredentials.forGameTesting(
+                    URI.create("http://127.0.0.1:1"), UUID.randomUUID(), "retired-full-page-test",
+                    false, Set.of(), true));
+            QuestRewardDeliveryService.installClock(now::get);
+            QuestRewardDeliveryReconciler.installPendingFetcher((server, owner) -> {
+                calls.incrementAndGet();
+                return CompletableFuture.completedFuture(new QuestRewardDeliveryClient.PendingFetched(
+                        new QuestRewardDeliveryParser.PendingListing(owner, List.copyOf(pending.subList(0, 50)))));
+            });
+
+            CompletableFuture<Boolean> discovery = QuestRewardDeliveryReconciler.discoverPending(world.player);
+            world.drain();
+            assertFalse(discovery.isDone(), "a retired listing containing legacy rows is a configuration mismatch");
+            assertEquals(0, world.player.getInventory().countItem(net.minecraft.world.item.Items.EMERALD));
+            assertTrue(QuestV2RewardDeliveryLedger.find(world.server, v2BehindLegacy.deliveryUuid()).isEmpty());
+
+            now.addAndGet(30_000L);
+            QuestRewardDeliveryReconciler.tick(world.server);
+            world.drain();
+            assertEquals(2, calls.get(), "discovery must remain queued instead of reporting success");
+            assertFalse(discovery.isDone(), "the repeated legacy page must never settle a cancelled hand-in");
+        } finally {
+            QuestRewardDeliveryReconciler.clear(world.server);
+            QuestRewardDeliveryReconciler.resetPendingFetcher();
+            QuestRewardDeliveryService.resetClock();
+            QuestV2RewardDeliveryLedger.store(world.server).removeForTesting(v2BehindLegacy.deliveryUuid());
+            QuestRewardDeliveryService.forgetScheduleForTesting(v2BehindLegacy.deliveryUuid());
+            ServerAuthRegistry.clear(world.server);
+        }
+    }
+
+    @Test void retiredDiscoveryUsesNullIdentifiersAndTreatsTransitionKeysAsOpaque() throws Exception {
         var world = new QuestV2TestWorld(directory);
         UUID legacyId = UUID.randomUUID();
-        UUID rewardId = UUID.randomUUID();
-        UUID refundId = UUID.randomUUID();
-        UUID run = UUID.randomUUID();
-        UUID node = UUID.randomUUID();
-        UUID handin = UUID.randomUUID();
+        UUID opaqueId = UUID.randomUUID();
+        UUID futureKindId = UUID.randomUUID();
         var legacy = new QuestRewardDelivery(legacyId, 232L, "legacy-state", "legacy:reward",
                 List.of(new QuestRewardDeliveryItem("minecraft:coal", 1, false)),
                 "pending", "2026-12-16T00:00:00Z");
-        var reward = new QuestRewardDelivery(rewardId, 0L, "", "v2:" + run + ":" + node + ":node_reward",
-                List.of(new QuestRewardDeliveryItem("minecraft:emerald", 1, false)),
-                "pending", "2026-12-16T00:00:00Z");
-        var refund = new QuestRewardDelivery(refundId, 0L, "",
-                "v2:" + run + ":" + node + ":handin_refund:" + handin,
-                List.of(new QuestRewardDeliveryItem("minecraft:wheat", 2, false)),
-                "pending", "2026-12-16T00:00:00Z");
+        var opaqueSuffix = v2Delivery(opaqueId, "v2:unfamiliar:opaque:suffix:with:extra:fields",
+                "minecraft:emerald", 1);
+        var futureRewardKind = v2Delivery(futureKindId,
+                "v2:" + UUID.randomUUID() + ":" + UUID.randomUUID() + ":future_reward_kind",
+                "minecraft:wheat", 2);
         AtomicInteger legacyAccesses = new AtomicInteger();
         try {
             ServerAuthRegistry.installForGameTesting(world.server, ServerCredentials.forGameTesting(
@@ -206,17 +247,21 @@ class QuestV2DeliveryDiscoveryTest {
                                     1, request.deliveryUuid(), "acknowledged", request.outcome().wireName(), false))));
             QuestRewardDeliveryReconciler.installPendingFetcher((server, owner) ->
                     CompletableFuture.completedFuture(new QuestRewardDeliveryClient.PendingFetched(
-                            new QuestRewardDeliveryParser.PendingListing(owner, List.of(legacy, reward, refund)))));
+                            new QuestRewardDeliveryParser.PendingListing(
+                                    owner, List.of(legacy, opaqueSuffix, futureRewardKind)))));
 
             CompletableFuture<Boolean> discovery = QuestRewardDeliveryReconciler.discoverPending(world.player);
             world.drain();
 
-            assertTrue(discovery.join());
+            assertFalse(discovery.isDone(), "legacy row in a retired listing must surface as not settled");
+            assertFalse(QuestRewardDeliveryReconciler.isV2Delivery(legacy));
+            assertTrue(QuestRewardDeliveryReconciler.isV2Delivery(opaqueSuffix));
+            assertTrue(QuestRewardDeliveryReconciler.isV2Delivery(futureRewardKind));
             assertEquals(1, world.player.getInventory().countItem(net.minecraft.world.item.Items.EMERALD));
             assertEquals(2, world.player.getInventory().countItem(net.minecraft.world.item.Items.WHEAT));
             assertEquals(0, world.player.getInventory().countItem(net.minecraft.world.item.Items.COAL));
-            assertTrue(QuestV2RewardDeliveryLedger.find(world.server, rewardId).isPresent());
-            assertTrue(QuestV2RewardDeliveryLedger.find(world.server, refundId).isPresent());
+            assertTrue(QuestV2RewardDeliveryLedger.find(world.server, opaqueId).isPresent());
+            assertTrue(QuestV2RewardDeliveryLedger.find(world.server, futureKindId).isPresent());
             assertEquals(0, legacyAccesses.get(), "retired V2 discovery opened the legacy delivery ledger");
         } finally {
             QuestRewardDeliveryLedgerStore.resetLegacyAccessObserverForTesting();
@@ -225,12 +270,30 @@ class QuestV2DeliveryDiscoveryTest {
             QuestRewardDeliveryService.resetAcknowledger();
             QuestRewardDeliveryService.resetPlayerSaver();
             QuestRewardDeliveryLedger.store(world.server).removeForTesting(legacyId);
-            QuestV2RewardDeliveryLedger.store(world.server).removeForTesting(rewardId);
-            QuestV2RewardDeliveryLedger.store(world.server).removeForTesting(refundId);
-            for (UUID id : List.of(legacyId, rewardId, refundId)) {
+            QuestV2RewardDeliveryLedger.store(world.server).removeForTesting(opaqueId);
+            QuestV2RewardDeliveryLedger.store(world.server).removeForTesting(futureKindId);
+            for (UUID id : List.of(legacyId, opaqueId, futureKindId)) {
                 QuestRewardDeliveryService.forgetScheduleForTesting(id);
             }
             ServerAuthRegistry.clear(world.server);
         }
+    }
+
+    private static QuestRewardDelivery v2Delivery(UUID id, String transitionKey, String itemId, int count) {
+        var json = new com.google.gson.JsonObject();
+        json.addProperty("delivery_uuid", id.toString());
+        json.add("quest_id", com.google.gson.JsonNull.INSTANCE);
+        json.add("quest_state_id", com.google.gson.JsonNull.INSTANCE);
+        json.addProperty("transition_key", transitionKey);
+        var item = new com.google.gson.JsonObject();
+        item.addProperty("id", itemId);
+        item.addProperty("count", count);
+        item.addProperty("temporary", false);
+        var items = new com.google.gson.JsonArray();
+        items.add(item);
+        json.add("items", items);
+        json.addProperty("state", "pending");
+        json.addProperty("created_at", "2026-12-16T00:00:00Z");
+        return QuestRewardDeliveryParser.parseDelivery(json, false);
     }
 }

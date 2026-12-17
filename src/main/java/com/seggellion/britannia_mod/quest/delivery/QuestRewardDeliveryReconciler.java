@@ -308,8 +308,17 @@ public final class QuestRewardDeliveryReconciler {
                 }
                 Set<UUID> listed = new HashSet<>();
                 boolean allRecorded = true;
+                int legacyRows = 0;
+                UUID firstLegacyDelivery = null;
                 for (QuestRewardDelivery delivery : fetched.listing().deliveries()) {
-                    if (v2Path && !isV2Delivery(delivery)) continue;
+                    if (v2Path && !isV2Delivery(delivery)) {
+                        allRecorded = false;
+                        legacyRows++;
+                        if (firstLegacyDelivery == null && delivery != null) {
+                            firstLegacyDelivery = delivery.deliveryUuid();
+                        }
+                        continue;
+                    }
                     var applied = v2Path
                         ? QuestRewardDeliveryService.applyV2(player, delivery, QuestRewardDeliveryService.Source.PENDING_LISTING)
                         : QuestRewardDeliveryService.apply(player, delivery, QuestRewardDeliveryService.Source.PENDING_LISTING);
@@ -317,6 +326,12 @@ public final class QuestRewardDeliveryReconciler {
                             || (applied == QuestRewardDeliveryService.ApplyOutcome.UNAVAILABLE
                             && find(server, delivery.deliveryUuid(), v2Path).isEmpty())) allRecorded = false;
                     listed.add(delivery.deliveryUuid());
+                }
+                if (legacyRows > 0) {
+                    LOGGER.warn("event=quest_delivery_retirement_mismatch source=pending_listing "
+                            + "reason=legacy_delivery_listed player_uuid={} legacy_delivery_count={} "
+                            + "first_delivery_uuid={} detail=rails_shard_not_retired",
+                        playerUuid, legacyRows, firstLegacyDelivery);
                 }
                 // The refresh's own sweep already gave every open row its immediate attempt.
                 sweep(player, listed, true, v2Path);
@@ -357,23 +372,9 @@ public final class QuestRewardDeliveryReconciler {
     }
 
     static boolean isV2Delivery(QuestRewardDelivery delivery) {
-        if (delivery == null) return false;
-        String[] fields = delivery.transitionKey().split(":", -1);
-        if (fields.length < 4 || !"v2".equals(fields[0])
-                || !canonicalUuid(fields[1]) || !canonicalUuid(fields[2])) return false;
-        return switch (fields[3]) {
-            case "reward", "node_reward", "quest_reward" -> fields.length == 4;
-            case "handin_refund" -> fields.length == 5 && canonicalUuid(fields[4]);
-            default -> false;
-        };
-    }
-
-    private static boolean canonicalUuid(String value) {
-        try {
-            return UUID.fromString(value).toString().equals(value);
-        } catch (RuntimeException invalid) {
-            return false;
-        }
+        // D-0110's stable discriminator is the pair of null quest identifiers in the pending
+        // payload. The parser normalizes those nulls to 0/empty; transition_key remains opaque.
+        return delivery != null && delivery.questId() == 0L && delivery.questStateId().isEmpty();
     }
 
     private static java.util.Optional<QuestRewardDeliveryLedgerEntry> find(
