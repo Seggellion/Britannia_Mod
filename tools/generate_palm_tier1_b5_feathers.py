@@ -39,6 +39,11 @@ LEAFLETS = {
     "montgomery_palm": Leaflets(13, .75, .085, .24, .13, .53, .41),
 }
 
+# Mature Royal center feathers use finer, more closely spaced pinnae.
+# The outer ranks retain their approved leaflet topology and poses.
+ROYAL_CENTER_LEAFLETS = Leaflets(30, 1.05, .075, .29, .41, .70, .40)
+ROYAL_CENTER_HEELS = (28, 146, 260, 55, 108, 208, 326)
+
 SHOULDER_STUDIES = {
     "adonidia_palm": Rachis(2.10, (0, .49, 1.02, 1.33, 1.37, 1.20, .84)),
     "royal_palm": Rachis(3.53, (0, .40, .84, 1.07, 1.14, .86, .39)),
@@ -57,15 +62,15 @@ CENTERS = {
         Pose(316, Rachis(1.48, (0,.42,.84,1.14,1.34,1.30,1.06)), .87, -.14),
     ),
     "royal_palm": (
-        # The tall fronds open into leafy crests at different bearings; the
-        # four middle ranks rise through the gap into the existing outer drape.
-        Pose(28, Rachis(1.86, (0,.88,1.75,2.65,3.54,4.35,4.18)), .94, -.11),
-        Pose(146, Rachis(2.10, (0,.82,1.72,2.55,3.25,4.05,3.76)), 1.01, .13),
-        Pose(260, Rachis(2.48, (0,.67,1.41,2.15,2.96,3.51,3.12)), 1.00, -.14),
-        Pose(55, Rachis(2.61, (0,.56,1.18,1.95,2.63,2.43,1.58)), 1.02, .14),
-        Pose(108, Rachis(2.92, (0,.48,.96,1.61,2.14,2.04,1.00)), 1, -.18),
-        Pose(208, Rachis(2.68, (0,.57,1.18,1.96,2.53,2.36,1.34)), .97, .14),
-        Pose(326, Rachis(2.78, (0,.53,1.09,1.77,2.24,2.07,1.02)), 1.02, -.11),
+        # Seven staggered rising and intermediate paths carry a leafy crest
+        # across different headings, with the tip of each feather curling out.
+        Pose(35, Rachis(3.12, (0,0.99,2.03,3.43,4.9,4.96,4.35), (0,.10,.24,.41,.64,.85,1)), 1.01, -.14),
+        Pose(152, Rachis(3.23, (0,0.89,1.91,3.18,4.61,4.67,3.93), (0,.13,.27,.46,.67,.85,1)), 1.05, .18),
+        Pose(252, Rachis(3.20, (0,0.85,1.87,3.22,4.71,4.79,4.07), (0,.12,.25,.44,.65,.84,1)), 1.04, -.12),
+        Pose(58, Rachis(3.05, (0,0.69,1.53,2.58,3.87,3.98,3.24)), .98, .17),
+        Pose(112, Rachis(3.12, (0,0.56,1.2,2.13,3.08,2.97,1.99)), .98, -.15),
+        Pose(212, Rachis(2.98, (0,0.67,1.43,2.5,3.69,3.84,3.15)), 1.02, .16),
+        Pose(322, Rachis(2.85, (0,0.66,1.49,2.55,3.65,3.81,3.2)), 1.04, -.13),
     ),
     "montgomery_palm": (
         Pose(13, Rachis(1.61, (0,.64,1.24,1.80,2.04,1.97,1.60)), .81, -.10),
@@ -131,14 +136,16 @@ def crown_section(mesh, species, radius, form, across):
             rachis = Rachis(rachis.reach * .84, tuple(y * .87 for y in rachis.heights), rachis.extension)
             width *= .88
             roll = -roll
-        heel = point(base, radians(bearing), radius * .43, .018 * (index % 3), 0)
+        fine_royal = species == "royal_palm" and form == 2
+        heel_bearing = ROYAL_CENTER_HEELS[index] if fine_royal else bearing
+        heel = point(base, radians(heel_bearing), radius * .43, .018 * (index % 3), 0)
         turn, tilt = ADONIDIA_CENTER_TURNS.get(index, (0, 0)) if species == "adonidia_palm" and form == 2 else (0, 0)
-        feather(mesh, species, heel, bearing + turn, rachis, width, roll, radius, tilt=tilt)
+        feather(mesh, species, heel, bearing + turn, rachis, width, roll, radius, tilt=tilt, fine_royal=fine_royal)
 
 
-def feather(mesh, species, origin, bearing, rachis, width, roll, radius, *, tilt=0):
+def feather(mesh, species, origin, bearing, rachis, width, roll, radius, *, tilt=0, fine_royal=False):
     """Lay both rows on the same stalk, with leaflet folds in its local frame."""
-    leaf = LEAFLETS[species]
+    leaf = ROYAL_CENTER_LEAFLETS if fine_royal else LEAFLETS[species]
     bearing = radians(bearing)
     tilt = radians(tilt)
     axis_x, axis_z = sin(bearing), -cos(bearing)
@@ -172,6 +179,9 @@ def feather(mesh, species, origin, bearing, rachis, width, roll, radius, *, tilt
     for pair in range(leaf.pairs):
         for side in (-1, 1):
             age = (pair + (.27 if side > 0 else 0)) / leaf.pairs
+            if fine_royal:
+                stagger = .43 if side > 0 else .07
+                age = (pair + stagger + .13 * sin(pair * 2.17 + side)) / leaf.pairs
             t = .19 + .78 * age
             envelope = sin(pi * (.075 + .93 * age)) ** .58
             span = leaf.reach * width * envelope * (1 + .075 * sin(pair * 2.35 + side))
@@ -200,8 +210,8 @@ def feather(mesh, species, origin, bearing, rachis, width, roll, radius, *, tilt
             # The two halves share a folded rib. Each narrow tip turns down in world
             # space, so even a frond with an upright rachis has pendulous ends.
             rows = (
-                station(0, chord * .19, 0, 0, 0),
-                station(.58, chord, pitch * .58, .04, span * .082),
+                station(0, chord * (.28 if fine_royal else .19), 0, 0, 0),
+                station(.52 if fine_royal else .58, chord, pitch * .58, .04, span * .082),
                 station(1, chord * .045, pitch * .67, leaf.tip_sag, 0),
             )
             v = (.94, .46, .055)
