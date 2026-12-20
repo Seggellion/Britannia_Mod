@@ -78,7 +78,8 @@ final class RoyalShaftBlock extends PalmVisualBlock {
             // Six symmetric strips follow the round shaft at a sub-pixel visual scale.
             for (int strip = 1; strip <= 6; strip++) {
                 double z = Math.rint(256 * radius * strip / 6) / 256;
-                double middle = radius * (strip - .5) / 6;
+                // Bias toward the outer strip edge to reduce oblique overhang.
+                double middle = radius * (strip - .25) / 6;
                 double x = Math.rint(256 * Math.sqrt(radius * radius - middle * middle)) / 256;
                 slice = Shapes.or(slice, Shapes.box(.5-x, low, .5-z, .5+x, high, .5+z),
                         Shapes.box(.5-z, low, .5-x, .5+z, high, .5+x));
