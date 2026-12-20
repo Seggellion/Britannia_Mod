@@ -209,6 +209,55 @@ def saw_crown(mesh, form):
             stalk_span=.49 if form >= 3 else .45)
 
 
+
+def mature_saw_crown(mesh, form):
+    # Reuse the existing petiole sockets at each growing point. Lift the two
+    # root fans across the runner and bank older tip fans into the intervening space.
+    if form == 2:
+        hub = (.50, -.76, .51)
+        layout = ((-104, -48, 32, .91, -18, .55),
+                  (121, 55, 36, .93, 22, .58))
+    elif form == 3:
+        x, y, z = SAW_RUNNER_TIP
+        hub = (x, y - 1, z)
+        layout = ((10, 10, 70, 1.11, -8, .49),
+                  (74, 74, 55, 1.14, 13, .49),
+                  (-48, -48, 42, .97, -15, .49),
+                  (128, 145, 30, 1.02, 20, .59),
+                  (248, 220, 26, .96, -22, .58),
+                  (316, 184, 22, 1.00, 11, .53))
+    elif form == 4:
+        hub = (.50, -.55, .29)
+        # Opposite oblique directions distribute the inward leaves on either
+        # side of the mirrored branch without changing its end or the runner.
+        layout = ((-29, -29, 42, .82, 8, .49),
+                  (18, 11, 24, 1.03, 18, .76),
+                  (71, -96, 37, 1.00, -9, .62),
+                  (135, 138, 30, .90, 22, .65))
+    else:
+        raise ValueError(f"Unsupported mature Saw Palmetto leaf form {form}")
+    for socket, angle, pitch, scale, roll, span in layout:
+        origin = point(hub, radians(socket), .028, 0, 0)
+        fan(mesh, SAW, origin, angle, scale, pitch, roll, stalk_span=span)
+
+
+def emit_saw_mature(assets):
+    models = assets / "models/block/palms/tier1" / SAW
+    models.mkdir(parents=True, exist_ok=True)
+    root = f"{PREFIX}/{SAW}"
+    textures = {key: f"{root}/{key}" for key in ("upper", "underside", "stalk")}
+    for form in (2, 3, 4):
+        name = f"adult_leaf_{form}"
+        mesh = CrownMesh(name)
+        mature_saw_crown(mesh, form)
+        write_mesh(models, name, mesh)
+        for facing, angle in FACING.items():
+            model = foliage_model(SAW, name, textures)
+            if angle:
+                model["transform"] = {"origin": "corner", "rotation": {"y": -angle}}
+            emit(models / f"{name}_{facing}.json", model)
+
+
 def saw_axis(mesh, nodes, *, across_x=False, closed=False):
     # Each six-sided section shares the edge coordinates of its adjacent runner.
     # Old sheath grooves and sheath tips remain on the exposed top rather than circling it like rings.
@@ -623,8 +672,11 @@ if __name__ == "__main__":
     parser.add_argument("--species", nargs="+", choices=PROFILES, default=list(PROFILES))
     parser.add_argument("--paurotis-clump-only", action="store_true")
     parser.add_argument("--lady-mature-only", action="store_true")
+    parser.add_argument("--saw-mature-only", action="store_true")
     args=parser.parse_args()
-    if args.lady_mature_only:
+    if args.saw_mature_only:
+        emit_saw_mature(args.output)
+    elif args.lady_mature_only:
         emit_lady_mature(args.output, args.neutral)
     elif args.paurotis_clump_only:
         emit_paurotis_clump(args.output)
