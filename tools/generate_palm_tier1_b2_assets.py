@@ -161,7 +161,7 @@ NEEDLE_LATERAL = ((-43, 4, .93, -18), (23, 18, .96, 14),
                   (86, 30, .84, -14), (153, 31, .69, 22))
 
 
-def needle_crown(mesh, form):
+def needle_crown(mesh, form, *, only=None):
     if form == 0:
         fans = ((-12, 53, .57, -12), (79, 44, .48, 17))
         hub = (.50, -.64, .50)
@@ -172,11 +172,113 @@ def needle_crown(mesh, form):
         fans = NEEDLE_INNER if form == 2 else NEEDLE_INNER[:5]
         hub = (.50, -.50 if form == 2 else -.58, .50)
     for i, (angle, pitch, scale, roll) in enumerate(fans):
+        if only is not None and i != only:
+            continue
         # Separate petiole insertions around each sheath leave diagnostic gaps at inspection distance.
         origin = point(hub, radians(angle), .065, .034 * sin(i*2.4), 0)
         center_spear = i == 0 and form in (0, 2, 5)
         fan(mesh, NEEDLE, origin, angle, scale, pitch, roll,
             stalk_span=.25, opening_degrees=49 if center_spear else 72)
+
+
+
+def folded_needle_fan(mesh, origin, angle, scale, pitch, roll, *, center=False, sag=.34):
+    """Radial blade with a supported pleat and separately descending divided ends."""
+    _, length, segments, _, *_ = PROFILES[NEEDLE]
+    length *= scale
+    bearing, slope, bank = radians(angle), radians(pitch), radians(roll)
+    stalk = .25 * scale
+    joint = point(origin, bearing, stalk*cos(slope), stalk*sin(slope)+.17*scale, 0)
+    mesh.lines.append("usemtl stalk")
+    twig(mesh, origin, joint, .025*scale, .014*scale)
+    opening = radians(49 if center else 72)
+    step = 2*opening/segments
+    for i in range(segments):
+        theta = -opening + (i+.5)*step
+        reach = length*(.81+.19*cos(theta))*(1+.025*sin(9*theta))
+        # Bend begins at irregular distances. The inner fan stays supported;
+        # only the divided ends turn down, with a finer edge at the tip.
+        bend = .60 + .075*sin(i*2.09 + bearing)
+        tip_sag = sag*scale*(.86+.14*cos(i*2.41 + bearing))
+
+        def blade(ray, t, ridge):
+            axial = reach*t*cos(ray)
+            across = reach*t*sin(ray)
+            fall = max(0, (t-bend)/(1-bend))
+            height = (axial*sin(slope) + abs(across)*.20 + across*sin(bank)
+                      - .18*scale*t*t - tip_sag*fall**1.32 + ridge*scale)
+            # Some of the tip's length is directed down instead of farther out.
+            return point(joint, bearing, axial*cos(slope)*(1-.055*fall), height, across*cos(bank))
+
+        middle = blade(theta, bend, .033)
+        neck = blade(theta, .87, .022)
+        tip = blade(theta, 1, .010)
+        for sign in (-1, 1):
+            shoulder = blade(theta+sign*.485*step, bend, -.024)
+            outer_edge = blade(theta+sign*.29*step, .87, -.018)
+            end = blade(theta+sign*.035*step, .99, -.006)
+            side = .5 + sign*.45
+            inner = [joint, shoulder, middle]
+            inner_uv = [(.5,.96),(side,.96-.88*bend),(.5,.96-.88*bend)]
+            outer = [middle, shoulder, outer_edge, neck]
+            outer_uv = [(.5,.96-.88*bend),(side,.96-.88*bend),(side,.19),(.5,.19)]
+            free_end = [neck, outer_edge, end, tip]
+            end_uv = [(.5,.19),(side,.19),(side,.045),(.5,.035)]
+            if sign < 0:
+                inner.reverse()
+                inner_uv.reverse()
+                outer.reverse()
+                outer_uv.reverse()
+                free_end.reverse()
+                end_uv.reverse()
+            mesh.lamina(inner, inner_uv)
+            mesh.lamina(outer, outer_uv, matched_normals=True)
+            mesh.lamina(free_end, end_uv, matched_normals=True)
+
+
+def mature_needle_crown(mesh, form, *, only=None):
+    if form == 2:
+        originals = NEEDLE_INNER
+        hub = (.50, -.50, .50)
+        # New inner shoulder headings and steeper petioles keep blade area
+        # across the middle. The youngest central fan retains its rise.
+        poses = ((-17, 61, .83, -6, .04), (55, 54, 1.03, 9, .28),
+                 (142, 56, .94, -24, .12), (196, 45, 1.05, -12, .32),
+                 (274, 53, 1.10, -8, .36), (-66, 27, 1.04, -14, .35),
+                 (107, 30, 1.05, 18, .37), (230, 31, 1.02, -17, .39))
+    elif form in (1, 3):
+        originals = NEEDLE_LATERAL
+        hub = (.50, -.71 if form == 1 else -.66, .81)
+        poses = ((-40, 30, 1.00, -18, .27), (19, 43, 1.03, 18, .28),
+                 (92, 39, .88, -19, .32), (151, 40, .74, 15, .28))
+        if form == 3:
+            originals = tuple((a+25,p+3,sc,-r) for a,p,sc,r in originals)
+            poses = tuple((a+25,p+3,sc,-r,sag) for a,p,sc,r,sag in poses)
+    else:
+        raise ValueError(f"Unsupported mature Needle leaf form {form}")
+    for i, (pose, original) in enumerate(zip(poses, originals)):
+        if only is not None and i != only:
+            continue
+        angle,pitch,scale,roll,sag = pose
+        socket = point(hub, radians(original[0]), .065, .034*sin(i*2.4), 0)
+        folded_needle_fan(mesh, socket, angle,scale,pitch,roll,center=form==2 and i==0,sag=sag)
+
+
+def emit_needle_mature(assets):
+    models = assets / "models/block/palms/tier1" / NEEDLE
+    models.mkdir(parents=True, exist_ok=True)
+    root = f"{PREFIX}/{NEEDLE}"
+    textures = {key:f"{root}/{key}" for key in ("upper", "underside", "stalk")}
+    for form in (1,2,3):
+        name = f"adult_leaf_{form}"
+        mesh = CrownMesh(name)
+        mature_needle_crown(mesh, form)
+        write_mesh(models, name, mesh)
+        for facing, angle in FACING.items():
+            model = foliage_model(NEEDLE, name, textures)
+            if angle:
+                model["transform"] = {"origin":"corner", "rotation":{"y":-angle}}
+            emit(models / f"{name}_{facing}.json", model)
 
 
 def saw_crown(mesh, form):
@@ -673,8 +775,11 @@ if __name__ == "__main__":
     parser.add_argument("--paurotis-clump-only", action="store_true")
     parser.add_argument("--lady-mature-only", action="store_true")
     parser.add_argument("--saw-mature-only", action="store_true")
+    parser.add_argument("--needle-mature-only", action="store_true")
     args=parser.parse_args()
-    if args.saw_mature_only:
+    if args.needle_mature_only:
+        emit_needle_mature(args.output)
+    elif args.saw_mature_only:
         emit_saw_mature(args.output)
     elif args.lady_mature_only:
         emit_lady_mature(args.output, args.neutral)
