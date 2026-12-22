@@ -115,7 +115,22 @@ public final class QuestV2Observations {
             QuestV2Protocol.observationRefusal(row.v2().run(), row.v2().request(), status, body);
             return;
         }
-        QuestV2Protocol.observationReceipt(row.v2().run(), row.eventUuid(), row.v2().request(), body);
+        JsonObject root = QuestV2Protocol.parseEnvelope(body);
+        Set<String> fields = new HashSet<>(Set.of("contract_version", "run_public_id", "event_uuid", "request_uuid",
+                "result", "run_revision", "replayed"));
+        if (!root.getAsJsonPrimitive("replayed").isBoolean()) throw new IllegalArgumentException("replayed");
+        if (root.get("replayed").getAsBoolean()) {
+            fields.add("original_request_uuid");
+            UUID.fromString(root.get("original_request_uuid").getAsString());
+        }
+        if (!root.keySet().equals(fields) || !root.getAsJsonPrimitive("run_revision").isNumber()
+                || !root.get("run_revision").getAsString().matches("[0-9]{1,18}"))
+            throw new IllegalArgumentException("observation fields");
+        if (!root.get("event_uuid").getAsString().equals(row.eventUuid().toString())
+                || !root.get("request_uuid").getAsString().equals(row.v2().request().toString())
+                || !root.get("run_public_id").getAsString().equals(row.v2().run().toString())
+                || !Set.of("applied", "stale", "irrelevant")
+                .contains(root.get("result").getAsString())) throw new IllegalArgumentException("correlation");
     }
 
     private static void retry(MinecraftServer server, QuestActionOutboxEntry row, String reason,

@@ -1135,6 +1135,7 @@ public final class QuestV2Loader {
                     return false;
                 }
                 synchronized (this) { requirements.computeIfAbsent(playerUuid, ignored -> new HashMap<>()).put(runPublicId, parsed); }
+                kills.requirementsRead(playerUuid, parsed);
                 com.seggellion.britannia_mod.quest.handin.QuestV2Handins.requirementsChanged(server, playerUuid);
                 if (hasUncommittedSuccessfulTerminal(playerUuid, runPublicId)) {
                     scheduleRequirementRetry(playerUuid, runPublicId);

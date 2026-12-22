@@ -4,6 +4,8 @@ import com.mojang.logging.LogUtils;
 import com.seggellion.britannia_mod.quest.action.QuestActionEventProtocol;
 import com.seggellion.britannia_mod.quest.authority.QuestAuthorityFingerprint;
 import com.seggellion.britannia_mod.quest.authority.QuestAuthoritySnapshot;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 
@@ -54,9 +56,9 @@ final class QuestV2Kills {
     private final Host host;
     /** One request at a time per player, so an outage backlog cannot flood the executor. */
     private final Set<UUID> sending = new HashSet<>();
-    /** Activations Rails refused as unsupported, until that player's next login. */
-    private final Map<UUID, UUID> suspended = new HashMap<>();
-    private final Set<String> reported = new HashSet<>();
+    /** What each player has been told since their last login. */
+    private final Map<UUID, Set<String>> reported = new HashMap<>();
+    private final Set<String> snapshotDrift = new HashSet<>();
     private final Set<UUID> recentDeaths = Collections.newSetFromMap(new LinkedHashMap<>() {
         @Override protected boolean removeEldestEntry(Map.Entry<UUID, Boolean> eldest) {
             return size() > RECENT_DEATHS;
@@ -85,17 +87,18 @@ final class QuestV2Kills {
         if (targets.isEmpty()) return Capture.NOT_TRACKED;
         if (targets.size() > 1) {
             // Fan-out is deferred to M20 and choosing one activation would be a guess.
-            report(playerUuid, playerUuid + ":" + entityTypeId, "several_open_activations", entityTypeId);
+            report(playerUuid, entityTypeId, "several_open_activations", entityTypeId);
             return Capture.AMBIGUOUS;
         }
         Target target = targets.getFirst();
         UUID activation = target.objective().activationPublicId();
-        String unusable = suspended.containsKey(activation) ? "unsupported_capability"
-                : authorityMismatch(target.objective().killRequirement().authoritySelector());
+        String unusable = outbox.isSuspended(activation) ? "unsupported_capability"
+                : unevaluable(target.objective().killRequirement());
         if (unusable != null) {
             report(playerUuid, activation.toString(), unusable, entityTypeId);
             return Capture.SUSPENDED;
         }
+        noteSnapshotDrift(target.objective().killRequirement().authoritySelector());
         UUID deathUuid = deathIdentity(victimUuid);
         if (recentDeaths.contains(deathUuid) || outbox.hasDeath(deathUuid)) return Capture.DUPLICATE;
         QuestV2KillOutbox.Kill kill = new QuestV2KillOutbox.Kill(UUID.randomUUID(), UUID.randomUUID(),
@@ -120,8 +123,32 @@ final class QuestV2Kills {
     }
 
     synchronized void login(UUID playerUuid) {
-        suspended.values().removeIf(playerUuid::equals);
+        reported.remove(playerUuid);
         outbox.makeDue(playerUuid);
+    }
+
+    /**
+     * A strictly parsed requirements read. If a suspended activation is no longer open in its run,
+     * Rails could only ever answer its rows stale, so they are removed; nothing else removes them.
+     */
+    synchronized void requirementsRead(UUID playerUuid, QuestV2Models.Requirements run) {
+        Set<UUID> open = new HashSet<>();
+        run.objectives().forEach(objective -> open.add(objective.activationPublicId()));
+        Set<UUID> closed = new HashSet<>();
+        for (QuestV2KillOutbox.Pending row : outbox.forPlayer(playerUuid)) {
+            if (row.kill().runPublicId().equals(run.runPublicId())
+                    && !open.contains(row.kill().activationPublicId())) closed.add(row.kill().activationPublicId());
+        }
+        for (UUID activation : closed) {
+            try {
+                for (QuestV2KillOutbox.Pending row : outbox.retireSuspended(activation)) {
+                    LOGGER.warn("event=quest_v2_kill_dropped event_uuid={} activation={} reason=activation_closed",
+                            row.kill().eventUuid(), activation);
+                }
+            } catch (IOException unsaved) {
+                LOGGER.error("event=quest_v2_kill_drop_not_saved activation={}", activation, unsaved);
+            }
+        }
     }
 
     /** Sends the player's oldest due row; its answer continues with the next one. */
@@ -153,16 +180,27 @@ final class QuestV2Kills {
         try {
             outcome = QuestV2Protocol.killAnswer(kill, response.status(), response.body());
         } catch (RuntimeException malformed) {
-            LOGGER.error("event=quest_v2_kill_held event_uuid={} status={} reason=malformed_terminal_answer",
-                    kill.eventUuid(), response.status());
-            save(row.asHeld());
-            host.message(playerUuid, HELD);
-            drain(server, playerUuid);
+            // A proxy page is not Rails' decision: send the same bytes again before giving up.
+            QuestV2KillOutbox.Pending later = row.afterMalformedAnswer(clock.millis());
+            boolean held = later.state() == QuestV2KillOutbox.State.HELD;
+            LOGGER.error("event={} event_uuid={} status={} malformed_answers={} reason=malformed_terminal_answer",
+                    held ? "quest_v2_kill_held" : "quest_v2_kill_retry", kill.eventUuid(), response.status(),
+                    later.malformedAnswers());
+            save(later);
+            if (held) {
+                host.message(playerUuid, HELD);
+                drain(server, playerUuid);
+            }
             return;
         }
         if (response.status() == 401 || response.status() == 403) {
             // Refused before the body was read, so the fact is still owed.
             retryLater(row, outcome);
+            return;
+        }
+        if (outcome.equals("unsupported_capability")) {
+            suspend(server, row);
+            drain(server, playerUuid);
             return;
         }
         try {
@@ -178,9 +216,24 @@ final class QuestV2Kills {
         } else {
             LOGGER.warn("event=quest_v2_kill_refused event_uuid={} status={} reason={}", kill.eventUuid(),
                     response.status(), outcome);
-            if (outcome.equals("unsupported_capability")) suspended.put(kill.activationPublicId(), playerUuid);
         }
         drain(server, playerUuid);
+    }
+
+    /**
+     * The refusal recorded nothing, so nothing is removed: this row becomes its activation's single
+     * probe and the other rows wait for it. The requirements read shows whether the activation closed.
+     */
+    private void suspend(MinecraftServer server, QuestV2KillOutbox.Pending row) {
+        QuestV2KillOutbox.Kill kill = row.kill();
+        save(row.asProbe(clock.millis()));
+        report(kill.creditedPlayerUuid(), kill.activationPublicId().toString(), "unsupported_capability",
+                kill.entityTypeId());
+        try {
+            host.answered(server, kill.creditedPlayerUuid(), kill.runPublicId());
+        } catch (IOException unsaved) {
+            LOGGER.error("event=quest_v2_kill_followup_not_saved event_uuid={}", kill.eventUuid(), unsaved);
+        }
     }
 
     private void retryLater(QuestV2KillOutbox.Pending row, String reason) {
@@ -199,7 +252,7 @@ final class QuestV2Kills {
     }
 
     private void report(UUID playerUuid, String subject, String reason, String entityTypeId) {
-        if (!reported.add(subject + ":" + reason)) return;
+        if (!reported.computeIfAbsent(playerUuid, ignored -> new HashSet<>()).add(subject + ":" + reason)) return;
         LOGGER.error("event=quest_v2_kill_detector_suspended player={} entity_type={} reason={}", playerUuid,
                 entityTypeId, reason);
         host.message(playerUuid, NOT_COUNTED);
@@ -213,14 +266,26 @@ final class QuestV2Kills {
         return UUID.nameUUIDFromBytes(("britannia_mod:quest_v2_death:" + victimUuid).getBytes(StandardCharsets.UTF_8));
     }
 
-    /** Null when this build is the one the run was pinned to; otherwise the reason it cannot evaluate it. */
-    static String authorityMismatch(QuestV2Models.AuthoritySelector selector) {
-        if (!selector.loader().equals(QuestAuthorityFingerprint.LOADER_FAMILY)) return "authority_loader_mismatch";
+    /** Null when this build can evaluate the pinned entity; otherwise why it cannot (design 3.1). */
+    static String unevaluable(QuestV2Models.KillRequirement requirement) {
+        if (!requirement.authoritySelector().loader().equals(QuestAuthorityFingerprint.LOADER_FAMILY)) {
+            return "authority_loader_mismatch";
+        }
+        ResourceLocation entity = ResourceLocation.tryParse(requirement.entityTypeId());
+        return entity != null && BuiltInRegistries.ENTITY_TYPE.containsKey(entity) ? null : "entity_not_registered";
+    }
+
+    /** An accepted run keeps its pin when unrelated entities change, so a new digest is only a diagnostic. */
+    private void noteSnapshotDrift(QuestV2Models.AuthoritySelector selector) {
+        String live;
         try {
-            return selector.sha256().equals(liveEntityDigest()) ? null : "authority_snapshot_mismatch";
+            live = liveEntityDigest();
         } catch (RuntimeException unavailable) {
-            LOGGER.error("event=quest_v2_entity_snapshot_unavailable", unavailable);
-            return "authority_snapshot_unavailable";
+            live = "unavailable";
+        }
+        if (!selector.sha256().equals(live) && snapshotDrift.add(selector.sha256())) {
+            LOGGER.warn("event=quest_v2_entity_snapshot_changed selector={} pinned={} live={}",
+                    selector.publicId(), selector.sha256(), live);
         }
     }
 

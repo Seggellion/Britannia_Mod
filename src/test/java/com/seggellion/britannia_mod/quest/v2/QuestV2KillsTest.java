@@ -198,19 +198,61 @@ class QuestV2KillsTest {
     }
 
     @Test
-    void malformedOrDuplicatedOutboxFailsClosedInsteadOfDroppingRows() throws Exception {
-        assertTrue(outbox().enqueue(kill(UUID.randomUUID())));
+    void anUnreadableRowIsQuarantinedUnchangedWhileTheOthersKeepWorking() throws Exception {
+        QuestV2KillOutbox.Kill damaged = kill(UUID.randomUUID()), good = kill(UUID.randomUUID());
+        QuestV2KillOutbox first = outbox();
+        assertTrue(first.enqueue(damaged)); assertTrue(first.enqueue(good));
         Path file = temp.resolve("kills/pending.json");
-        String saved = Files.readString(file);
-        String row = saved.substring(1, saved.length() - 1);
-        for (String bad : List.of("{}", "[", "[" + row + "," + row + "]",
-                saved.replace("\"held\":false", "\"held\":\"no\""), saved.replace("\"attempts\"", "\"tries\""),
-                saved.replace("death_uuid", "assist_uuid"))) {
-            assertNotEquals(saved, bad);
-            Files.writeString(file, bad);
-            assertThrows(IOException.class, this::outbox, bad);
-            assertEquals(bad, Files.readString(file), "a refused store must not be rewritten");
+        JsonArray original = JsonParser.parseString(Files.readString(file)).getAsJsonArray();
+        List<Consumer<JsonObject>> damages = List.of(row -> row.addProperty("state", "lost"),
+                row -> row.addProperty("attempts", -1), row -> row.remove("malformed_answers"),
+                row -> row.addProperty("extra", 1), row -> row.addProperty("body", "{"),
+                row -> row.add("body", original.get(1).getAsJsonObject().get("body")));
+        for (int index = 0; index < damages.size(); index++) {
+            JsonArray rows = original.deepCopy();
+            // The last case duplicates the good row, so it must follow it to be the one set aside.
+            JsonObject broken = rows.remove(0).getAsJsonObject();
+            damages.get(index).accept(broken);
+            rows.add(broken);
+            Files.writeString(file, rows.toString());
+            QuestV2KillOutbox outbox = outbox();
+            assertEquals(List.of(good), outbox.forPlayer(PLAYER).stream().map(QuestV2KillOutbox.Pending::kill).toList(),
+                    "damage " + index);
+            QuestV2KillOutbox.Kill added = kill(UUID.randomUUID());
+            assertTrue(outbox.enqueue(added));
+            outbox.retire(good.eventUuid());
+            JsonArray saved = JsonParser.parseString(Files.readString(file)).getAsJsonArray();
+            assertEquals(2, saved.size());
+            assertEquals(broken, saved.get(1), "the damaged row must be kept exactly as it was found");
+            assertEquals(added.encode(), saved.get(0).getAsJsonObject().get("body").getAsString());
         }
+    }
+
+    @Test
+    void anUnboundedOrUnreadableFileIsLeftUntouchedAndOnlyStopsKills() throws Exception {
+        Path file = temp.resolve("kills/pending.json");
+        Files.createDirectories(file.getParent());
+        for (String bad : List.of("{}", "[", "[" + "0,".repeat(QuestV2KillOutbox.MAX_ROWS) + "0]",
+                "[]" + " ".repeat(QuestV2KillOutbox.MAX_FILE_BYTES))) {
+            Files.writeString(file, bad);
+            Rig rig = new Rig();
+            assertNotNull(rig.loader.journal(PLAYER), "the rest of QuestV2 must stay available");
+            assertFalse(rig.kill(UUID.randomUUID()));
+            assertEquals(List.of(QuestV2Kills.NOT_RECORDED), rig.messages);
+            assertTrue(rig.observations.isEmpty());
+            assertEquals(bad, Files.readString(file));
+        }
+    }
+
+    @Test
+    void theRowBoundTheLoaderAcceptsIsAlsoTheBoundItWrites() throws Exception {
+        Path file = temp.resolve("kills/pending.json");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "[" + "0,".repeat(QuestV2KillOutbox.MAX_ROWS - 2) + "0]");
+        QuestV2KillOutbox outbox = outbox();
+        assertTrue(outbox.enqueue(kill(UUID.randomUUID())));
+        assertFalse(outbox.enqueue(kill(UUID.randomUUID())));
+        assertEquals(1, outbox().forPlayer(PLAYER).size());
     }
 
     // --- producer -------------------------------------------------------------------------------
@@ -320,46 +362,228 @@ class QuestV2KillsTest {
     }
 
     @Test
-    void aPinThisBuildCannotEvaluateSuspendsTheDetector() throws Exception {
-        for (Consumer<JsonObject> change : List.<Consumer<JsonObject>>of(
-                row -> selector(row).addProperty("sha256", "0".repeat(64)),
-                row -> selector(row).getAsJsonObject("applicability").addProperty("loader", "fabric"))) {
-            Rig rig = new Rig();
-            JsonObject row = rig.row(ZOMBIE, 5);
-            change.accept(row);
-            rig.rows = List.of(row);
-            rig.refresh();
-            assertFalse(rig.kill(UUID.randomUUID()));
-            assertTrue(rig.observations.isEmpty());
-        }
+    void anAcceptedRunKeepsCountingWhenUnrelatedEntitiesChangedTheSnapshot() throws Exception {
+        Rig rig = new Rig();
+        JsonObject row = rig.row(ZOMBIE, 5);
+        selector(row).addProperty("sha256", QuestAuthoritySnapshot.entities(List.of("minecraft:pig", ZOMBIE)).digest());
+        assertNotEquals(QuestV2Kills.liveEntityDigest(), selector(row).get("sha256").getAsString());
+        rig.rows = List.of(row);
+        rig.refresh();
+        assertTrue(rig.kill(UUID.randomUUID()));
+        assertEquals(1, rig.observations.size());
+        assertTrue(rig.messages.isEmpty(), "a digest difference is a log diagnostic, not a player problem");
     }
 
     @Test
-    void refusalsSettleWithoutCreditAndUnsupportedCapabilitySuspendsUntilNextLogin() throws Exception {
+    void anEntityMissingFromThisBuildOrAnotherLoadersPinSuspendsTheDetector() throws Exception {
+        Rig absent = new Rig();
+        absent.rows = List.of(absent.row("britannia_mod:mongbat", 5)); // not registered in a vanilla bootstrap
+        absent.refresh();
+        assertFalse(absent.loader.playerKilled(null, PLAYER, UUID.randomUUID(), "britannia_mod:mongbat"));
+        assertEquals(List.of(QuestV2Kills.NOT_COUNTED), absent.messages);
+        assertTrue(absent.observations.isEmpty());
+
+        Rig foreign = new Rig();
+        JsonObject row = foreign.row(ZOMBIE, 5);
+        selector(row).getAsJsonObject("applicability").addProperty("loader", "fabric");
+        foreign.rows = List.of(row);
+        foreign.refresh();
+        assertFalse(foreign.kill(UUID.randomUUID()));
+        assertFalse(foreign.kill(UUID.randomUUID()));
+        assertEquals(List.of(QuestV2Kills.NOT_COUNTED), foreign.messages, "told once per login");
+        foreign.loader.logout(PLAYER);
+        foreign.login();
+        assertFalse(foreign.kill(UUID.randomUUID()));
+        assertEquals(2, foreign.messages.size(), "a still suspended player is told again after login");
+        assertTrue(foreign.observations.isEmpty());
+    }
+
+    @Test
+    void everyOtherContractRefusalSettlesTheRowAndLeavesTheDetectorArmed() throws Exception {
         Rig rig = new Rig();
-        rig.answers.add(body -> answer(422, refusal(body, "evidence_rejected")));
+        Map<Integer, String> refusals = new java.util.TreeMap<>(Map.of(400, "invalid_request", 404, "not_found",
+                409, "conflict", 422, "evidence_rejected"));
+        for (var refusal : refusals.entrySet()) {
+            int before = rig.observations.size();
+            rig.answers.add(body -> answer(refusal.getKey(), refusal(body, refusal.getValue())));
+            assertTrue(rig.kill(UUID.randomUUID()), refusal.getValue());
+            assertEquals(before + 1, rig.observations.size());
+            assertTrue(outbox().forPlayer(PLAYER).isEmpty(), refusal.getValue() + " must retire the row on disk");
+        }
+        assertTrue(rig.messages.isEmpty());
+        rig.restart();
+        assertEquals(refusals.size(), rig.observations.size(), "a refused kill was resent after a restart");
+    }
+
+    @Test
+    void forbiddenServerKeepsTheRowAndSendsTheSameBytesLater() throws Exception {
+        Rig rig = new Rig();
+        rig.answers.add(body -> answer(403, "{\"error\":\"server_not_authorized\"}"));
+        assertTrue(rig.kill(UUID.randomUUID()));
+        assertEquals(1, outbox().forPlayer(PLAYER).size());
+        rig.clock.millis += 10_000L;
+        rig.loader.maintain(null, PLAYER);
+        assertEquals(2, rig.observations.size());
+        assertEquals(1, Set.copyOf(rig.observations).size());
+        assertTrue(outbox().forPlayer(PLAYER).isEmpty());
+    }
+
+    @Test
+    void unsupportedCapabilityKeepsTheWholeBacklogAndProbesWithOneRowAcrossRestart() throws Exception {
+        Rig rig = new Rig();
+        CompletableFuture<QuestV2Client.Response> held = new CompletableFuture<>();
+        rig.held = held;
+        for (int i = 0; i < 4; i++) assertTrue(rig.kill(UUID.randomUUID()));
+        List<String> saved = outbox().forPlayer(PLAYER).stream().map(QuestV2KillOutbox.Pending::body).toList();
+        assertEquals(4, saved.size());
+        rig.unsupported = true;
+        held.complete(answer(422, refusal(rig.observations.getFirst(), "unsupported_capability")));
+
+        assertEquals(1, rig.observations.size(), "the rest of the activation was sent into the refusal");
+        assertEquals(saved, outbox().forPlayer(PLAYER).stream().map(QuestV2KillOutbox.Pending::body).toList());
+        assertFalse(rig.kill(UUID.randomUUID()), "the detector stays suspended");
+        assertEquals(List.of(QuestV2Kills.NOT_COUNTED), rig.messages);
+        rig.clock.millis += 299_999L;
+        rig.loader.maintain(null, PLAYER);
+        assertEquals(1, rig.observations.size(), "the probe must wait");
+        rig.clock.millis += 1L;
+        rig.loader.maintain(null, PLAYER);
+        assertEquals(2, rig.observations.size(), "exactly one probe");
+
+        rig.restart();
+        assertEquals(3, rig.observations.size(), "one probe at login after a restart");
+        assertEquals(Set.of(saved.getFirst()), Set.copyOf(rig.observations), "a probe must be the same bytes");
+        assertFalse(rig.kill(UUID.randomUUID()), "the suspension must survive a restart");
+        assertEquals(saved, outbox().forPlayer(PLAYER).stream().map(QuestV2KillOutbox.Pending::body).toList());
+
+        rig.unsupported = false;
+        rig.restart();
+        assertEquals(saved, rig.observations.subList(3, 7), "an accepted probe releases the rest in order");
+        assertTrue(outbox().forPlayer(PLAYER).isEmpty());
+        assertTrue(rig.kill(UUID.randomUUID()), "the detector resumes");
+    }
+
+    @Test
+    void suspendedBacklogIsDroppedOnlyOnceItsActivationIsKnownClosed() throws Exception {
+        Rig rig = new Rig();
+        JsonObject open = rig.rows.getFirst();
+        CompletableFuture<QuestV2Client.Response> held = new CompletableFuture<>();
+        rig.held = held;
+        for (int i = 0; i < 3; i++) assertTrue(rig.kill(UUID.randomUUID()));
+        rig.unsupported = true;
+        held.complete(answer(422, refusal(rig.observations.getFirst(), "unsupported_capability")));
+        rig.requirementsStatus = 503;
+        rig.refresh();
+        assertEquals(3, outbox().forPlayer(PLAYER).size(), "a failed read proves nothing");
+        rig.requirementsStatus = 200;
+        rig.refresh();
+        assertEquals(3, outbox().forPlayer(PLAYER).size(), "the activation is still open");
+        JsonObject closed = open.deepCopy();
+        closed.add("activation_public_id", JsonNull.INSTANCE);
+        closed.remove("observation_requirement");
+        closed.addProperty("complete", true);
+        rig.rows = List.of(closed);
+        rig.refresh();
+        assertTrue(outbox().forPlayer(PLAYER).isEmpty());
+        assertEquals(1, rig.observations.size());
+    }
+
+    @Test
+    void suspendingOneActivationLeavesAnotherSpeciesWorking() throws Exception {
+        Rig rig = new Rig();
+        rig.rows = List.of(rig.row(ZOMBIE, 5), rig.row("minecraft:skeleton", 5));
+        rig.refresh();
         rig.answers.add(body -> answer(422, refusal(body, "unsupported_capability")));
         assertTrue(rig.kill(UUID.randomUUID()));
-        assertTrue(rig.kill(UUID.randomUUID()), "a rejected fact does not stop the detector");
-        assertEquals(0, rig.loader.pendingKills(PLAYER));
-        assertFalse(rig.kill(UUID.randomUUID()));
+        assertTrue(rig.loader.playerKilled(null, PLAYER, UUID.randomUUID(), "minecraft:skeleton"));
         assertEquals(2, rig.observations.size());
-        rig.loader.logout(PLAYER);
-        rig.login();
-        assertTrue(rig.kill(UUID.randomUUID()));
+        assertEquals(1, rig.loader.pendingKills(PLAYER));
     }
 
     @Test
-    void malformedTerminalAnswerHoldsTheRowDurablyWithoutBlockingLaterKills() throws Exception {
+    void nonContractAnswerIsRetriedWithTheSameBytesAndThenHeldDurably() throws Exception {
+        Rig rig = new Rig();
+        for (int i = 0; i < QuestV2KillOutbox.MAX_MALFORMED_ANSWERS; i++) {
+            rig.answers.add(body -> answer(404, "<html>no route</html>"));
+        }
+        assertTrue(rig.kill(UUID.randomUUID()));
+        for (int sent = 1; sent < QuestV2KillOutbox.MAX_MALFORMED_ANSWERS; sent++) {
+            assertEquals(sent, rig.observations.size());
+            assertTrue(rig.messages.isEmpty(), "not held yet");
+            if (sent == 4) { rig.restart(); continue; }
+            rig.clock.millis += 300_000L;
+            rig.loader.maintain(null, PLAYER);
+        }
+        assertEquals(QuestV2KillOutbox.MAX_MALFORMED_ANSWERS, rig.observations.size());
+        assertEquals(1, Set.copyOf(rig.observations).size());
+        assertEquals(List.of(QuestV2Kills.HELD), rig.messages);
+        rig.restart();
+        assertEquals(QuestV2KillOutbox.MAX_MALFORMED_ANSWERS, rig.observations.size(), "a held row is not resent");
+        assertEquals(QuestV2KillOutbox.State.HELD, outbox().forPlayer(PLAYER).getFirst().state());
+        assertTrue(rig.kill(UUID.randomUUID()), "a held row does not block later kills");
+        assertEquals(1, rig.loader.pendingKills(PLAYER));
+
+        // The documented operator release: edit the stopped server's file.
+        Path file = temp.resolve("kills/pending.json");
+        Files.writeString(file, Files.readString(file).replace("\"state\":\"held\"", "\"state\":\"queued\"")
+                .replace("\"malformed_answers\":8", "\"malformed_answers\":0"));
+        rig.restart();
+        assertEquals(rig.observations.getFirst(), rig.observations.getLast());
+        assertEquals(0, rig.loader.pendingKills(PLAYER));
+    }
+
+    @Test
+    void aProxyPageThatClearsUpCostsNothing() throws Exception {
         Rig rig = new Rig();
         rig.answers.add(body -> answer(404, "<html>no route</html>"));
         assertTrue(rig.kill(UUID.randomUUID()));
-        assertEquals(1, rig.loader.pendingKills(PLAYER));
-        assertEquals(List.of(QuestV2Kills.HELD), rig.messages);
+        rig.clock.millis += 10_000L;
+        rig.loader.maintain(null, PLAYER);
+        assertEquals(2, rig.observations.size());
+        assertEquals(0, rig.loader.pendingKills(PLAYER));
+        assertTrue(rig.messages.isEmpty());
+    }
+
+    @Test
+    void aFullOutboxTellsThePlayerAndAcceptsAgainOnceItDrains() throws Exception {
+        Rig rig = new Rig();
+        CompletableFuture<QuestV2Client.Response> held = new CompletableFuture<>();
+        rig.held = held;
+        for (int i = 0; i < QuestV2KillOutbox.MAX_PENDING_PER_PLAYER; i++) assertTrue(rig.kill(UUID.randomUUID()));
+        assertTrue(rig.messages.isEmpty());
+        assertFalse(rig.kill(UUID.randomUUID()));
+        assertEquals(List.of(QuestV2Kills.NOT_RECORDED), rig.messages);
+        held.complete(rig.applied(rig.observations.getFirst()));
+        assertEquals(QuestV2KillOutbox.MAX_PENDING_PER_PLAYER, rig.observations.size());
         assertTrue(rig.kill(UUID.randomUUID()));
+        assertEquals(1, rig.messages.size());
+    }
+
+    @Test
+    void oneVictimKeepsItsDeathIdentityAcrossRestartAndAnotherVictimGetsItsOwn() throws Exception {
+        Rig rig = new Rig();
+        UUID victim = UUID.randomUUID();
+        rig.answers.add(body -> null);
+        assertTrue(rig.kill(victim));
+        rig.answers.add(body -> null);
         rig.restart();
-        assertEquals(2, rig.observations.size(), "a held row is not resent");
-        assertTrue(outbox().forPlayer(PLAYER).getFirst().held());
+        assertFalse(rig.kill(victim), "still pending after the restart");
+        rig.restart();
+        assertEquals(0, rig.loader.pendingKills(PLAYER));
+        rig.restart();
+        // A crash can bring the settled victim back. Rails recognises the death by its identity.
+        assertTrue(rig.kill(victim));
+        assertTrue(rig.kill(UUID.randomUUID()));
+        List<JsonObject> sent = rig.observations.stream().map(body -> JsonParser.parseString(body).getAsJsonObject())
+                .toList();
+        assertEquals(5, sent.size());
+        assertEquals(death(sent.get(0)), death(sent.get(3)));
+        assertNotEquals(sent.get(0).get("event_uuid"), sent.get(3).get("event_uuid"));
+        assertNotEquals(death(sent.get(3)), death(sent.get(4)));
+    }
+
+    private static String death(JsonObject request) {
+        return request.getAsJsonObject("observation").get("death_uuid").getAsString();
     }
 
     @Test
@@ -412,6 +636,8 @@ class QuestV2KillsTest {
         List<JsonObject> rows = List.of(row(ZOMBIE, 5));
         Consumer<String> onObservation = body -> {};
         CompletableFuture<QuestV2Client.Response> held;
+        boolean unsupported;
+        int requirementsStatus = 200;
         QuestV2Loader loader;
 
         Rig() throws Exception { restart(); }
@@ -460,19 +686,24 @@ class QuestV2KillsTest {
             if (endpoint == Endpoint.QUEST_V2_JOURNAL) {
                 return done(QuestV2TestJson.journal(null, false).replace(QuestV2TestJson.RUN.toString(), RUN.toString()));
             }
-            if (endpoint == Endpoint.QUEST_V2_REQUIREMENTS) return done(requirements(rows));
+            if (endpoint == Endpoint.QUEST_V2_REQUIREMENTS) {
+                return CompletableFuture.completedFuture(answer(requirementsStatus,
+                        requirementsStatus == 200 ? requirements(rows) : ""));
+            }
             assertEquals(Endpoint.QUEST_V2_OBSERVATIONS, endpoint);
             String text = new String(body, StandardCharsets.UTF_8);
             observations.add(text);
             onObservation.accept(text);
             if (held != null) { var waiting = held; held = null; return waiting; }
+            if (unsupported) return done(422, refusal(text, "unsupported_capability"));
             if (answers.isEmpty()) return CompletableFuture.completedFuture(applied(text));
             QuestV2Client.Response next = answers.removeFirst().apply(text);
             return next == null ? CompletableFuture.failedFuture(new IOException("response lost"))
                     : CompletableFuture.completedFuture(next);
         }
-        private CompletableFuture<QuestV2Client.Response> done(String body) {
-            return CompletableFuture.completedFuture(answer(200, body));
+        private CompletableFuture<QuestV2Client.Response> done(String body) { return done(200, body); }
+        private CompletableFuture<QuestV2Client.Response> done(int status, String body) {
+            return CompletableFuture.completedFuture(answer(status, body));
         }
     }
 

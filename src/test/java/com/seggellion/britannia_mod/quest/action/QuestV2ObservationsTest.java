@@ -61,6 +61,31 @@ class QuestV2ObservationsTest {
         }
     }
 
+    /** The receipt shapes action observations accepted before kills existed, and must keep accepting. */
+    @Test void actionReceiptEdgeCasesAreUnchangedByKillObservations() {
+        var row = row(UUID.randomUUID());
+        for (String revision : List.of("0", "999999999999999999")) {
+            assertDoesNotThrow(() -> QuestV2Observations.validateAnswer(row, 200, receipt(row, revision, null)), revision);
+        }
+        for (String revision : List.of("1000000000000000000", "1.0", "1e2", "-1", "\"4\"", "null")) {
+            assertThrows(RuntimeException.class,
+                    () -> QuestV2Observations.validateAnswer(row, 200, receipt(row, revision, null)), revision);
+        }
+        for (String original : List.of("80000000-0000-4000-8000-00000000000A", "1-1-1-1-1")) {
+            assertDoesNotThrow(() -> QuestV2Observations.validateAnswer(row, 200, receipt(row, "4", original)), original);
+        }
+        assertThrows(RuntimeException.class,
+                () -> QuestV2Observations.validateAnswer(row, 200, receipt(row, "4", "not-a-uuid")));
+    }
+
+    private static byte[] receipt(QuestActionOutboxEntry row, String revision, String original) {
+        return ("{\"contract_version\":2,\"run_public_id\":\"" + row.v2().run() + "\",\"event_uuid\":\""
+                + row.eventUuid() + "\",\"request_uuid\":\"" + row.v2().request() + "\",\"result\":\"applied\","
+                + "\"run_revision\":" + revision + ",\"replayed\":" + (original != null)
+                + (original == null ? "" : ",\"original_request_uuid\":\"" + original + "\"") + "}")
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
     private static QuestActionOutboxEntry row(UUID player) {
         var event = new QuestActionEvent(UUID.randomUUID(), player, QuestAction.DIRT_GATHER,
                 "2026-10-18T00:00:00Z", "minecraft:overworld", 0, 0, 0,

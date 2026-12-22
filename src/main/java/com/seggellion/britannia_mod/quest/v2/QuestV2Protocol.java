@@ -301,8 +301,8 @@ public final class QuestV2Protocol {
         return reason;
     }
 
-    /** The D-0109 receipt, correlated to the durable request. Returns its result. */
-    public static String observationReceipt(UUID run, UUID event, UUID request, byte[] body) {
+    /** The closed kill receipt, correlated to the durable request. Returns its result. */
+    private static String killReceipt(UUID run, UUID event, UUID request, byte[] body) {
         JsonObject root = parseEnvelope(body);
         Set<String> fields = new java.util.HashSet<>(Set.of("contract_version", "run_public_id", "event_uuid",
                 "request_uuid", "result", "run_revision", "replayed"));
@@ -324,7 +324,7 @@ public final class QuestV2Protocol {
     /** v2-r7 extends 422 with evidence_rejected for kills only; the action answer set is unchanged. */
     static String killAnswer(QuestV2KillOutbox.Kill kill, int status, byte[] body) {
         return status == 200
-                ? observationReceipt(kill.runPublicId(), kill.eventUuid(), kill.requestUuid(), body)
+                ? killReceipt(kill.runPublicId(), kill.eventUuid(), kill.requestUuid(), body)
                 : observationRefusal(kill.runPublicId(), kill.requestUuid(), status, body,
                         Set.of("unsupported_capability", "evidence_rejected"));
     }

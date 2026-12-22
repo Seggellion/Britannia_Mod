@@ -10,6 +10,7 @@ import com.seggellion.britannia_mod.quest.authority.QuestAuthoritySnapshot;
 import com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryClient;
 import com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryParser;
 import com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryReconciler;
+import com.seggellion.britannia_mod.quest.events.QuestEventHandlers;
 import com.seggellion.britannia_mod.quest.network.QuestServerAPI;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Client;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Feature;
@@ -24,7 +25,9 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -34,10 +37,12 @@ import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -284,6 +289,120 @@ public final class QuestV2KillGameTests {
         });
     }
 
+    @GameTest(template = TEMPLATE, batch = "quest_v2_kill_victims", timeoutTicks = 400)
+    public static void playerVictimsAndTotemRescuesAreNotKills(GameTestHelper helper) {
+        run(helper, scenario -> {
+            ServerPlayer player = scenario.player();
+            ServerPlayer victim = scenario.player();
+            scenario.species = "minecraft:player";
+            Run run = scenario.accept(player);
+            scenario.await(() -> scenario.installed(player), "the accepted run", () -> {
+                victim.die(helper.getLevel().damageSources().playerAttack(player));
+                scenario.assertNothingReported("a player's death");
+                check(scenario.loader.playerKilled(scenario.server, player.getUUID(), UUID.randomUUID(),
+                        "minecraft:player"), "control: the detector was not armed for players");
+                scenario.await(() -> scenario.settled(player), "the control kill to settle", () -> {
+                    scenario.species = "britannia_mod:mongbat";
+                    scenario.loader.refresh(scenario.server, player.getUUID());
+                    scenario.await(() -> scenario.loader.activeRequirements(player.getUUID()).getFirst().objectives()
+                            .getFirst().referenceKey().equals(scenario.species), "the mongbat objective", () -> {
+                        LivingEntity rescued = scenario.mongbat();
+                        rescued.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+                        rescued.hurt(helper.getLevel().damageSources().playerAttack(player), 1000.0F);
+                        check(rescued.isAlive() && rescued.getOffhandItem().isEmpty(),
+                                "control: the totem did not rescue the mongbat");
+                        check(scenario.observations.size() == 1, "a totem rescue was reported as a kill");
+                        // End what the totem granted, so the next ordinary blow is lethal.
+                        rescued.removeAllEffects();
+                        rescued.setAbsorptionAmount(0.0F);
+                        rescued.invulnerableTime = 0;
+                        rescued.setHealth(1.0F);
+                        scenario.melee(player, rescued);
+                        check(scenario.observations.size() == 2 && run.progress == 2,
+                                "control: the real death after the rescue was not credited");
+                        scenario.succeed();
+                    });
+                });
+            });
+        });
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_v2_kill_killer_moves", timeoutTicks = 600)
+    public static void killerDeathAndDimensionChangeMidSendKeepTheCredit(GameTestHelper helper) {
+        run(helper, scenario -> {
+            ServerPlayer player = scenario.player();
+            Run run = scenario.accept(player);
+            scenario.await(() -> scenario.installed(player), "the accepted run", () -> {
+                scenario.heldAnswer = new CompletableFuture<>();
+                scenario.melee(player, scenario.mongbat());
+                player.setHealth(0.0F);
+                player.die(helper.getLevel().damageSources().generic());
+                check(player.isDeadOrDying() && !scenario.settled(player), "control: the kill was not mid-send");
+                ServerPlayer respawned = scenario.server.getPlayerList().respawn(player, false,
+                        Entity.RemovalReason.KILLED);
+                scenario.players.set(0, respawned);
+                scenario.releaseAnswer();
+                scenario.await(() -> scenario.settled(respawned), "the kill made before dying", () -> {
+                    check(run.progress == 1 && scenario.observations.size() == 1, "the killer's death lost the credit");
+                    scenario.heldAnswer = new CompletableFuture<>();
+                    BlockPos home = helper.absolutePos(new BlockPos(1, 1, 1));
+                    respawned.teleportTo(helper.getLevel(), home.getX() + 0.5D, home.getY(), home.getZ() + 0.5D,
+                            Set.of(), 0.0F, 0.0F);
+                    scenario.melee(respawned, scenario.mongbat());
+                    ServerLevel nether = scenario.server.getLevel(Level.NETHER);
+                    nether.getChunk(0, 0);
+                    respawned.teleportTo(nether, 0.5D, 80.0D, 0.5D, Set.of(), 0.0F, 0.0F);
+                    check(respawned.level() == nether && !scenario.settled(respawned),
+                            "control: the killer did not change dimension mid-send");
+                    scenario.releaseAnswer();
+                    scenario.await(() -> scenario.settled(respawned), "the kill made before travelling", () -> {
+                        check(run.progress == 2 && scenario.observations.size() == 2,
+                                "the dimension change lost or repeated the credit");
+                        scenario.succeed();
+                    });
+                });
+            });
+        });
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_v2_kill_killer_leaves", timeoutTicks = 600)
+    public static void killerLogoutMidSendSettlesOrResendsTheSameKill(GameTestHelper helper) {
+        run(helper, scenario -> {
+            ServerPlayer player = scenario.player();
+            Run run = scenario.accept(player);
+            scenario.await(() -> scenario.installed(player), "the accepted run", () -> {
+                scenario.heldAnswer = new CompletableFuture<>();
+                scenario.melee(player, scenario.mongbat());
+                scenario.logout(player);
+                check(!scenario.settled(player), "control: the kill was not mid-send");
+                scenario.releaseAnswer();
+                scenario.await(() -> scenario.settled(player), "the answer after logout", () -> {
+                    scenario.login(player);
+                    scenario.await(() -> scenario.installed(player), "the second login", () -> {
+                        check(run.progress == 1 && scenario.observations.size() == 1, "a settled kill was resent");
+                        scenario.heldAnswer = new CompletableFuture<>();
+                        scenario.melee(player, scenario.mongbat());
+                        scenario.logout(player);
+                        CompletableFuture<Void> lost = scenario.heldAnswer;
+                        scenario.heldAnswer = null;
+                        lost.completeExceptionally(new IOException("response lost"));
+                        helper.runAfterDelay(5, () -> scenario.guard(() -> {
+                            check(!scenario.settled(player), "control: the lost answer settled the kill");
+                            scenario.login(player);
+                            scenario.await(() -> scenario.settled(player), "the resend at login", () -> {
+                                check(run.progress == 2 && scenario.observations.size() == 3
+                                                && scenario.replays == 1
+                                                && scenario.observations.get(1).equals(scenario.observations.get(2)),
+                                        "login did not resend the same kill once");
+                                scenario.succeed();
+                            });
+                        }));
+                    });
+                });
+            });
+        });
+    }
+
     @GameTest(template = TEMPLATE, batch = "quest_v2_kill_legacy_control", timeoutTicks = 200)
     public static void unretiredLegacyPlayerStillUsesOnlyTheV1Call(GameTestHelper helper) {
         run(helper, scenario -> {
@@ -340,6 +459,8 @@ public final class QuestV2KillGameTests {
         boolean retired = true;
         boolean loseResponses;
         int replays;
+        String species = "britannia_mod:mongbat";
+        CompletableFuture<Void> heldAnswer;
         int requirementReads;
         int pendingAtRestart;
         CompletableFuture<Void> heldRequirements;
@@ -398,6 +519,16 @@ public final class QuestV2KillGameTests {
             player.teleportTo(at.getX() + 0.5D, at.getY(), at.getZ() + 0.5D);
             QuestV2Runtime.setChannelSupportForGameTesting(server, player.getUUID(), true);
             return player;
+        }
+
+        void releaseAnswer() {
+            CompletableFuture<Void> release = heldAnswer;
+            heldAnswer = null;
+            release.complete(null);
+        }
+
+        void logout(ServerPlayer player) {
+            QuestEventHandlers.onQuestV2Logout(new PlayerEvent.PlayerLoggedOutEvent(player));
         }
 
         void login(ServerPlayer player) { QuestV2ConsumerGameTests.productionLogin(player); }
@@ -568,6 +699,8 @@ public final class QuestV2KillGameTests {
                 receipts.put(event, receipt.toString());
                 receivedBodies.put(event, body);
             }
+            String answered = receipt.toString();
+            if (heldAnswer != null) return heldAnswer.thenCompose(released -> answer(200, answered));
             return loseResponses ? CompletableFuture.failedFuture(new IOException("response lost"))
                     : answer(200, receipt.toString());
         }
@@ -612,13 +745,15 @@ public final class QuestV2KillGameTests {
         }
 
         /** The released kill:1 row, re-addressed to this run and pinned to this build's snapshot. */
-        private static String requirements(Run run) {
+        private String requirements(Run run) {
             JsonObject row = QuestV2ConsumerGameTests.fixture("v2-r7", "observation_requirements.json")
                     .getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("objective");
             row.addProperty("public_id", run.objective.toString());
             row.addProperty("activation_public_id", run.activation.toString());
             JsonObject detector = row.getAsJsonObject("observation_requirement");
             detector.addProperty("activation_public_id", run.activation.toString());
+            row.addProperty("reference_key", species);
+            detector.addProperty("entity_type_id", species);
             detector.getAsJsonObject("authority_selector").addProperty("sha256",
                     QuestAuthoritySnapshot.entitiesFromRegistry().digest());
             JsonArray objectives = new JsonArray();
