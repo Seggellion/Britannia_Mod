@@ -1,0 +1,81 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "release1_error_and_recovery_matrix",
+  "precedence": [
+    "authentication",
+    "bounds",
+    "shape",
+    "version",
+    "identity",
+    "event_replay_or_conflict",
+    "visible_run_and_objective",
+    "capability",
+    "activation",
+    "evidence",
+    "application"
+  ],
+  "cases": [
+    {
+      "name": "missing_field", "http_status": 400, "reason": "invalid_request", "retry": "repair_producer",
+      "mutation": { "fixture": "observations.json", "case": "kill", "source": "original_request", "operation": "delete", "path": "observation.death_uuid" }
+    },
+    {
+      "name": "extra_field", "http_status": 400, "reason": "invalid_request", "retry": "repair_producer",
+      "mutation": { "fixture": "observations.json", "case": "kill", "source": "original_request", "operation": "set", "path": "observation.assist_player_uuid", "value": "14000000-0000-4000-8000-000000000102" }
+    },
+    {
+      "name": "malformed_time", "http_status": 400, "reason": "invalid_request", "retry": "repair_producer",
+      "mutation": { "fixture": "observations.json", "case": "kill", "source": "original_request", "operation": "set", "path": "occurred_at", "value": "yesterday" }
+    },
+    {
+      "name": "wrong_type", "http_status": 400, "reason": "invalid_request", "retry": "repair_producer",
+      "mutation": { "fixture": "observations.json", "case": "kill", "source": "original_request", "operation": "set", "path": "observation.death_uuid", "value": 7 }
+    },
+    {
+      "name": "invalid_shape", "http_status": 400, "reason": "invalid_request", "retry": "repair_producer",
+      "mutation": { "fixture": "observations.json", "case": "escort_arrived", "source": "original_request", "operation": "set", "path": "observation.player_position", "value": [100.5, 64, 200.5] }
+    },
+    { "name": "missing_contract_version", "http_status": 400, "reason": "unsupported_version", "retry": "never_downgrade", "mutation": "none" },
+    { "name": "noninteger_contract_version", "http_status": 400, "reason": "unsupported_version", "retry": "never_downgrade", "mutation": "none" },
+    { "name": "unsupported_contract_version", "http_status": 400, "reason": "unsupported_version", "retry": "never_downgrade", "mutation": "none" },
+    { "name": "bad_uuid", "http_status": 400, "reason": "invalid_identity", "retry": "repair_producer", "mutation": "none" },
+    { "name": "foreign_or_unknown_identity", "http_status": 404, "reason": "not_found", "retry": "refresh", "mutation": "none" },
+    { "name": "unknown_observation_kind", "http_status": 422, "reason": "unsupported_capability", "retry": "suspend", "mutation": "none" },
+    { "name": "known_observation_without_pinned_capability", "http_status": 422, "reason": "unsupported_capability", "retry": "suspend", "mutation": "none" },
+    { "name": "exact_event_replay_after_terminal_or_revocation", "http_status": 200, "original_results": ["applied", "irrelevant", "stale"], "replayed": true, "retry": "settled", "mutation": "none" },
+    { "name": "changed_event_reuse", "http_status": 409, "reason": "conflict", "retry": "never_as_fresh_event", "mutation": "none" },
+    { "name": "closed_or_mismatched_activation", "http_status": 200, "result": "stale", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "kill_wrong_species", "http_status": 200, "result": "irrelevant", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "kill_duplicate_death_new_event", "http_status": 200, "result": "irrelevant", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "kill_owner_mismatch", "http_status": 422, "reason": "evidence_rejected", "retry": "inspect_producer", "mutation": "none" },
+    { "name": "kill_death_identity_conflict", "http_status": 409, "reason": "conflict", "retry": "never", "mutation": "none" },
+    { "name": "escort_slot_occupied", "http_status": 409, "reason": "already_escorting", "retry": "refresh", "mutation": "none" },
+    { "name": "escort_spawn_different_entity", "http_status": 409, "reason": "conflict", "retry": "reconcile", "mutation": "none" },
+    { "name": "escort_terminal_before_spawn", "http_status": 409, "reason": "escort_not_bound", "retry": "replay_spawn_then_same_fact", "mutation": "none" },
+    { "name": "escort_evidence_mismatch", "http_status": 422, "reason": "evidence_rejected", "retry": "reconcile", "mutation": "none" },
+    { "name": "escort_duplicate_spawn_new_event", "http_status": 200, "result": "irrelevant", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "escort_fact_after_terminal", "http_status": 200, "result": "stale", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "abandon_after_terminal", "http_status": 409, "reason": "conflict", "exact_replay_http_status": 200, "retry": "settled_or_never", "mutation": "none" },
+    { "name": "destroy_unrelated_item", "http_status": 200, "result": "irrelevant", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "destroy_wrong_cause", "http_status": 200, "result": "irrelevant", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "destroy_wrong_dimension", "http_status": 200, "result": "irrelevant", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "destroy_outside_box", "http_status": 200, "result": "irrelevant", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "destroy_grant_mismatch", "http_status": 422, "reason": "evidence_rejected", "retry": "inspect_producer", "mutation": "none" },
+    { "name": "destroy_consumed_grant_after_close", "http_status": 200, "result": "stale", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "destroy_duplicate_consumed_grant_while_open", "http_status": 200, "result": "irrelevant", "retry": "settled", "mutation": "receipt_only" },
+    { "name": "publication_missing_authority", "result": "refused", "reason": "unresolved_authority", "retry": "supply_pinned_authority", "mutation": "none" },
+    { "name": "publication_stale_authority", "result": "refused", "reason": "unresolved_authority", "retry": "review_new_pinned_authority", "mutation": "none" },
+    { "name": "publication_unsupported_configuration", "result": "refused", "reason": "unsupported_configuration", "retry": "repair_and_review", "mutation": "none", "covers": ["objective_combination", "objective_configuration", "reward_amount", "item_binding", "achievement_mapping"] },
+    { "name": "new_run_runtime_capability_unavailable", "http_status": 422, "reason": "unsupported_capability", "retry": "suspend", "mutation": "none" },
+    { "name": "reward_occurrence_exact_replay", "result": "replayed", "retry": "settled", "mutation": "none" },
+    { "name": "reward_occurrence_digest_conflict", "result": "conflict", "retry": "never", "mutation": "rollback" },
+    { "name": "notification_ack_known", "http_status": 200, "result": "acknowledged", "replayed": false, "retry": "settled", "mutation": "delivery_state_only" },
+    { "name": "notification_ack_exact_replay", "http_status": 200, "result": "acknowledged", "replayed": true, "retry": "settled", "mutation": "none" },
+    { "name": "notification_ack_unknown", "http_status": 404, "reason": "not_found", "retry": "refresh", "mutation": "none" },
+    { "name": "notification_ack_digest_changed", "http_status": 409, "reason": "conflict", "retry": "never", "mutation": "none" },
+    { "name": "database_failure_before_commit", "http_status": 500, "reason": "internal_error", "retry": "same_durable_identity", "mutation": "rollback" },
+    { "name": "transport_failure_before_response", "http_status": null, "result": "no_response", "retry": "same_durable_identity", "mutation": "unknown_until_replay" },
+    { "name": "rate_limited", "http_status": 429, "reason": "rate_limited", "retry": "same_durable_identity_with_bounded_backoff", "mutation": "none" },
+    { "name": "transient_service_unavailable", "http_status": 503, "reason": "unavailable", "retry": "same_durable_identity_with_bounded_backoff", "mutation": "none" }
+  ]
+}

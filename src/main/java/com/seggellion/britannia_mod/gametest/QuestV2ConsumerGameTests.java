@@ -2793,7 +2793,7 @@ public final class QuestV2ConsumerGameTests {
         return fixture("v2-r6", name);
     }
 
-    private static JsonObject fixture(String revision, String name) {
+    static JsonObject fixture(String revision, String name) {
         String path = "/quest_platform_contract/" + revision + "/" + name;
         try (InputStream stream = QuestV2ConsumerGameTests.class.getResourceAsStream(path)) {
             if (stream != null) {

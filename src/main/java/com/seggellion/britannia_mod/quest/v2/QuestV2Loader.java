@@ -79,6 +79,8 @@ public final class QuestV2Loader {
     private final QuestV2NoticeStore notices;
     private final QuestV2ModeStore modes;
     private final QuestV2RowanAcceptanceStore rowanAcceptances;
+    private final QuestV2KillOutbox killOutbox;
+    private final QuestV2Kills kills;
     private final ClientSink sink;
     private final QueueRemovalLogger removalLogger;
     private final AcceptanceDropLogger acceptanceDropLogger;
@@ -282,6 +284,17 @@ public final class QuestV2Loader {
                 modeOperations, pathOperations);
         this.rowanAcceptances = new QuestV2RowanAcceptanceStore(
                 durableDirectory.resolve("rowan-acceptances"), writable, pathOperations);
+        this.killOutbox = new QuestV2KillOutbox(durableDirectory.resolve("kills"), writable, pathOperations);
+        this.kills = new QuestV2Kills(killOutbox, this.client, this.clock, new QuestV2Kills.Host() {
+            @Override public void answered(MinecraftServer server, UUID playerUuid, UUID runPublicId)
+                    throws IOException {
+                gameplayAnswered(server, playerUuid, runPublicId);
+            }
+            @Override public void message(UUID playerUuid, String message) {
+                QuestV2Loader.this.sink.message(playerUuid, message);
+            }
+            @Override public Executor executor(MinecraftServer server) { return completionExecutor(server); }
+        });
     }
 
     public synchronized List<QuestV2Models.Projection> journal(UUID playerUuid) {
@@ -369,6 +382,18 @@ public final class QuestV2Loader {
         }, completionExecutor(server));
     }
 
+    /**
+     * A final, server-attributed death. Matched only against the requirements installed before it.
+     * Returns true when a durable kill observation was recorded.
+     */
+    public boolean playerKilled(MinecraftServer server, UUID playerUuid, UUID victimUuid, String entityTypeId) {
+        return kills.capture(server, playerUuid, activeRequirements(playerUuid), victimUuid, entityTypeId)
+                == QuestV2Kills.Capture.RECORDED;
+    }
+
+    /** Number of kill observations still awaiting a terminal Rails answer. */
+    public int pendingKills(UUID playerUuid) { return killOutbox.forPlayer(playerUuid).size(); }
+
     public QuestV2QueueStore queue() { return queue; }
 
     public boolean isV2Player(UUID playerUuid) { return allPlayersV2 || modes.contains(playerUuid); }
@@ -379,6 +404,7 @@ public final class QuestV2Loader {
         players.addAll(followups.players());
         players.addAll(notices.players());
         players.addAll(rowanAcceptances.players());
+        players.addAll(killOutbox.players());
         return Set.copyOf(players);
     }
 
@@ -392,7 +418,7 @@ public final class QuestV2Loader {
 
     public boolean hasPendingRequests(UUID playerUuid) {
         return queue.hasPending(playerUuid) || followups.hasPending(playerUuid)
-                || rowanAcceptances.hasPending(playerUuid);
+                || rowanAcceptances.hasPending(playerUuid) || killOutbox.hasPending(playerUuid);
     }
 
     /** Announces the durable cohort before any fallible refresh, then resumes all durable work. */
@@ -441,6 +467,7 @@ public final class QuestV2Loader {
             sink.message(playerUuid, "V2 quests are suspended on this server.");
             return;
         }
+        kills.login(playerUuid);
         retryDue(server, playerUuid);
         retryRequirements(server, playerUuid);
         refresh(server, playerUuid);
@@ -775,6 +802,7 @@ public final class QuestV2Loader {
             if (dispatchBlocked.contains(pending.localId())) continue;
             send(server, pending, epoch);
         }
+        kills.drain(server, playerUuid);
     }
 
     /** Runs from the server tick: durable writes and failed/UNKNOWN journal reads both make progress. */

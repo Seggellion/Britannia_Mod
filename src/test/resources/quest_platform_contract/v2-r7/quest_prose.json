@@ -1,0 +1,86 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "presentation_quest_prose_1",
+  "limits": {
+    "body_characters": 4096,
+    "label_characters": 160,
+    "total_body_bytes": 65536,
+    "text": "plain_utf8"
+  },
+  "offer": {
+    "valid_response": {
+      "quest_definition_public_id": "10000000-0000-4000-8000-000000000101",
+      "quest_version_public_id": "20000000-0000-4000-8000-000000000101",
+      "quest_publication_public_id": "30000000-0000-4000-8000-000000000101",
+      "quest_title": "There and back again",
+      "quest_summary": "Carry the ring to the crater and cast it into lava.",
+      "offer_body": "Greetings, traveller. A relic must be carried to the crater.",
+      "accept_label": "Accept",
+      "decline_label": "Refuse",
+      "decline_body": "Then the burden must wait for another bearer."
+    },
+    "repeat_read": "byte_identical",
+    "unknown_key_refusal": {
+      "path": "dialogue_choices",
+      "consumer_result": "refused",
+      "reason": "invalid_response"
+    }
+  },
+  "journal": {
+    "valid_response": {
+      "contract_version": 2,
+      "run": {
+        "public_id": "40000000-0000-4000-8000-000000000101",
+        "status": "active",
+        "outcome": null,
+        "revision": 4,
+        "quest_definition_public_id": "10000000-0000-4000-8000-000000000101",
+        "quest_version_public_id": "20000000-0000-4000-8000-000000000101",
+        "quest_publication_public_id": "30000000-0000-4000-8000-000000000101",
+        "quest_title": "There and back again",
+        "quest_summary": "Carry the ring to the crater and cast it into lava."
+      },
+      "current_position": {
+        "node_public_id": "50000000-0000-4000-8000-000000000101",
+        "node_body": "The journey has begun. The ring must be destroyed in lava.",
+        "objective_groups": [],
+        "objectives": [
+          {
+            "public_id": "70000000-0000-4000-8000-000000000103",
+            "progress": 0,
+            "target": 1,
+            "complete": false,
+            "label": "Destroy the ring"
+          }
+        ],
+        "choices": [
+          { "key": "continue", "locked": true, "label": "Continue" }
+        ]
+      }
+    },
+    "repeat_read": "byte_identical",
+    "unknown_key_refusal": {
+      "path": "current_position.objectives[0].observation_requirement",
+      "consumer_result": "refused",
+      "reason": "invalid_response"
+    }
+  },
+  "terminal": {
+    "valid_response": {
+      "contract_version": 2,
+      "run": {
+        "public_id": "40000000-0000-4000-8000-000000000101",
+        "status": "terminal",
+        "revision": 6,
+        "outcome": "success"
+      },
+      "node_body": "The ring is gone, and the burden has ended."
+    },
+    "repeat_read": "byte_identical",
+    "unknown_key_refusal": {
+      "path": "run.achievement_key",
+      "consumer_result": "refused",
+      "reason": "invalid_response"
+    }
+  }
+}

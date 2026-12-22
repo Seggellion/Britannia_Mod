@@ -146,7 +146,35 @@ public final class QuestV2Models {
     public record Requirement(UUID publicId, String objectiveType, String referenceType,
                               String referenceKey, int quantity, String comparator,
                               String progressPolicy, UUID activationPublicId, boolean complete,
-                              String recipientKey) {}
+                              String recipientKey, KillRequirement killRequirement) {
+        public Requirement(UUID publicId, String objectiveType, String referenceType, String referenceKey,
+                           int quantity, String comparator, String progressPolicy, UUID activationPublicId,
+                           boolean complete, String recipientKey) {
+            this(publicId, objectiveType, referenceType, referenceKey, quantity, comparator, progressPolicy,
+                    activationPublicId, complete, recipientKey, null);
+        }
+    }
+
+    /** Contract v2-r7 {@code kill:1}. Shard-only: no part of it is ever projected to a client. */
+    public record KillRequirement(String entityTypeId, AuthoritySelector authoritySelector) {
+        public KillRequirement {
+            requireRegistryKey(entityTypeId);
+            java.util.Objects.requireNonNull(authoritySelector, "authoritySelector");
+        }
+    }
+
+    /** The pinned entity snapshot a slay objective was published against. */
+    public record AuthoritySelector(UUID publicId, int revision, String sha256, UUID shardPublicId,
+                                    String loader, String buildFingerprint, String contentFingerprint) {}
+
+    private static final java.util.regex.Pattern REGISTRY_KEY =
+            java.util.regex.Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+
+    static void requireRegistryKey(String value) {
+        if (value == null || !REGISTRY_KEY.matcher(value).matches()) {
+            throw new IllegalArgumentException("registry key");
+        }
+    }
 
     /** The only requirements field permitted to cross the shard/client boundary. */
     public record TerminalNotice(int contractVersion, UUID runPublicId, String status,

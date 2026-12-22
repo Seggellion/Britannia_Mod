@@ -1,0 +1,142 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "release1_observation_requirements",
+  "authority_snapshot": {
+    "domain": "entity_snapshot",
+    "body": {
+      "schema": "uc-attest/entity-snapshot/v1",
+      "entries": [
+        "britannia_mod:mongbat"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "kill_1",
+      "objective": {
+        "public_id": "70000000-0000-4000-8000-000000000101",
+        "objective_type": "slay",
+        "reference_type": "entity",
+        "reference_key": "britannia_mod:mongbat",
+        "quantity": 10,
+        "comparator": "at_least",
+        "progress_policy": "event_count",
+        "activation_public_id": "a0000000-0000-4000-8000-000000000101",
+        "complete": false,
+        "observation_requirement": {
+          "schema": "kill:1",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000101",
+          "entity_type_id": "britannia_mod:mongbat",
+          "authority_selector": {
+            "kind": "entity_snapshot",
+            "public_id": "11000000-0000-4000-8000-000000000101",
+            "revision": 7,
+            "sha256": "468c66d0cedc738196186e40ded5f687729e6b392421043b14513c25f0e01dc1",
+            "applicability": {
+              "shard_public_id": "12000000-0000-4000-8000-000000000101",
+              "loader": "neoforge",
+              "build_fingerprint": "release1-fixture-build",
+              "content_fingerprint": "release1-fixture-content"
+            }
+          }
+        }
+      },
+      "repeat_read": "byte_identical",
+      "unknown_key_refusal": {
+        "path": "observation_requirement.authority_selector.server_hint",
+        "consumer_result": "refused",
+        "reason": "invalid_response"
+      }
+    },
+    {
+      "name": "escort_1",
+      "objective": {
+        "public_id": "70000000-0000-4000-8000-000000000102",
+        "objective_type": "escort",
+        "reference_type": "npc",
+        "reference_key": "13000000-0000-4000-8000-000000000101",
+        "quantity": 1,
+        "comparator": "at_least",
+        "progress_policy": "event_count",
+        "activation_public_id": "a0000000-0000-4000-8000-000000000102",
+        "complete": false,
+        "observation_requirement": {
+          "schema": "escort:1",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000102",
+          "escort_assignment": {
+            "binding_uuid": "b0000000-0000-4000-8000-000000000101",
+            "activation_public_id": "a0000000-0000-4000-8000-000000000102",
+            "state": "bound",
+            "entity_uuid": "e0000000-0000-4000-8000-000000000101",
+            "giver_public_id": "13000000-0000-4000-8000-000000000101",
+            "destination_key": "trinsic",
+            "destination_binding": {
+              "dimension_key": "minecraft:overworld",
+              "block_positions": [
+                { "x": 100, "y": 64, "z": 200 }
+              ],
+              "player_radius": 5,
+              "escort_radius": 5
+            }
+          }
+        }
+      },
+      "repeat_read": "byte_identical",
+      "unknown_key_refusal": {
+        "path": "observation_requirement.escort_assignment.destination_binding.radius",
+        "consumer_result": "refused",
+        "reason": "invalid_response"
+      }
+    },
+    {
+      "name": "destroy_1",
+      "objective": {
+        "public_id": "70000000-0000-4000-8000-000000000103",
+        "objective_type": "destroy",
+        "reference_type": "item",
+        "reference_key": "britannia_mod:one_ring",
+        "quantity": 1,
+        "comparator": "at_least",
+        "progress_policy": "event_count",
+        "activation_public_id": "a0000000-0000-4000-8000-000000000103",
+        "complete": false,
+        "observation_requirement": {
+          "schema": "destroy:1",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000103",
+          "item_id": "britannia_mod:one_ring",
+          "grant_binding": {
+            "grant_uuid": "c0000000-0000-4000-8000-000000000101",
+            "run_public_id": "40000000-0000-4000-8000-000000000101",
+            "objective_public_id": "70000000-0000-4000-8000-000000000103",
+            "activation_public_id": "a0000000-0000-4000-8000-000000000103",
+            "owner_player_uuid": "14000000-0000-4000-8000-000000000101",
+            "item_id": "britannia_mod:one_ring",
+            "count": 1
+          },
+          "area": {
+            "schema": "box:1",
+            "dimension_key": "minecraft:overworld",
+            "min_x": 12890,
+            "max_x": 12920,
+            "min_y": 87,
+            "max_y": 175,
+            "min_z": 8593,
+            "max_z": 8643
+          },
+          "area_digest": "b366fd15dba19bebbb429c39c8702d07b6e19310f573b07e9dba6103b8662732",
+          "cause": "lava"
+        }
+      },
+      "repeat_read": "byte_identical",
+      "unknown_key_refusal": {
+        "path": "observation_requirement.grant_binding.item_stamp",
+        "consumer_result": "refused",
+        "reason": "invalid_response"
+      }
+    }
+  ],
+  "terminal": {
+    "objectives": [],
+    "new_detector_armed": false
+  }
+}

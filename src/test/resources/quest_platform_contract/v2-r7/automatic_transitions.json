@@ -1,0 +1,59 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "escort_automatic_transitions",
+  "identity": ["run_public_id", "causing_event_uuid"],
+  "cases": [
+    {
+      "name": "escort_arrived_success",
+      "record": {
+        "transition_public_id": "15000000-0000-4000-8000-000000000101",
+        "run_public_id": "40000000-0000-4000-8000-000000000102",
+        "causing_event_uuid": "90000000-0000-4000-8000-000000000301",
+        "source_node_public_id": "50000000-0000-4000-8000-000000000101",
+        "target_node_public_id": "50000000-0000-4000-8000-000000000102",
+        "objective_public_id": "70000000-0000-4000-8000-000000000102",
+        "binding_uuid": "b0000000-0000-4000-8000-000000000101",
+        "outcome": "success",
+        "resulting_run_revision": 3
+      },
+      "exact_replay": "same_record",
+      "changed_reuse_refusal": {
+        "path": "target_node_public_id",
+        "value": "50000000-0000-4000-8000-000000000199",
+        "http_status": 409,
+        "reason": "conflict"
+      },
+      "unknown_key_refusal": {
+        "path": "choice_key",
+        "result": "refused",
+        "reason": "invalid_record"
+      }
+    },
+    {
+      "name": "escort_died_failure",
+      "record": {
+        "transition_public_id": "15000000-0000-4000-8000-000000000102",
+        "run_public_id": "40000000-0000-4000-8000-000000000103",
+        "causing_event_uuid": "90000000-0000-4000-8000-000000000401",
+        "source_node_public_id": "50000000-0000-4000-8000-000000000101",
+        "target_node_public_id": "50000000-0000-4000-8000-000000000103",
+        "objective_public_id": "70000000-0000-4000-8000-000000000102",
+        "binding_uuid": "b0000000-0000-4000-8000-000000000102",
+        "outcome": "failure",
+        "resulting_run_revision": 3
+      },
+      "exact_replay": "same_record",
+      "changed_reuse_refusal": {
+        "path": "outcome",
+        "value": "success",
+        "http_status": 409,
+        "reason": "conflict"
+      },
+      "unknown_key_refusal": {
+        "path": "predicate",
+        "result": "refused",
+        "reason": "invalid_record"
+      }
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "release1_effect_notifications",
+  "get_request": {
+    "method": "GET",
+    "path": "/api/v2/quests/effect_notifications",
+    "query": {
+      "contract_version": 2,
+      "player_uuid": "14000000-0000-4000-8000-000000000101"
+    }
+  },
+  "get_response": {
+    "contract_version": 2,
+    "notifications": [
+      {
+        "contract_version": 2,
+        "notification_uuid": "f0000000-0000-4000-8000-000000000101",
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "effect_public_id": "e0000000-0000-4000-8000-000000000201",
+        "effect_digest": "9c99439a8298854327d55fc29ca7b21f693d1390759ca9603c9a453d64685ff1",
+        "effect": { "kind": "reputation_awarded", "fame": 200, "karma": 0 }
+      },
+      {
+        "contract_version": 2,
+        "notification_uuid": "f0000000-0000-4000-8000-000000000102",
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "effect_public_id": "e0000000-0000-4000-8000-000000000202",
+        "effect_digest": "c9eecf3460a4d87d2017232a54cc6f01258e1efe839b9a7a8171814d067796f7",
+        "effect": { "kind": "reputation_awarded", "fame": 0, "karma": 200 }
+      },
+      {
+        "contract_version": 2,
+        "notification_uuid": "f0000000-0000-4000-8000-000000000103",
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "effect_public_id": "e0000000-0000-4000-8000-000000000203",
+        "effect_digest": "b0875546488021cdba3785e9b49386b60b7c83f621a4419f641ff60d18f19308",
+        "effect": {
+          "kind": "achievement_awarded",
+          "key": "cast_into_the_fire",
+          "title": "Cast into the Fire",
+          "advancement_id": "britannia_mod:quest/ring_destroyed",
+          "criterion": "completed"
+        }
+      }
+    ]
+  },
+  "get_repeat_read": "byte_identical_until_ack",
+  "unknown_key_refusals": [
+    {
+      "name": "get_request",
+      "path": "query.cursor",
+      "http_status": 400,
+      "reason": "invalid_request"
+    },
+    {
+      "name": "reputation",
+      "path": "notifications[0].effect.stat_source",
+      "consumer_result": "refused",
+      "reason": "invalid_response"
+    },
+    {
+      "name": "achievement",
+      "path": "notifications[2].effect.toast_color",
+      "consumer_result": "refused",
+      "reason": "invalid_response"
+    },
+    {
+      "name": "ack",
+      "path": "request.acknowledged_at",
+      "http_status": 400,
+      "reason": "invalid_request"
+    },
+    {
+      "name": "get_response",
+      "path": "response.next_cursor",
+      "consumer_result": "refused",
+      "reason": "invalid_response"
+    },
+    {
+      "name": "ack_original_response",
+      "path": "response.acknowledged_at",
+      "consumer_result": "refused",
+      "reason": "invalid_response"
+    },
+    {
+      "name": "ack_replay_response",
+      "path": "response.original_request_uuid",
+      "consumer_result": "refused",
+      "reason": "invalid_response"
+    }
+  ],
+  "ack": {
+    "original_request": {
+      "contract_version": 2,
+      "player_uuid": "14000000-0000-4000-8000-000000000101",
+      "notification_uuid": "f0000000-0000-4000-8000-000000000101",
+      "effect_digest": "9c99439a8298854327d55fc29ca7b21f693d1390759ca9603c9a453d64685ff1",
+      "request_uuid": "80000000-0000-4000-8000-000000000701"
+    },
+    "original_response": {
+      "contract_version": 2,
+      "notification_uuid": "f0000000-0000-4000-8000-000000000101",
+      "request_uuid": "80000000-0000-4000-8000-000000000701",
+      "result": "acknowledged",
+      "replayed": false
+    },
+    "replay_request": {
+      "contract_version": 2,
+      "player_uuid": "14000000-0000-4000-8000-000000000101",
+      "notification_uuid": "f0000000-0000-4000-8000-000000000101",
+      "effect_digest": "9c99439a8298854327d55fc29ca7b21f693d1390759ca9603c9a453d64685ff1",
+      "request_uuid": "80000000-0000-4000-8000-000000000702"
+    },
+    "replay_response": {
+      "contract_version": 2,
+      "notification_uuid": "f0000000-0000-4000-8000-000000000101",
+      "request_uuid": "80000000-0000-4000-8000-000000000702",
+      "result": "acknowledged",
+      "replayed": true
+    },
+    "foreign_or_unknown": { "http_status": 404, "reason": "not_found" },
+    "changed_digest": { "http_status": 409, "reason": "conflict" }
+  },
+  "client_dtos": [
+    { "notification_uuid": "f0000000-0000-4000-8000-000000000101", "kind": "reputation_awarded", "fame": 200, "karma": 0 },
+    { "notification_uuid": "f0000000-0000-4000-8000-000000000102", "kind": "reputation_awarded", "fame": 0, "karma": 200 },
+    { "notification_uuid": "f0000000-0000-4000-8000-000000000103", "kind": "achievement_awarded", "title": "Cast into the Fire" }
+  ]
+}

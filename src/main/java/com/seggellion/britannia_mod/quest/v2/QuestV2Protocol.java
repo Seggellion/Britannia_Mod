@@ -18,6 +18,7 @@ public final class QuestV2Protocol {
     public static final int MAX_BODY_BYTES = 64 * 1024;
     private static final Pattern CANONICAL_UUID = Pattern.compile(
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+    private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
     private QuestV2Protocol() {}
 
@@ -51,6 +52,10 @@ public final class QuestV2Protocol {
             boolean deliver = objectiveType.equals("deliver");
             java.util.HashSet<String> expected = new java.util.HashSet<>(base);
             if (deliver) expected.add("recipient_key");
+            // v2-r7: an open slay row adds its detector; a closed one (null activation) arms none.
+            boolean detector = objectiveType.equals("slay") && item.has("activation_public_id")
+                    && !item.get("activation_public_id").isJsonNull();
+            if (detector) expected.add("observation_requirement");
             exact(item, expected, "requirement objective");
             int quantity = integer(item, "quantity");
             if (deliver && (quantity < 1 || quantity > 1024)) {
@@ -65,6 +70,8 @@ public final class QuestV2Protocol {
                         && Set.of("at_least", "exactly").contains(comparator);
                 case "skill_attainment" -> progressPolicy.equals("current_possession")
                         && comparator.equals("at_least");
+                case "slay" -> progressPolicy.equals("event_count") && comparator.equals("at_least")
+                        && quantity > 0 && string(item, "reference_type").equals("entity");
                 default -> false;
             };
             if (!validDomain) {
@@ -77,7 +84,8 @@ public final class QuestV2Protocol {
                     string(item, "reference_key"), quantity,
                     comparator, progressPolicy,
                     nullableUuid(item, "activation_public_id"), bool(item, "complete"),
-                    deliver ? uuid(item, "recipient_key").toString() : null));
+                    deliver ? uuid(item, "recipient_key").toString() : null,
+                    detector ? killRequirement(item) : null));
         }
         UUID runPublicId = uuid(root, "run_public_id");
         long revision = longValue(root, "run_revision");
@@ -105,6 +113,44 @@ public final class QuestV2Protocol {
         }
         return new QuestV2Models.Requirements(runPublicId, revision, status, outcome,
                 uuid(root, "node_public_id"), requirements, notice);
+    }
+
+    /** The closed v2-r7 {@code kill:1} union member; any unknown or disagreeing field refuses the read. */
+    private static QuestV2Models.KillRequirement killRequirement(JsonObject objective) {
+        JsonObject requirement = member(objective, "observation_requirement");
+        exact(requirement, Set.of("schema", "activation_public_id", "entity_type_id", "authority_selector"),
+                "kill requirement");
+        String entityTypeId = string(requirement, "entity_type_id");
+        if (!string(requirement, "schema").equals("kill:1")
+                || !uuid(requirement, "activation_public_id").equals(uuid(objective, "activation_public_id"))
+                || !entityTypeId.equals(string(objective, "reference_key"))) {
+            throw new IllegalArgumentException("kill requirement binding");
+        }
+        JsonObject selector = member(requirement, "authority_selector");
+        exact(selector, Set.of("kind", "public_id", "revision", "sha256", "applicability"), "authority selector");
+        JsonObject applicability = member(selector, "applicability");
+        exact(applicability, Set.of("shard_public_id", "loader", "build_fingerprint", "content_fingerprint"),
+                "authority applicability");
+        String sha256 = string(selector, "sha256");
+        int revision = integer(selector, "revision");
+        if (!string(selector, "kind").equals("entity_snapshot") || revision < 1 || !SHA256.matcher(sha256).matches()) {
+            throw new IllegalArgumentException("authority selector");
+        }
+        return new QuestV2Models.KillRequirement(entityTypeId, new QuestV2Models.AuthoritySelector(
+                uuid(selector, "public_id"), revision, sha256, uuid(applicability, "shard_public_id"),
+                nonEmpty(applicability, "loader"), nonEmpty(applicability, "build_fingerprint"),
+                nonEmpty(applicability, "content_fingerprint")));
+    }
+
+    private static JsonObject member(JsonObject object, String key) {
+        if (!object.has(key) || !object.get(key).isJsonObject()) throw new IllegalArgumentException(key);
+        return object.getAsJsonObject(key);
+    }
+
+    private static String nonEmpty(JsonObject object, String key) {
+        String value = string(object, key);
+        if (value.isEmpty()) throw new IllegalArgumentException(key);
+        return value;
     }
 
     public static JsonObject parseEnvelope(byte[] body) {
@@ -225,8 +271,15 @@ public final class QuestV2Protocol {
 
     /** D-0109 observations share the closed refusal/authentication envelope, never routing errors. */
     public static void observationRefusal(UUID run, UUID request, int status, byte[] body) {
+        observationRefusal(run, request, status, body, Set.of("unsupported_capability"));
+    }
+
+    /** Returns the refusal reason. {@code unprocessable} is the closed 422 set for the observation kind. */
+    private static String observationRefusal(UUID run, UUID request, int status, byte[] body,
+                                             Set<String> unprocessable) {
         JsonObject response = object(body, "observation refusal");
-        if (authenticationAnswer(status, response) != null) return;
+        TerminalAnswer authentication = authenticationAnswer(status, response);
+        if (authentication != null) return authentication.reason();
         Set<String> fields = response.keySet();
         if (!fields.equals(Set.of("contract_version", "request_uuid", "result", "reason"))
                 && !fields.equals(Set.of("contract_version", "run_public_id", "request_uuid", "result", "reason", "run_revision")))
@@ -241,10 +294,39 @@ public final class QuestV2Protocol {
             case 400 -> Set.of("invalid_request", "unsupported_version", "invalid_identity").contains(reason);
             case 404 -> reason.equals("not_found");
             case 409 -> reason.equals("conflict");
-            case 422 -> reason.equals("unsupported_capability");
+            case 422 -> unprocessable.contains(reason);
             default -> false;
         };
         if (!supported) throw new IllegalArgumentException("observation refusal status");
+        return reason;
+    }
+
+    /** The D-0109 receipt, correlated to the durable request. Returns its result. */
+    public static String observationReceipt(UUID run, UUID event, UUID request, byte[] body) {
+        JsonObject root = parseEnvelope(body);
+        Set<String> fields = new java.util.HashSet<>(Set.of("contract_version", "run_public_id", "event_uuid",
+                "request_uuid", "result", "run_revision", "replayed"));
+        if (bool(root, "replayed")) {
+            fields.add("original_request_uuid");
+            uuid(root, "original_request_uuid");
+        }
+        exact(root, fields, "observation receipt");
+        String result = string(root, "result");
+        if (longValue(root, "run_revision") < 0 || !event.toString().equals(string(root, "event_uuid"))
+                || !request.toString().equals(string(root, "request_uuid"))
+                || !run.toString().equals(string(root, "run_public_id"))
+                || !Set.of("applied", "stale", "irrelevant").contains(result)) {
+            throw new IllegalArgumentException("observation receipt correlation");
+        }
+        return result;
+    }
+
+    /** v2-r7 extends 422 with evidence_rejected for kills only; the action answer set is unchanged. */
+    static String killAnswer(QuestV2KillOutbox.Kill kill, int status, byte[] body) {
+        return status == 200
+                ? observationReceipt(kill.runPublicId(), kill.eventUuid(), kill.requestUuid(), body)
+                : observationRefusal(kill.runPublicId(), kill.requestUuid(), status, body,
+                        Set.of("unsupported_capability", "evidence_rejected"));
     }
 
     private static TerminalAnswer authenticationAnswer(int status, JsonObject response) {
