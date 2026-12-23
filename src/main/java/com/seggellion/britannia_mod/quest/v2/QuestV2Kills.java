@@ -193,6 +193,7 @@ final class QuestV2Kills {
             }
             return;
         }
+        row = row.afterContractAnswer();
         if (response.status() == 401 || response.status() == 403) {
             // Refused before the body was read, so the fact is still owed.
             retryLater(row, outcome);

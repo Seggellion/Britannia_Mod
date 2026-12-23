@@ -39,7 +39,7 @@ final class QuestV2KillOutbox {
     static final int MAX_PENDING_PER_PLAYER = 64;
     static final int MAX_ROWS = 4_096;
     static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
-    /** Consecutive or not, this many answers outside the contract move a row to HELD. */
+    /** This many answers outside the contract, with none inside it between them, move a row to HELD. */
     static final int MAX_MALFORMED_ANSWERS = 8;
     private static final Set<String> ENTRY_FIELDS = Set.of("body", "attempts", "malformed_answers",
             "next_attempt_at", "state");
@@ -141,6 +141,10 @@ final class QuestV2KillOutbox {
             int malformed = malformedAnswers + 1;
             return new Pending(kill, body, later.attempts(), malformed, later.nextAttemptEpochMillis(),
                     malformed >= MAX_MALFORMED_ANSWERS ? State.HELD : state);
+        }
+        /** Rails itself answered, so earlier malformed answers no longer count toward HELD. */
+        Pending afterContractAnswer() {
+            return new Pending(kill, body, attempts, 0, nextAttemptEpochMillis, state);
         }
         Pending asProbe(long now) {
             return new Pending(kill, body, afterFailure(now).attempts(), malformedAnswers,

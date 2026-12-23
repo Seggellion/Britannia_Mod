@@ -247,26 +247,35 @@ public final class QuestV2Protocol {
             return new TerminalAnswer(true, "", run);
         }
 
-        Set<String> fields = response.keySet();
-        if (!fields.equals(Set.of("contract_version", "request_uuid", "result", "reason"))
-                && !fields.equals(Set.of("contract_version", "run_public_id", "request_uuid", "result",
-                        "reason", "run_revision"))) {
-            throw new IllegalArgumentException("command refusal field set " + fields);
-        }
-        version(response);
-        if (!"refused".equals(string(response, "result"))
-                || !requestUuid.equals(uuid(response, "request_uuid"))) {
-            throw new IllegalArgumentException("command refusal correlation");
-        }
-        if (response.has("run_public_id") && (!run.equals(uuid(response, "run_public_id"))
-                || longValue(response, "run_revision") < 0)) {
-            throw new IllegalArgumentException("command refusal run correlation");
-        }
-        String reason = string(response, "reason");
+        String reason = refusalEnvelope(run, requestUuid, response, "command refusal");
         if (!commandRefusalMatches(status, reason)) {
             throw new IllegalArgumentException("command refusal status");
         }
         return new TerminalAnswer(false, reason, response.has("run_public_id") ? run : null);
+    }
+
+    /**
+     * The contract 3.4 refusal envelope of commands and observations, correlated to the request. Returns
+     * its reason. Rails omits {@code run_revision} when it could not identify the run, yet still echoes
+     * {@code run_public_id}; a revision without its run is never valid. {@code request_uuid} stays
+     * required: Rails omits it only when it could not read the request, and ours is always readable.
+     */
+    private static String refusalEnvelope(UUID run, UUID request, JsonObject response, String name) {
+        Set<String> fields = new java.util.HashSet<>(Set.of("contract_version", "request_uuid", "result", "reason"));
+        if (response.has("run_public_id")) {
+            fields.add("run_public_id");
+            if (response.has("run_revision")) fields.add("run_revision");
+        }
+        exact(response, fields, name);
+        version(response);
+        if (!"refused".equals(string(response, "result")) || !request.equals(uuid(response, "request_uuid"))) {
+            throw new IllegalArgumentException(name + " correlation");
+        }
+        if (response.has("run_public_id") && !run.equals(uuid(response, "run_public_id"))
+                || response.has("run_revision") && longValue(response, "run_revision") < 0) {
+            throw new IllegalArgumentException(name + " run correlation");
+        }
+        return string(response, "reason");
     }
 
     /** D-0109 observations share the closed refusal/authentication envelope, never routing errors. */
@@ -280,16 +289,7 @@ public final class QuestV2Protocol {
         JsonObject response = object(body, "observation refusal");
         TerminalAnswer authentication = authenticationAnswer(status, response);
         if (authentication != null) return authentication.reason();
-        Set<String> fields = response.keySet();
-        if (!fields.equals(Set.of("contract_version", "request_uuid", "result", "reason"))
-                && !fields.equals(Set.of("contract_version", "run_public_id", "request_uuid", "result", "reason", "run_revision")))
-            throw new IllegalArgumentException("observation refusal fields");
-        version(response);
-        if (!"refused".equals(string(response, "result")) || !request.equals(uuid(response, "request_uuid")))
-            throw new IllegalArgumentException("observation refusal correlation");
-        if (response.has("run_public_id") && (!run.equals(uuid(response, "run_public_id")) || longValue(response, "run_revision") < 0))
-            throw new IllegalArgumentException("observation refusal run correlation");
-        String reason = string(response, "reason");
+        String reason = refusalEnvelope(run, request, response, "observation refusal");
         boolean supported = switch (status) {
             case 400 -> Set.of("invalid_request", "unsupported_version", "invalid_identity").contains(reason);
             case 404 -> reason.equals("not_found");
@@ -323,10 +323,21 @@ public final class QuestV2Protocol {
 
     /** v2-r7 extends 422 with evidence_rejected for kills only; the action answer set is unchanged. */
     static String killAnswer(QuestV2KillOutbox.Kill kill, int status, byte[] body) {
+        if (status == 401 && invalidSignature(object(body, "authentication refusal"))) return "invalid_signature";
         return status == 200
                 ? killReceipt(kill.runPublicId(), kill.eventUuid(), kill.requestUuid(), body)
                 : observationRefusal(kill.runPublicId(), kill.requestUuid(), status, body,
                         Set.of("unsupported_capability", "evidence_rejected"));
+    }
+
+    /**
+     * Rails' shared signature check answers with its own envelope, not {@code {"error":"unauthorized"}}.
+     * Only kills read it, because only their queue keeps the row after an authentication refusal.
+     */
+    private static boolean invalidSignature(JsonObject response) {
+        if (!response.keySet().equals(Set.of("success", "error", "message"))) return false;
+        string(response, "message");
+        return !bool(response, "success") && string(response, "error").equals("invalid_signature");
     }
 
     private static TerminalAnswer authenticationAnswer(int status, JsonObject response) {

@@ -43,6 +43,35 @@ class QuestV2ProtocolTest {
                 "an undefined 409 reason must remain malformed");
     }
 
+    /** Commands share the contract 3.4 envelope: no run_revision when Rails could not identify the run. */
+    @Test
+    void commandRefusalMayOmitTheRevisionButNeverTheRunOfARevision() {
+        byte[] request = ("{\"contract_version\":2,\"run_public_id\":\"40000000-0000-4000-8000-000000000001\","
+                + "\"command_replay_identity\":\"80000000-0000-4000-8000-000000000001\","
+                + "\"request_uuid\":\"90000000-0000-4000-8000-000000000001\",\"expected_revision\":3,"
+                + "\"command\":{\"kind\":\"abandon\"}}").getBytes(StandardCharsets.UTF_8);
+        JsonObject refusal = JsonParser.parseString("{\"contract_version\":2,"
+                + "\"run_public_id\":\"40000000-0000-4000-8000-000000000001\","
+                + "\"request_uuid\":\"90000000-0000-4000-8000-000000000001\",\"result\":\"refused\","
+                + "\"reason\":\"not_found\"}").getAsJsonObject();
+        QuestV2Protocol.TerminalAnswer answer = QuestV2Protocol.terminalAnswer(
+                QuestV2QueueStore.Kind.COMMAND, request, 404, bytes(refusal));
+        assertFalse(answer.success());
+        assertEquals("not_found", answer.reason());
+
+        JsonObject negative = refusal.deepCopy();
+        negative.addProperty("run_revision", -1);
+        JsonObject orphanRevision = refusal.deepCopy();
+        orphanRevision.remove("run_public_id");
+        orphanRevision.addProperty("run_revision", 3);
+        JsonObject anotherRun = refusal.deepCopy();
+        anotherRun.addProperty("run_public_id", "40000000-0000-4000-8000-000000000002");
+        for (JsonObject malformed : List.of(negative, orphanRevision, anotherRun)) {
+            assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.terminalAnswer(
+                    QuestV2QueueStore.Kind.COMMAND, request, 404, bytes(malformed)), malformed.toString());
+        }
+    }
+
     @Test
     void genericNotFoundAcceptanceRefusalCoversUnmetPrerequisiteWithoutClientClaims() {
         JsonObject request = new JsonObject();

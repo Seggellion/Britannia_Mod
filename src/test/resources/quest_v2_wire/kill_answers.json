@@ -1,0 +1,146 @@
+{
+  "captured_from": {
+    "rails_commit": "f8c1732b",
+    "rails_task": "questv2-m17-242",
+    "rails_status": "unintegrated draft; not on release/public when captured"
+  },
+  "note": "Exact request and response strings of the real QuestV2 endpoints. All identities are synthetic; no header, secret or signature was recorded. The kill tokens were admitted by the Rails test, except in the case named 'tokens as shipped'.",
+  "answers": [
+    {
+      "name": "requirements: open slay activation",
+      "method": "GET",
+      "path": "/api/v2/quests/requirements?contract_version=2&player_uuid=67753b59-4c04-408d-9418-68a03558127b&run_public_id=ac10ed21-b312-41b4-a272-b2bbec2532aa",
+      "request_body": null,
+      "status": 200,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"run_revision\":0,\"run_status\":\"active\",\"run_outcome\":null,\"node_public_id\":\"93374983-81ca-412a-9900-383d0a4c8de1\",\"objectives\":[{\"public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"objective_type\":\"slay\",\"reference_type\":\"entity\",\"reference_key\":\"britannia_mod:mongbat\",\"quantity\":2,\"comparator\":\"at_least\",\"progress_policy\":\"event_count\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"complete\":false,\"observation_requirement\":{\"schema\":\"kill:1\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"entity_type_id\":\"britannia_mod:mongbat\",\"authority_selector\":{\"kind\":\"entity_snapshot\",\"public_id\":\"fe307d97-f706-44fe-991f-e083eb3769de\",\"revision\":1,\"sha256\":\"4bb3577cef721069613c41e80f8a92b7c9273b74a9cdb3e354fb9c4bb9794392\",\"applicability\":{\"shard_public_id\":\"c79c351b-6d49-4ff6-a6d0-83e6b05fda0f\",\"loader\":\"neoforge\",\"build_fingerprint\":\"test-build\",\"content_fingerprint\":\"699ea6c7b6aff78be40d6b634a4c08ea37a46afd23219a21df8326cdd8aac5a6\"}}}}],\"terminal_notice\":null}"
+    },
+    {
+      "name": "observation: applied",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"c32ab5a6-b351-491a-9a16-a5dc395fa8e5\",\"request_uuid\":\"656afdbc-d00a-4af3-9419-4fded416f919\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"9969ea00-c2dd-4f2c-bbff-81209b4fbdba\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"10ec4491-777e-4e38-9402-13c3c0c1f311\"}}",
+      "status": 200,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"event_uuid\":\"c32ab5a6-b351-491a-9a16-a5dc395fa8e5\",\"request_uuid\":\"656afdbc-d00a-4af3-9419-4fded416f919\",\"result\":\"applied\",\"run_revision\":1,\"replayed\":false}"
+    },
+    {
+      "name": "observation: irrelevant, wrong species",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"b15faf2a-68eb-452f-9e5a-6439b7516360\",\"request_uuid\":\"7ce3f943-b9c9-4d33-8832-89d818a32605\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"90243388-ab65-466d-b22c-79e090f0bd4e\",\"entity_type_id\":\"minecraft:zombie\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"f6ce6509-bfc6-475f-a023-521fd8fcde6b\"}}",
+      "status": 200,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"event_uuid\":\"b15faf2a-68eb-452f-9e5a-6439b7516360\",\"request_uuid\":\"7ce3f943-b9c9-4d33-8832-89d818a32605\",\"result\":\"irrelevant\",\"run_revision\":1,\"replayed\":false}"
+    },
+    {
+      "name": "observation: irrelevant, already counted death under a new event UUID",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"9bc74c32-cc6b-4edf-a23b-252823336bb7\",\"request_uuid\":\"01b16360-1992-4b1d-9746-c311317ab3f2\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"9969ea00-c2dd-4f2c-bbff-81209b4fbdba\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"10ec4491-777e-4e38-9402-13c3c0c1f311\"}}",
+      "status": 200,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"event_uuid\":\"9bc74c32-cc6b-4edf-a23b-252823336bb7\",\"request_uuid\":\"01b16360-1992-4b1d-9746-c311317ab3f2\",\"result\":\"irrelevant\",\"run_revision\":1,\"replayed\":false}"
+    },
+    {
+      "name": "observation: stale, activation is not the open one",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"0ec4bb8c-4151-4e79-8d94-d9c84fd1eca0\",\"request_uuid\":\"e779b350-acd1-4715-ab10-f7bdc098ab8f\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"d81365a7-8c81-4aff-b946-83fcfea27dd2\",\"victim_uuid\":\"9861f126-af20-4725-b2ef-59844ff577dd\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"66e896f0-d70e-4817-b261-ab27aa065d6a\"}}",
+      "status": 200,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"event_uuid\":\"0ec4bb8c-4151-4e79-8d94-d9c84fd1eca0\",\"request_uuid\":\"e779b350-acd1-4715-ab10-f7bdc098ab8f\",\"result\":\"stale\",\"run_revision\":1,\"replayed\":false}"
+    },
+    {
+      "name": "observation: exact replay with a new request UUID",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"c32ab5a6-b351-491a-9a16-a5dc395fa8e5\",\"request_uuid\":\"7a5341bc-c0d6-474a-9a42-4182de100681\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"9969ea00-c2dd-4f2c-bbff-81209b4fbdba\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"10ec4491-777e-4e38-9402-13c3c0c1f311\"}}",
+      "status": 200,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"event_uuid\":\"c32ab5a6-b351-491a-9a16-a5dc395fa8e5\",\"request_uuid\":\"7a5341bc-c0d6-474a-9a42-4182de100681\",\"original_request_uuid\":\"656afdbc-d00a-4af3-9419-4fded416f919\",\"result\":\"applied\",\"run_revision\":1,\"replayed\":true}"
+    },
+    {
+      "name": "observation: 400 invalid_request, missing death_uuid",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"0eeb4d9d-8715-4406-94c8-f60dcf2c48d1\",\"request_uuid\":\"94e0104e-411e-45b5-9c25-5565de0565b2\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"83232c67-5278-4bae-89ed-ca01f702191c\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\"}}",
+      "status": 400,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"request_uuid\":\"94e0104e-411e-45b5-9c25-5565de0565b2\",\"result\":\"refused\",\"reason\":\"invalid_request\"}"
+    },
+    {
+      "name": "observation: 400 invalid_identity, malformed death_uuid",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"8dd7ad1d-fe76-4a14-afcb-869890d43629\",\"request_uuid\":\"c4e70dff-a529-4832-aaed-127014048a43\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"5008f996-ab9f-4baf-96a0-d606882b9070\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"not-a-uuid\"}}",
+      "status": 400,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"request_uuid\":\"c4e70dff-a529-4832-aaed-127014048a43\",\"result\":\"refused\",\"reason\":\"invalid_identity\"}"
+    },
+    {
+      "name": "observation: 404 not_found, unknown run",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"514353a4-19ff-4635-8142-b5118ea32a90\",\"request_uuid\":\"4ed3aab4-2324-4b9d-be9a-0edfcd7fc5bc\",\"run_public_id\":\"bd6b129b-0bc4-42ef-b96f-7f2f3fd3f5d2\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"3b123446-7b38-4065-99ac-afb4ec118fad\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"9e0d6aab-61fb-4ed2-a507-8235c5ab82a5\"}}",
+      "status": 404,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"bd6b129b-0bc4-42ef-b96f-7f2f3fd3f5d2\",\"request_uuid\":\"4ed3aab4-2324-4b9d-be9a-0edfcd7fc5bc\",\"result\":\"refused\",\"reason\":\"not_found\"}"
+    },
+    {
+      "name": "observation: 404 not_found, unknown objective on a known run",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"9fc08c66-fe0d-4202-a189-081bc92713d6\",\"request_uuid\":\"73d4d69a-13fe-4249-b2d4-69c361faaf5c\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"8c7ce722-259d-4914-b2db-1bc34c79039c\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"ab797665-40e4-4cd6-8323-0a49216d9d51\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"65064293-e8c1-4d2d-80a0-7f17e86fab9c\"}}",
+      "status": 404,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"request_uuid\":\"73d4d69a-13fe-4249-b2d4-69c361faaf5c\",\"result\":\"refused\",\"reason\":\"not_found\",\"run_revision\":1}"
+    },
+    {
+      "name": "observation: 409 conflict, recorded event UUID with a changed body on a known run",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"c32ab5a6-b351-491a-9a16-a5dc395fa8e5\",\"request_uuid\":\"656afdbc-d00a-4af3-9419-4fded416f919\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2020-01-01T00:00:00Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"9969ea00-c2dd-4f2c-bbff-81209b4fbdba\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"10ec4491-777e-4e38-9402-13c3c0c1f311\"}}",
+      "status": 409,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"request_uuid\":\"656afdbc-d00a-4af3-9419-4fded416f919\",\"result\":\"refused\",\"reason\":\"conflict\",\"run_revision\":1}"
+    },
+    {
+      "name": "observation: 409 conflict, recorded event UUID naming an unknown run",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"c32ab5a6-b351-491a-9a16-a5dc395fa8e5\",\"request_uuid\":\"656afdbc-d00a-4af3-9419-4fded416f919\",\"run_public_id\":\"04586182-59cb-47e1-9da5-6ae27a36d434\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"9969ea00-c2dd-4f2c-bbff-81209b4fbdba\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"10ec4491-777e-4e38-9402-13c3c0c1f311\"}}",
+      "status": 409,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"04586182-59cb-47e1-9da5-6ae27a36d434\",\"request_uuid\":\"656afdbc-d00a-4af3-9419-4fded416f919\",\"result\":\"refused\",\"reason\":\"conflict\"}"
+    },
+    {
+      "name": "observation: 422 unsupported_capability, tokens as shipped",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"65e76711-696d-4ad8-bda4-cc7322043dec\",\"request_uuid\":\"5a937ecd-9f58-4c27-806b-308ecfa40d4a\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"ee3391a6-e864-44a0-8df8-18258dc6cfb5\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"6b9dbf27-d0a0-46a5-a283-3872c5e0c82e\"}}",
+      "status": 422,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"request_uuid\":\"5a937ecd-9f58-4c27-806b-308ecfa40d4a\",\"result\":\"refused\",\"reason\":\"unsupported_capability\",\"run_revision\":1}"
+    },
+    {
+      "name": "observation: 422 evidence_rejected, credited player is not the run owner",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"2a35a72b-a1df-41a0-8dfe-a7bd96c8e243\",\"request_uuid\":\"0a16dec0-a74c-42ca-b0f0-e9c175d4d77e\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"2a5cc4ab-a619-458d-941c-4e733de30f69\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"b8f89546-79ee-4331-99d6-a7419af26918\",\"death_uuid\":\"1c39463d-d7f4-494a-8278-e2fa7976c854\"}}",
+      "status": 422,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"request_uuid\":\"0a16dec0-a74c-42ca-b0f0-e9c175d4d77e\",\"result\":\"refused\",\"reason\":\"evidence_rejected\",\"run_revision\":1}"
+    },
+    {
+      "name": "observation: 401, bad signature",
+      "method": "POST",
+      "path": "/api/v2/quests/observations",
+      "request_body": "{\"contract_version\":2,\"event_uuid\":\"1cc1d4a7-9b0d-42d1-a5f7-99a36b719217\",\"request_uuid\":\"9360942f-e118-444a-b1f3-71c5ca678ac7\",\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"objective_public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"occurred_at\":\"2026-12-23T01:33:44Z\",\"observation\":{\"kind\":\"kill\",\"activation_public_id\":\"3e9d91e4-c033-4dc6-9ee4-b41b2b54069d\",\"victim_uuid\":\"03e0db14-1acf-4e82-a201-7859e0b4dae5\",\"entity_type_id\":\"britannia_mod:mongbat\",\"credited_player_uuid\":\"67753b59-4c04-408d-9418-68a03558127b\",\"death_uuid\":\"accdaac8-7bb2-41fb-bd84-0ee356c185b2\"}}",
+      "status": 401,
+      "response_body": "{\"success\":false,\"error\":\"invalid_signature\",\"message\":\"Invalid request signature.\"}"
+    },
+    {
+      "name": "requirements: slay activation closed, claim not yet made",
+      "method": "GET",
+      "path": "/api/v2/quests/requirements?contract_version=2&player_uuid=67753b59-4c04-408d-9418-68a03558127b&run_public_id=ac10ed21-b312-41b4-a272-b2bbec2532aa",
+      "request_body": null,
+      "status": 200,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"run_revision\":2,\"run_status\":\"active\",\"run_outcome\":null,\"node_public_id\":\"93374983-81ca-412a-9900-383d0a4c8de1\",\"objectives\":[{\"public_id\":\"536a9be9-6a5a-49c5-a373-595501f001d7\",\"objective_type\":\"slay\",\"reference_type\":\"entity\",\"reference_key\":\"britannia_mod:mongbat\",\"quantity\":2,\"comparator\":\"at_least\",\"progress_policy\":\"event_count\",\"activation_public_id\":null,\"complete\":true}],\"terminal_notice\":null}"
+    },
+    {
+      "name": "requirements: terminal run",
+      "method": "GET",
+      "path": "/api/v2/quests/requirements?contract_version=2&player_uuid=67753b59-4c04-408d-9418-68a03558127b&run_public_id=ac10ed21-b312-41b4-a272-b2bbec2532aa",
+      "request_body": null,
+      "status": 200,
+      "response_body": "{\"contract_version\":2,\"run_public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"run_revision\":3,\"run_status\":\"terminal\",\"run_outcome\":\"success\",\"node_public_id\":\"e19ea459-f8a1-452c-9751-6e204cf1b145\",\"objectives\":[],\"terminal_notice\":{\"contract_version\":2,\"run\":{\"public_id\":\"ac10ed21-b312-41b4-a272-b2bbec2532aa\",\"status\":\"terminal\",\"revision\":3,\"outcome\":\"success\"}}}"
+    }
+  ]
+}

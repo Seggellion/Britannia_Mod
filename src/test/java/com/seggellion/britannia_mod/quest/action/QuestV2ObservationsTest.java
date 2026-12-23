@@ -61,6 +61,56 @@ class QuestV2ObservationsTest {
         }
     }
 
+    /** Contract 3.4: Rails omits run_revision when it could not identify the run, but still echoes the run. */
+    @Test void refusalsWithoutARevisionRetireActionsAndOtherPartialEnvelopesDoNot() {
+        var row = row(UUID.randomUUID());
+        for (var pair : Map.of(400, "invalid_request", 404, "not_found", 409, "conflict", 422, "unsupported_capability").entrySet()) {
+            var answer = new com.google.gson.JsonObject();
+            answer.addProperty("contract_version", 2); answer.addProperty("request_uuid", row.v2().request().toString());
+            answer.addProperty("result", "refused"); answer.addProperty("reason", pair.getValue());
+            assertDoesNotThrow(() -> validate(row, pair.getKey(), answer));
+            answer.addProperty("run_revision", 1);
+            assertThrows(RuntimeException.class, () -> validate(row, pair.getKey(), answer), "a revision without its run");
+            answer.addProperty("run_public_id", row.v2().run().toString());
+            assertDoesNotThrow(() -> validate(row, pair.getKey(), answer));
+            answer.addProperty("run_revision", -1);
+            assertThrows(RuntimeException.class, () -> validate(row, pair.getKey(), answer), "a negative revision");
+            answer.remove("run_revision");
+            assertDoesNotThrow(() -> validate(row, pair.getKey(), answer), pair.getValue());
+            answer.addProperty("run_public_id", UUID.randomUUID().toString());
+            assertThrows(RuntimeException.class, () -> validate(row, pair.getKey(), answer), "another run");
+            answer.addProperty("run_public_id", row.v2().run().toString());
+            answer.remove("request_uuid");
+            assertThrows(RuntimeException.class, () -> validate(row, pair.getKey(), answer), "no request to correlate");
+        }
+    }
+
+    /** The definite refusals captured from the real Rails endpoint, for an action row with the same identities. */
+    @Test void capturedRailsRefusalsRetireActions() throws Exception {
+        int checked = 0, withoutRevision = 0;
+        try (var stream = getClass().getResourceAsStream("/quest_v2_wire/kill_answers.json")) {
+            var file = com.google.gson.JsonParser.parseString(new String(Objects.requireNonNull(stream).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            for (var value : file.getAsJsonArray("answers")) {
+                int status = value.getAsJsonObject().get("status").getAsInt();
+                if (!Set.of(400, 404, 409).contains(status)) continue;
+                var request = com.google.gson.JsonParser.parseString(value.getAsJsonObject().get("request_body").getAsString()).getAsJsonObject();
+                var response = com.google.gson.JsonParser.parseString(value.getAsJsonObject().get("response_body").getAsString()).getAsJsonObject();
+                var row = new QuestActionOutboxEntry(row(UUID.randomUUID()).event(), 0, 1, 0, "", new QuestActionOutboxEntry.V2Target(
+                        UUID.fromString(request.get("run_public_id").getAsString()), UUID.randomUUID(), UUID.randomUUID(),
+                        UUID.fromString(request.get("request_uuid").getAsString())));
+                assertDoesNotThrow(() -> validate(row, status, response), value.getAsJsonObject().get("name").getAsString());
+                checked++;
+                if (!response.has("run_revision")) withoutRevision++;
+            }
+        }
+        assertEquals(6, checked);
+        assertEquals(4, withoutRevision);
+    }
+
+    private static void validate(QuestActionOutboxEntry row, int status, com.google.gson.JsonObject answer) {
+        QuestV2Observations.validateAnswer(row, status, answer.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
     /** The receipt shapes action observations accepted before kills existed, and must keep accepting. */
     @Test void actionReceiptEdgeCasesAreUnchangedByKillObservations() {
         var row = row(UUID.randomUUID());

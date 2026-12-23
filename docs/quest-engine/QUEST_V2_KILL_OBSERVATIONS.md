@@ -36,7 +36,15 @@ rewrite per recorded or settled kill, so a very slow disk is felt as tick time.
 | 400, 404, 409, 422 `evidence_rejected`, as a valid refusal | Same; logged; no credit |
 | 422 `unsupported_capability` | Row kept; activation suspended (below) |
 | 401, 403, 429, 5xx, no response | Kept; retried after 10 s, 30 s, 60 s, 2 min, then every 5 min, and at login |
-| Anything outside the contract, such as a proxy's HTML page | Same schedule, at most 8 such answers, then held |
+| Anything outside the contract, such as a proxy's HTML page | Same schedule; held after 8 such answers with no contract answer between them |
+
+A refusal always echoes `request_uuid` and, for a request that names a run, `run_public_id`. Rails omits
+`run_revision` when it could not identify the run (contract 3.4); such a refusal is valid and retires the
+row. A 401 is either `{"error":"unauthorized"}` or the shared signature check's `invalid_signature`
+envelope; both keep the row.
+
+`src/test/resources/quest_v2_wire/kill_answers.json` holds answers captured from the Rails endpoint of a
+draft that is not integrated yet (its commit is in the file). Capture them again when that task integrates.
 
 ### Suspended activations
 
