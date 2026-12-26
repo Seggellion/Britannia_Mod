@@ -205,6 +205,7 @@ public final class PalmBlocks {
         return new Parts(
                 BLOCKS.register(id + "_base", () -> {
                     var shape = Block.box(3, 0, 3, 13, 12, 13);
+                    if (species == PalmSpecies.BISMARCKIA) return new BismarckiaShaftBlock(name + " Base", shape, true, partProperties(true));
                     if (species == PalmSpecies.SPINDLE) return new SpindleShaftBlock(name + " Base", shape, true, partProperties(true));
                     if (species == PalmSpecies.ROYAL) return new RoyalShaftBlock(name + " Base", shape, true, partProperties(true));
                     return species == PalmSpecies.FOXTAIL
@@ -215,6 +216,7 @@ public final class PalmBlocks {
                     if (species == PalmSpecies.ARECA) return new ArecaStemBlock(partProperties(true));
                     if (species == PalmSpecies.QUEEN_SAGO) return new QueenSagoStemBlock(name + " Stem", partProperties(true));
                     var shape = Block.box(8 - radius, 0, 8 - radius, 8 + radius, 16, 8 + radius);
+                    if (species == PalmSpecies.BISMARCKIA) return new BismarckiaShaftBlock(name + " Stem", shape, false, partProperties(true));
                     if (species == PalmSpecies.SPINDLE) return new SpindleShaftBlock(name + " Stem", shape, false, partProperties(true));
                     if (species == PalmSpecies.ROYAL) return new RoyalShaftBlock(name + " Stem", shape, false, partProperties(true));
                     return species == PalmSpecies.FOXTAIL

@@ -51,7 +51,7 @@ def surface(path, crownshaft):
     image.save(path)
 
 
-def write_course(models, role, atlas_course, profile):
+def write_course(models, role, atlas_course, profile, *, species=SPECIES, bark_courses=6):
     name = f"adult_shaft_{role}"
     is_green = role == "crownshaft"
     material = "adult_crownshaft" if is_green else "adult_bark"
@@ -75,7 +75,7 @@ def write_course(models, role, atlas_course, profile):
         return .5+radius*x, y, .5+radius*z
 
     def tex_y(y):
-        return y if is_green else (atlas_course + y)/6
+        return y if is_green else (atlas_course + y)/bark_courses
 
     for (bottom, r0), (top, r1) in zip(profile, profile[1:]):
         for i in range(SIDES):
@@ -90,8 +90,8 @@ def write_course(models, role, atlas_course, profile):
             face([(.5, height, .5)] + [node(k,height,radius) for k in (i+2,i+1,i)],
                  [(.5,.995)]*4, [(0,1,0)]*4)
     (models/f"{name}.obj").write_text("\n".join(lines)+"\n", encoding="ascii")
-    tex = f"britannia_mod:block/palms/tier1/{SPECIES}/{material}"
-    definition = foliage_model(SPECIES, name, {"upper": tex, material: tex})
+    tex = f"britannia_mod:block/palms/tier1/{species}/{material}"
+    definition = foliage_model(species, name, {"upper": tex, material: tex})
     definition["shade_quads"] = False
     emit(models/f"{name}.json", definition)
 
