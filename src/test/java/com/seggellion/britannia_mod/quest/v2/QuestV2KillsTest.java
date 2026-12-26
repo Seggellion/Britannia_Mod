@@ -92,6 +92,11 @@ class QuestV2KillsTest {
                 row -> selector(row).getAsJsonObject("applicability").addProperty("extra", "x"),
                 row -> selector(row).getAsJsonObject("applicability").addProperty("loader", ""),
                 row -> selector(row).getAsJsonObject("applicability").remove("content_fingerprint"),
+                row -> row.addProperty("complete", true),
+                row -> {
+                    row.add("activation_public_id", JsonNull.INSTANCE);
+                    row.remove("observation_requirement");
+                },
                 row -> row.addProperty("quantity", 0),
                 row -> row.addProperty("comparator", "exactly"),
                 row -> row.addProperty("comparator", "at_most"),
@@ -343,6 +348,8 @@ class QuestV2KillsTest {
         assertTrue(rig.kill(UUID.randomUUID()), "control: the same detector records once installed");
 
         JsonObject complete = rig.row(ZOMBIE, 5);
+        complete.add("activation_public_id", JsonNull.INSTANCE);
+        complete.remove("observation_requirement");
         complete.addProperty("complete", true);
         rig.rows = List.of(complete);
         rig.refresh();

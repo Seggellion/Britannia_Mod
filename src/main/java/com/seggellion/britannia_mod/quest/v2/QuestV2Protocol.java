@@ -57,6 +57,11 @@ public final class QuestV2Protocol {
                     && !item.get("activation_public_id").isJsonNull();
             if (detector) expected.add("observation_requirement");
             exact(item, expected, "requirement objective");
+            UUID activationPublicId = nullableUuid(item, "activation_public_id");
+            boolean complete = bool(item, "complete");
+            if (objectiveType.equals("slay") && detector == complete) {
+                throw new IllegalArgumentException("slay activation state");
+            }
             int quantity = integer(item, "quantity");
             if (deliver && (quantity < 1 || quantity > 1024)) {
                 throw new IllegalArgumentException("deliver requirement quantity");
@@ -83,7 +88,7 @@ public final class QuestV2Protocol {
                     objectiveType, string(item, "reference_type"),
                     string(item, "reference_key"), quantity,
                     comparator, progressPolicy,
-                    nullableUuid(item, "activation_public_id"), bool(item, "complete"),
+                    activationPublicId, complete,
                     deliver ? uuid(item, "recipient_key").toString() : null,
                     detector ? killRequirement(item) : null));
         }
