@@ -256,7 +256,7 @@ public final class QuestV2Protocol {
         if (!commandRefusalMatches(status, reason)) {
             throw new IllegalArgumentException("command refusal status");
         }
-        return new TerminalAnswer(false, reason, response.has("run_public_id") ? run : null);
+        return new TerminalAnswer(false, reason, run);
     }
 
     /**
@@ -266,17 +266,15 @@ public final class QuestV2Protocol {
      * required: Rails omits it only when it could not read the request, and ours is always readable.
      */
     private static String refusalEnvelope(UUID run, UUID request, JsonObject response, String name) {
-        Set<String> fields = new java.util.HashSet<>(Set.of("contract_version", "request_uuid", "result", "reason"));
-        if (response.has("run_public_id")) {
-            fields.add("run_public_id");
-            if (response.has("run_revision")) fields.add("run_revision");
-        }
+        Set<String> fields = new java.util.HashSet<>(Set.of("contract_version", "run_public_id", "request_uuid",
+                "result", "reason"));
+        if (response.has("run_revision")) fields.add("run_revision");
         exact(response, fields, name);
         version(response);
         if (!"refused".equals(string(response, "result")) || !request.equals(uuid(response, "request_uuid"))) {
             throw new IllegalArgumentException(name + " correlation");
         }
-        if (response.has("run_public_id") && !run.equals(uuid(response, "run_public_id"))
+        if (!run.equals(uuid(response, "run_public_id"))
                 || response.has("run_revision") && longValue(response, "run_revision") < 0) {
             throw new IllegalArgumentException(name + " run correlation");
         }

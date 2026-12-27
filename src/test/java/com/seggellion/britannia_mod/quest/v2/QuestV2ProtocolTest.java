@@ -45,7 +45,7 @@ class QuestV2ProtocolTest {
 
     /** Commands share the contract 3.4 envelope: no run_revision when Rails could not identify the run. */
     @Test
-    void commandRefusalMayOmitTheRevisionButNeverTheRunOfARevision() {
+    void commandRefusalMayOmitTheRevisionButNeverTheRun() {
         byte[] request = ("{\"contract_version\":2,\"run_public_id\":\"40000000-0000-4000-8000-000000000001\","
                 + "\"command_replay_identity\":\"80000000-0000-4000-8000-000000000001\","
                 + "\"request_uuid\":\"90000000-0000-4000-8000-000000000001\",\"expected_revision\":3,"
@@ -64,9 +64,11 @@ class QuestV2ProtocolTest {
         JsonObject orphanRevision = refusal.deepCopy();
         orphanRevision.remove("run_public_id");
         orphanRevision.addProperty("run_revision", 3);
+        JsonObject missingRun = refusal.deepCopy();
+        missingRun.remove("run_public_id");
         JsonObject anotherRun = refusal.deepCopy();
         anotherRun.addProperty("run_public_id", "40000000-0000-4000-8000-000000000002");
-        for (JsonObject malformed : List.of(negative, orphanRevision, anotherRun)) {
+        for (JsonObject malformed : List.of(negative, orphanRevision, missingRun, anotherRun)) {
             assertThrows(IllegalArgumentException.class, () -> QuestV2Protocol.terminalAnswer(
                     QuestV2QueueStore.Kind.COMMAND, request, 404, bytes(malformed)), malformed.toString());
         }

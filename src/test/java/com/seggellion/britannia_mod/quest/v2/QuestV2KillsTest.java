@@ -423,6 +423,27 @@ class QuestV2KillsTest {
     }
 
     @Test
+    void semanticRefusalWithoutRunIsRetriedAndDoesNotRetireTheDurableRow() throws Exception {
+        Rig rig = new Rig();
+        rig.answers.add(body -> {
+            JsonObject malformed = JsonParser.parseString(refusal(body, "not_found")).getAsJsonObject();
+            malformed.remove("run_public_id");
+            return answer(404, malformed.toString());
+        });
+
+        assertTrue(rig.kill(UUID.randomUUID()));
+        List<QuestV2KillOutbox.Pending> pending = outbox().forPlayer(PLAYER);
+        assertEquals(1, pending.size(), "the malformed refusal must not settle the observation");
+        assertEquals(1, pending.getFirst().malformedAnswers());
+
+        rig.clock.millis += 300_000L;
+        rig.loader.maintain(null, PLAYER);
+        assertEquals(2, rig.observations.size());
+        assertEquals(rig.observations.getFirst(), rig.observations.getLast(), "the retry must keep the same body");
+        assertTrue(outbox().forPlayer(PLAYER).isEmpty());
+    }
+
+    @Test
     void forbiddenServerKeepsTheRowAndSendsTheSameBytesLater() throws Exception {
         Rig rig = new Rig();
         rig.answers.add(body -> answer(403, "{\"error\":\"server_not_authorized\"}"));

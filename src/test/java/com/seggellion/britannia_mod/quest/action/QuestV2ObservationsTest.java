@@ -68,7 +68,7 @@ class QuestV2ObservationsTest {
             var answer = new com.google.gson.JsonObject();
             answer.addProperty("contract_version", 2); answer.addProperty("request_uuid", row.v2().request().toString());
             answer.addProperty("result", "refused"); answer.addProperty("reason", pair.getValue());
-            assertDoesNotThrow(() -> validate(row, pair.getKey(), answer));
+            assertThrows(RuntimeException.class, () -> validate(row, pair.getKey(), answer), "no run to correlate");
             answer.addProperty("run_revision", 1);
             assertThrows(RuntimeException.class, () -> validate(row, pair.getKey(), answer), "a revision without its run");
             answer.addProperty("run_public_id", row.v2().run().toString());
