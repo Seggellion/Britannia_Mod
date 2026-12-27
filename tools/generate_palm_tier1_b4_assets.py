@@ -1,7 +1,7 @@
 """Generate the original B4 feather-palm meshes and 64 px materials."""
 from argparse import ArgumentParser
 from dataclasses import dataclass, replace
-from math import cos, pi, radians, sin
+from math import cos, hypot, pi, radians, sin
 from pathlib import Path
 from random import Random
 
@@ -89,37 +89,28 @@ ROEBELENII_INNER_LAYERS = {
     2: (-22, -.12, .50, ((0,.14,.36,.61,.91,1.04,1.11), (0,.51,.93,1.37,1.72,1.58,1.02), .86)),
     3: (76, .22, .53, ((0,.16,.37,.57,.78,.91,1.04), (0,.41,.87,1.27,1.52,1.45,.79), .86)),
 }
-# Medjool's upright center, high shoulders and curled older fronds.
-# Each tuple supplies the normalized reach, lift and radial scale of one rank.
-MEDJOOL_MATURE_CURVES = (
-    ((0,.07,.20,.37,.56,.74,.87), (0,.58,1.15,1.68,1.99,2.13,2.12), .72),
-    ((0,.10,.31,.67,1.00,1.28,1.39), (0,.53,1.02,1.39,1.59,1.51,1.24), .92),
-    ((0,.14,.41,.78,1.13,1.37,1.45), (0,.38,.70,.94,.99,.85,.42), 1.03),
-    ((0,.19,.43,.67,.83,.91,.90), (0,.17,.43,.56,.40,.12,-.26), .90),
+# Mature Medjool ribs use radial distance and lift in blocks, measured from the heel.
+# The three control points describe the rising petiole, shoulder and hanging tip.
+MEDJOOL_RIBS = (
+    ((.10,1.40), (.59,3.01), (1.12,2.85)),
+    ((.31,1.45), (2.10,2.52), (2.97,1.17)),
+    ((.46,1.71), (3.49,2.05), (3.55,-.63)),
+    ((.58,1.61), (3.45,1.03), (3.41,-1.94)),
+    ((.45,1.14), (2.63,.51), (2.36,-2.75)),
 )
 MEDJOOL_CENTER = (
-    (-22,0,.94,-.13), (79,0,.87,.18), (167,0,.95,.09), (257,0,.90,-.17),
-    (60,1,.91,.23), (227,1,.94,-.25), (311,1,.91,.18),
+    (-16,0,.99,-.14), (106,0,.95,.12), (218,0,1.01,.13),
+    (321,1,.97,.16), (41,1,.98,-.16), (149,1,.94,.16), (257,1,.96,-.15),
 )
 MEDJOOL_OUTER = (
-    (-24,1,.89,-.27), (8,2,.99,.20), (33,3,.76,-.13),
+    (-21,2,1.02,-.19), (10,3,1.01,.13), (40,4,1.03,-.12),
 )
 MEDJOOL_OUTER_ACROSS = (
-    (-12,1,.81,.20), (17,2,.95,-.30), (37,3,.82,.15),
+    (-34,2,1.04,.15), (5,3,.98,-.14), (30,4,1.06,.19),
 )
-# The widest crosswise middle fronds carry the spread. The other middle
-# and lower fronds turn down at different points along their existing bearings.
-MEDJOOL_OUTER_DEPTH = {
-    2: ((0,.14,.41,.78,1.13,1.32,1.38), (0,.38,.70,.94,.83,.33,-.47), 1.03),
-    3: ((0,.19,.46,.86,1.23,1.50,1.62), (0,.17,.51,.66,.30,-.77,-2.25), .90),
-}
-MEDJOOL_ACROSS_DEPTH = {
-    3: ((0,.19,.54,1.01,1.32,1.40,1.33), (0,.17,.63,.58,-.20,-1.29,-2.60), .90),
-}
 
 
-# Sylvester keeps a low rounded center with gently arched shoulders. The older
-# rachises occupy the underside without the long hanging sweep on Medjool.
+# Sylvester has shorter, more upright shoulders and lower fronds.
 SYLVESTER_CROWN_CURVES = (
     ((0,.15,.36,.58,.76,.90,1), (0,.39,.77,1.06,1.29,1.41,1.42), .65),
     ((0,.19,.39,.59,.79,.94,1.04), (0,.20,.48,.66,.69,.56,.31), 1.00),
@@ -149,7 +140,7 @@ def interpolate(values, t):
     return values[-1]
 
 
-def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_curve=None, pendant=0, pinna_planes=0):
+def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_curve=None, pendant=0):
     """Run the petiole and leaflets along the same curved centerline."""
     if mature_curve is None:
         horizontal, height = PINDO_OLD if species == PINDO and age == 2 else RANKS[age]
@@ -180,11 +171,6 @@ def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_c
             angle_shift = (.045 * sin(i*2.8) if species in (MEDJOOL, SYLVESTER) else .025)
             tip_drop = (-.31 if species == ROEBELENII else -.20) * reach + reach*angle_shift
             tip_drop -= pendant * reach
-            if pinna_planes:
-                # Stagger neighboring pinnae around the rib while keeping their forward sweep.
-                phase = i*2.41 + side*.68 + angle
-                tip_drop += reach * pinna_planes * sin(phase)
-                sweep *= 1 + .16*cos(phase)
             hinge = frame(t)
             left = frame(t+sweep*.46-width/advance*.45, side*reach*.49, tip_drop*.55)
             right = frame(t+sweep*.46+width/advance*.55, side*reach*.49, tip_drop*.55)
@@ -322,38 +308,79 @@ def emit_sylvester_crown(assets):
         write_mesh(models, name, mesh)
 
 
+def medjool_frond(mesh, heel, bearing, rank, scale, roll):
+    """A curved adult rib with tapered pinnae set along its two sides."""
+    angle = radians(bearing)
+    a, b, c = MEDJOOL_RIBS[rank]
+
+    def axis(t):
+        u = 1 - t
+        return tuple(scale * (3*u*u*t*x + 3*u*t*t*y + t**3*z)
+                     for x, y, z in zip(a, b, c))
+
+    def center(t):
+        return point(heel, angle, *axis(t), 0)
+
+    mesh.lines.append("usemtl stalk")
+    courses = 10
+    for step in range(courses):
+        t = step / courses
+        twig(mesh, center(t), center(t + 1/courses), .034*scale*(1-.84*t),
+             .034*scale*(1-.84*(t + 1/courses)))
+
+    pairs = (37, 39, 40, 40, 38)[rank]
+    for i in range(pairs):
+        for side in (-1, 1):
+            # Offset each row and vary its spacing slightly along the rib.
+            offset = (.34 if side > 0 else 0) + .12*sin(2.4*i+angle)
+            t = .15 + .84*(i + offset) / pairs
+            phase = 2.36*i + side*.68 + angle
+            envelope = sin(pi*(t-.10)/.91)**.53
+            reach = (.54,.76,.78,.74,.65)[rank] * scale * envelope * (1 + .07*sin(phase))
+            width = .103 * scale * envelope
+            radial, height = axis(t)
+            ahead, above = axis(t+.002)
+            dx, dy = ahead-radial, above-height
+            length = hypot(dx,dy)
+            dx, dy = dx/length, dy/length
+            sweep = reach * (.48 + .13*cos(phase))
+            drop = reach * (.11 + .27*sin(phase) + .31*t)
+            lift = side*roll*reach - drop
+
+            def edge(fraction, across):
+                along = fraction*sweep + across*width
+                return point(heel, angle, radial + along*dx, height + along*dy + lift*fraction**1.45,
+                             side*reach*fraction)
+
+            base = (edge(0,-.32),edge(0,.32))
+            mid = (edge(.46,-.50),edge(.46,.50))
+            tip = (edge(1,-.035),edge(1,.035))
+            for start, end, low, high in ((base,mid,.96,.55),(mid,tip,.55,.07)):
+                panel = (start[0], start[1], end[1], end[0])
+                uv = ((.2,low),(.8,low),(.8,high),(.2,high))
+                mesh.lamina(panel if side < 0 else panel[::-1], uv if side < 0 else uv[::-1],
+                             matched_normals=True)
+
+
 def emit_medjool_crown(assets):
     models = assets/"models/block/palms/tier1"/MEDJOOL
     models.mkdir(parents=True, exist_ok=True)
     texture_refs = {name:f"{PREFIX}/{MEDJOOL}/{name}" for name in SURFACES}
-    profile = replace(PROFILES[MEDJOOL], spacing=1.24, pinna=.67)
-    middle = replace(profile, pairs=14)
-    crest = replace(profile, spacing=1.73, pinna=.78)
-    inner = replace(middle, spacing=1.78, pinna=.89)
-    shoulder = replace(middle, spacing=1.66, pinna=.87)
-    swept = replace(middle, spacing=1.16, pinna=.69)
     for form, across in ((2, False), (3, False), (4, False), (5, False), (3, True), (4, True)):
         name = f"mature_leaf_{form}" + ("_across" if across else "")
         mesh = CrownMesh(name)
         outer = form in (3, 4)
         origin = (.5, .018, 1.5 if outer else .5)
         leaves = MEDJOOL_OUTER_ACROSS if across else MEDJOOL_OUTER if outer else MEDJOOL_CENTER
-        depth_curves = MEDJOOL_ACROSS_DEPTH if across else MEDJOOL_OUTER_DEPTH if outer else {}
         for index, (angle, rank, size, roll) in enumerate(leaves):
-            if rank == 1:
-                size *= .954 if outer else 1.02
-                roll *= .45 if outer else .60
             if form == 4:
                 angle += 7
                 size *= .93
                 roll = -roll
             elif form == 2:
                 size *= .93
-            heel = point(origin, radians(angle), profile.radius*.52, .022*(index%3), 0)
-            material_shape = (crest, shoulder if outer else inner, swept, profile)[rank]
-            frond(mesh, MEDJOOL, material_shape, heel, angle, min(rank, 2), size, roll,
-                  mature_curve=depth_curves.get(rank, MEDJOOL_MATURE_CURVES[rank]),
-                  pinna_planes=.32 if rank <= 1 else 0)
+            heel = point(origin, radians(angle), PROFILES[MEDJOOL].radius*.52, .022*(index%3), 0)
+            medjool_frond(mesh, heel, angle, rank, size, roll)
         write_mesh(models,name,mesh)
         orient_medjool_model(models, name, name, texture_refs)
 
