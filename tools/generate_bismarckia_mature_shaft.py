@@ -49,7 +49,7 @@ def surface(path):
                 relief -= strength*exp(-(distance/.036)**2) * (1-((h-center)/length)**2)
             soil = max(0, 1-h/.65)
             light = rounding + wash + relief + rng.uniform(-4, 4) - 23*soil
-            pixels[x,y] = tuple(round(channel+light) for channel in (144, 143, 136))
+            pixels[x,y] = tuple(round(channel+light) for channel in (114, 110, 102))
     image.save(path)
 
 

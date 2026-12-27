@@ -18,38 +18,42 @@ class Fan:
     tip_drop: float
 
 
-# The side-facing study reads from the near and far sides of the same fan.
-SIDE_FAN = Fan(106, 1.35, .81, 119, 13, 64, 1.93, 72, .27, .30)
-OVERLAP_FAN = Fan(151, 1.02, .39, 151, -36, -36, 1.74, 65, .23, .66)
-
-# Four upright, eight lateral, seven lower. The five longest exposed faces
-# center the upright group, span the shoulders and hang on either side of the stipe.
+# Bearings start at north. The living crown keeps nineteen attachments, with
+# closer, steeper blades inside the long petioles of the shoulder fans.
 UPRIGHT = (
-    Fan(159, .76, 1.22, 14, 79, -12, 2.07, 53, .29, .15),
-    Fan(308, 1.12, .93, 327, 74, 22, 1.91, 65, .27, .26),
-    Fan(54, 1.10, .97, 42, 76, -22, 1.94, 64, .26, .22),
-    Fan(350, 1.05, 1.07, 194, 77, 13, 1.87, 66, .23, .20),
+    Fan(169, .64, 1.09, 159, 74, -13, 2.12, 57, .29, .19),
+    Fan(318, .84, 1.05, 344, 79, 13, 1.93, 60, .25, .17),
+    Fan(58, .89, 1.20, 41, 68, -28, 1.90, 61, .26, .30),
+    Fan(239, .61, .88, 225, 65, 17, 1.88, 62, .29, .33),
 )
 LATERAL = (
-    Fan(247, 1.66, .76, 257, 18, 69, 1.93, 75, .34, .31),
-    replace(SIDE_FAN, stalk_reach=1.62, joint_height=1.02),
-    Fan(310, 1.51, .86, 262, 24, 66, 2.06, 72, .30, .38),
-    Fan(48, 1.53, .78, 108, 17, -63, 2.01, 71, .26, .42),
-    Fan(53, 1.20, 1.08, 68, 50, -32, 1.83, 69, .23, .37),
-    Fan(321, .97, .68, 253, 21, 61, 1.74, 67, .27, .42),
-    Fan(298, 1.29, .34, 273, 9, 47, 1.68, 67, .22, .40),
-    Fan(18, 1.25, .43, 105, -4, -55, 1.82, 69, .30, .45),
+    Fan(250, 1.35, .73, 255, 24, 44, 2.01, 72, .30, .36),
+    Fan(103, 1.28, .94, 117, 33, 50, 1.90, 70, .26, .39),
+    Fan(306, 1.45, .73, 279, 20, 45, 2.06, 70, .31, .53),
+    Fan(46, 1.51, .73, 86, 16, -52, 2.00, 68, .29, .42),
+    Fan(80, .84, .87, 83, 50, -18, 1.81, 66, .25, .36),
+    Fan(334, .82, .66, 321, 28, 21, 1.77, 62, .21, .46),
+    Fan(284, .96, .19, 284, 12, 39, 1.72, 66, .24, .41),
+    Fan(15, 1.21, .46, 67, -3, -47, 1.83, 64, .27, .49),
 )
 LOWER = (
-    Fan(231, 1.61, -.40, 246, -53, 54, 2.04, 65, .28, .67),
-    Fan(130, 1.54, -.48, 113, -56, -41, 2.09, 69, .34, .63),
-    Fan(310, 1.60, -.30, 247, -51, 46, 2.06, 68, .29, .56),
-    Fan(49, 1.68, -.42, 114, -54, -46, 1.99, 67, .25, .59),
-    Fan(334, 1.45, -.35, 322, -53, 48, 1.93, 67, .27, .64),
-    Fan(31, 1.45, -.31, 55, -52, -43, 1.86, 65, .27, .59),
-    Fan(185, .77, -.23, 190, -63, 20, 1.47, 58, .23, .52),
+    Fan(224, 1.42, -.22, 232, -46, 39, 2.04, 65, .26, .69),
+    Fan(134, 1.49, -.38, 118, -52, -36, 2.09, 66, .30, .73),
+    Fan(302, 1.35, -.36, 257, -43, 49, 2.06, 62, .25, .84),
+    Fan(41, 1.47, -.23, 76, -51, -34, 1.99, 66, .27, .69),
+    Fan(344, 1.16, -.24, 328, -64, 19, 1.94, 61, .23, .55),
+    Fan(23, 1.01, -.50, 40, -51, -28, 1.86, 62, .28, .67),
+    Fan(175, .68, .25, 169, -42, 13, 1.67, 64, .24, .55),
 )
 CROWN = UPRIGHT + LATERAL + LOWER
+# Old blades close around the costa. Stagger the petioles so the hanging
+# leaves form separate groups with gaps to the wood between them.
+RETAINED = (
+    Fan(210, .77, -.62, 216, -77, 28, 2.37, 34, .58, .81),
+    Fan(142, .89, -.39, 136, -72, -14, 2.19, 38, .46, .67),
+    Fan(287, .94, -.51, 293, -79, 25, 2.04, 33, .52, .45),
+    Fan(54, .81, -.72, 62, -83, -31, 1.89, 32, .60, .59),
+)
 
 # X, Y, Z extents for the two approved mature shapes. Y is relative to the
 # crown block. Keep the crown centered on its growing point when fitting.
@@ -69,11 +73,19 @@ def mature_crown(mesh_type, name, spread):
                               roll=pose.roll + (6 if i % 3 else -8), opening=pose.opening - 4)
                       for i, pose in enumerate(poses))
 
-    def emit(fit):
+    def emit(fit, *, dry=False):
         mesh = mesh_type(name)
         for i, pose in enumerate(poses):
             mesh.lines.append(f"g fan_{i + 1}")
-            make_fan(mesh, pose, segments=11 if i in (0, 4, 5, 12, 13) else 9, transform=fit)
+            featured = i in (0, 4, 5, 12, 13)
+            make_fan(mesh, pose, segments=11 if featured else 9, transform=fit, hinged=featured)
+        if dry:
+            for i, pose in enumerate(RETAINED):
+                mesh.lines.append(f"g retained_{i + 1}")
+                if compact:
+                    pose = replace(pose, stalk_bearing=pose.stalk_bearing - 6,
+                                   blade_bearing=pose.blade_bearing - 6, stalk_reach=pose.stalk_reach * .9)
+                make_fan(mesh, pose, segments=7, transform=fit, dry=True)
         return mesh
 
     trial = emit(lambda point: point)
@@ -88,14 +100,15 @@ def mature_crown(mesh_type, name, spread):
         return tuple(origin + (value - origin) * range_scale[int(value >= origin)]
                      for value, origin, range_scale in zip(point, center, scale))
 
-    return emit(fit)
+    # Fit the living crown alone. The retained fans must not lift the live leaves.
+    return emit(fit, dry=True)
 
 
 def add(origin, *directions):
     return tuple(value + sum(axis[i] * length for axis, length in directions) for i, value in enumerate(origin))
 
 
-def make_fan(mesh, pose, *, segments=11, transform=lambda point: point):
+def make_fan(mesh, pose, *, segments=11, transform=lambda point: point, dry=False, hinged=False):
     bearing = radians(pose.stalk_bearing)
     radial = (sin(bearing), 0, -cos(bearing))
     stalk_side = (cos(bearing), 0, sin(bearing))
@@ -106,7 +119,7 @@ def make_fan(mesh, pose, *, segments=11, transform=lambda point: point):
         return transform(add(crown, (radial, reach), (up, height), (stalk_side, offset)))
 
     joint = add(crown, (radial, pose.stalk_reach), (up, pose.joint_height))
-    mesh.lines.append("usemtl stalk")
+    mesh.lines.append("usemtl dry_back" if dry else "usemtl stalk")
     mesh.tube(((.09, min(0, pose.joint_height * .16), .072),
                (pose.stalk_reach * .54, pose.joint_height * .62 + .09, .041),
                (pose.stalk_reach, pose.joint_height, .026)), stalk)
@@ -121,7 +134,7 @@ def make_fan(mesh, pose, *, segments=11, transform=lambda point: point):
     def blade(angle, reach, ridge):
         along, side = reach * cos(angle), reach * sin(angle)
         fraction = reach / pose.length
-        fold = abs(side) * (.15 + pose.fold * .60)
+        fold = abs(side) * (.12 + pose.fold * .61)
         # The raised costa and the long outer rays are part of the same blade.
         return transform(add(joint, (axis, along), (folded_across, side),
                              (folded_normal, fold + ridge), (up, -pose.tip_drop * fraction ** 2.7)))
@@ -132,7 +145,7 @@ def make_fan(mesh, pose, *, segments=11, transform=lambda point: point):
     knee_uv = (.5, .42)
     tip_uv = (.5, .035)
     join_uv = (.5, .96)
-    mesh.lines.append("usemtl stalk")
+    mesh.lines.append("usemtl dry_back" if dry else "usemtl stalk")
 
     def costa(fraction, height, side):
         return transform(add(joint, (axis, pose.length * fraction), (folded_across, side),
@@ -152,9 +165,23 @@ def make_fan(mesh, pose, *, segments=11, transform=lambda point: point):
         left, right = shoulder(lo), shoulder(hi)
         knee = blade(angle, pose.length * (.64 + .065 * cos(angle)), pose.fold * .23)
         tip_reach = pose.length * (.84 + .16 * cos(angle)) * (1 + .027 * sin(11 * angle + heading))
-        tip = blade(angle, tip_reach, pose.fold * .13)
-        mesh.lamina([root, right, tip, knee], (join_uv, (.91, .50), tip_uv, knee_uv), matched_normals=True)
-        mesh.lamina([root, knee, tip, left], (join_uv, knee_uv, tip_uv, (.09, .50)), matched_normals=True)
+        # Keep both sides of a segment joined through the basal two thirds.
+        # The free end bends at its own angle, with greater droop on older edges.
+        bend = (.06 + .055 * sin(4 * angle + heading)) * (1 + abs(angle))
+        tip = blade(angle, tip_reach, pose.fold * .13 - bend)
+        right_uv, left_uv = (.91, .50), (.09, .50)
+        if hinged:
+            # Separate the attached and free portions so the two sides of
+            # the costa keep their own normals through the bend.
+            mesh.lamina([root, right, knee], (join_uv, right_uv, knee_uv))
+            mesh.lamina([root, knee, left], (join_uv, knee_uv, left_uv))
+            mesh.lamina([right, tip, knee], (right_uv, tip_uv, knee_uv))
+            mesh.lamina([knee, tip, left], (knee_uv, tip_uv, left_uv))
+        else:
+            mesh.lamina([root, right, tip, knee], (join_uv, right_uv, tip_uv, knee_uv),
+                        matched_normals=True, dry=dry)
+            mesh.lamina([root, knee, tip, left], (join_uv, knee_uv, tip_uv, left_uv),
+                        matched_normals=True, dry=dry)
         contour.extend((left, tip))
     contour.append(right)
     return {"stalk_base": stalk(.09, min(0, pose.joint_height * .16), 0), "joint": root,

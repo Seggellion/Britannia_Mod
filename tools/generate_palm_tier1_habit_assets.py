@@ -73,13 +73,13 @@ class CrownMesh(Mesh):
         self.lines = [f"o {name}", "mtllib mature_crown.mtl"]
         self.landmarks = []
 
-    def lamina(self, points, uv, *, matched_normals=False):
+    def lamina(self, points, uv, *, matched_normals=False, dry=False):
         # The material places its proximal end on the bottom raster rows.
         # OBJ V increases upward, and NeoForge maps the atlas row as 1 - V.
         uv = tuple((u, 1 - image_v) for u, image_v in uv)
-        self.lines.append("usemtl upper")
+        self.lines.append("usemtl dry_top" if dry else "usemtl upper")
         self.face(points, "leaf_top", coordinates=uv)
-        self.lines.append("usemtl underside")
+        self.lines.append("usemtl dry_back" if dry else "usemtl underside")
         if matched_normals and len(points) == 4:
             # Both sides must take their normal from the same three vertices.
             # A full reverse uses the other triangle of a twisted quad.
@@ -297,8 +297,24 @@ def material(species, upper, flat, diagnostic=False):
     return img
 
 
-def generate(assets=ASSETS, flat=False, diagnostic=False):
+def retained_material(upper):
+    image = Image.new("RGBA", (64, 64))
+    rng = random.Random(1487)
+    for y in range(64):
+        for x in range(64):
+            straw = 1 - y / 63
+            streak = 8 * sin(x * .31) + 4 * sin(x * 1.23 + y * .03)
+            wear = streak + rng.uniform(-5, 5) + (8 if x < 32 else -7)
+            tone = (126, 104, 76) if upper else (90, 70, 51)
+            pixels = tuple(round(c + wear + straw * k) for c, k in zip(tone, (31, 27, 16)))
+            image.putpixel((x, y), (*pixels, 255))
+    return image
+
+
+def generate(assets=ASSETS, flat=False, diagnostic=False, *, bismarckia_only=False):
     for species, make, narrow in (("bismarckia_palm", bismarckia_mesh, .82), ("spindle_palm", spindle_mesh, .87)):
+        if bismarckia_only and species != "bismarckia_palm":
+            continue
         models = assets / "models/block/palms/tier1" / species
         textures = assets / "textures/block/palms/tier1" / species
         models.mkdir(parents=True, exist_ok=True)
@@ -309,6 +325,13 @@ def generate(assets=ASSETS, flat=False, diagnostic=False):
             paths[side] = f"{PREFIX}/{species}/mature_{side}"
         paths["stalk"] = paths["upper"] if flat else f"{PREFIX}/{species}/shaft"
         write_materials(models, "mature_crown")
+        if species == "bismarckia_palm":
+            with (models / "mature_crown.mtl").open("a", encoding="ascii") as materials:
+                for side in ("dry_top", "dry_back"):
+                    image = material(species, True, flat, diagnostic) if flat or diagnostic else retained_material(side == "dry_top")
+                    image.save(textures / f"mature_{side}.png")
+                    paths[side] = f"{PREFIX}/{species}/mature_{side}"
+                    materials.write(f"newmtl {side}\nKd 1 1 1\nd 1\nmap_Kd #{side}\n")
         for shape, spread in (("wide", 1), ("compact", narrow)):
             name = f"mature_{shape}"
             mesh = make(name, spread)
@@ -329,5 +352,6 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=ASSETS)
     parser.add_argument("--flat", action="store_true")
     parser.add_argument("--diagnostic", action="store_true")
+    parser.add_argument("--bismarckia-only", action="store_true")
     args = parser.parse_args()
-    generate(args.output, args.flat, args.diagnostic)
+    generate(args.output, args.flat, args.diagnostic, bismarckia_only=args.bismarckia_only)

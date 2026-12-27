@@ -10,3 +10,11 @@ newmtl stalk
 Kd 1 1 1
 d 1
 map_Kd #stalk
+newmtl dry_top
+Kd 1 1 1
+d 1
+map_Kd #dry_top
+newmtl dry_back
+Kd 1 1 1
+d 1
+map_Kd #dry_back
