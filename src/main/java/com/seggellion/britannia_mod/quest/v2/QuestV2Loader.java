@@ -438,6 +438,9 @@ public final class QuestV2Loader {
         if (serverState == QuestV2Feature.ServerState.ENABLED) escorts.maintain(server);
     }
 
+    /** ServerStoppedEvent runs only after Minecraft has finished the clean world save. */
+    public void escortWorldSaved() { escorts.worldSaved(); }
+
     public QuestV2QueueStore queue() { return queue; }
 
     public boolean isV2Player(UUID playerUuid) { return allPlayersV2 || modes.contains(playerUuid); }

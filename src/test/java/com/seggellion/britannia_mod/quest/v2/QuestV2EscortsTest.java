@@ -12,9 +12,14 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -137,6 +142,83 @@ class QuestV2EscortsTest {
     }
 
     @Test
+    void refusalMatrixChoosesRefreshReconciliationOrProducerRepairWithoutSettling() throws Exception {
+        assertRecovery("already_escorting", 409, true, QuestV2EscortStore.PendingState.REFRESH);
+        assertRecovery("not_found", 404, false, QuestV2EscortStore.PendingState.REFRESH);
+        assertRecovery("conflict", 409, true, QuestV2EscortStore.PendingState.RECONCILE);
+        assertRecovery("evidence_rejected", 422, false, QuestV2EscortStore.PendingState.RECONCILE);
+        assertRecovery("invalid_request", 400, false, QuestV2EscortStore.PendingState.REPAIR);
+    }
+
+    @Test
+    void onlyAReceiptSettlesAndRetiresAnEscortFact() throws Exception {
+        QuestV2EscortStore store = store(temp.resolve("settled-receipt"));
+        QuestV2EscortStore.Fact spawn = queuedSpawn(store);
+        AtomicInteger refreshes = new AtomicInteger();
+        QuestV2Escorts manager = manager(store, 200, receipt(spawn), refreshes);
+
+        manager.drain(null, OWNER);
+
+        assertEquals(0, store.pendingFor(OWNER));
+        assertEquals(1, refreshes.get());
+        assertEquals(QuestV2EscortStore.Phase.BOUND, store.assignment(BINDING).phase());
+    }
+
+    @Test
+    void authoritativeRefreshReopensRejectedTerminalAndRetriesRejectedSpawnIdentity() throws Exception {
+        QuestV2EscortStore terminalStore = store(temp.resolve("terminal-reconcile"));
+        QuestV2EscortStore.Fact died = queuedDeath(terminalStore);
+        QuestV2EscortStore.Pending terminal = terminalStore.pending(died.eventUuid());
+        terminalStore.startRecovery(terminal, QuestV2EscortStore.PendingState.RECONCILE, false);
+        terminalStore.resolveRecovery(died.eventUuid(), binding(), QuestV2EscortStore.Phase.BOUND);
+        assertEquals(QuestV2EscortStore.Phase.BOUND, terminalStore.assignment(BINDING).phase());
+        assertNull(terminalStore.pending(died.eventUuid()));
+
+        QuestV2EscortStore spawnStore = store(temp.resolve("spawn-refresh"));
+        QuestV2EscortStore.Fact spawn = queuedSpawn(spawnStore);
+        QuestV2EscortStore.Pending pending = spawnStore.pending(spawn.eventUuid());
+        spawnStore.startRecovery(pending, QuestV2EscortStore.PendingState.REFRESH, true);
+        spawnStore.retrySpawnRecovery(spawn.eventUuid(), 1_000L);
+        assertEquals(QuestV2EscortStore.Phase.CLAIMED, spawnStore.assignment(BINDING).phase());
+        assertEquals(QuestV2EscortStore.PendingState.QUEUED, spawnStore.pending(spawn.eventUuid()).state());
+        assertEquals(spawn.body(), spawnStore.pending(spawn.eventUuid()).fact().body());
+    }
+
+    @Test
+    void cancelledClaimBeforeAdmissionProvesCleanupAndLeavesNoDurableCohort() throws Exception {
+        QuestV2EscortStore store = store(temp.resolve("pre-spawn-cancel"));
+        assertTrue(store.claim(claim(binding())));
+
+        QuestV2Escorts manager = manager(store, 503, new byte[0], new AtomicInteger());
+        manager.requirementsRead(null, OWNER, new QuestV2Models.Requirements(RUN, 2L,
+                "terminal", "abandoned", UUID.randomUUID(), List.of(), null));
+
+        assertNull(store.assignment(BINDING));
+        assertEquals(0, store.tombstoneCount());
+        assertFalse(store.players().contains(OWNER));
+    }
+
+    @Test
+    void admittedCleanupBecomesATombstoneUntilAWorldSaveFence() throws Exception {
+        Path directory = temp.resolve("cleanup-tombstone");
+        QuestV2EscortStore store = store(directory);
+        QuestV2EscortStore.Fact spawn = queuedSpawn(store);
+        store.retire(spawn.eventUuid());
+        store.cancel(BINDING);
+        store.markEntityCleanupDone(BINDING);
+        store.completeCleanup(BINDING);
+
+        store = store(directory);
+        assertNull(store.assignment(BINDING));
+        assertTrue(store.tombstones(binding()));
+        assertEquals(1, store.tombstoneCount());
+        assertFalse(store.players().contains(OWNER));
+
+        store.clearTombstonesAfterWorldSave();
+        assertEquals(0, store(directory).tombstoneCount());
+    }
+
+    @Test
     void everyClaimSpawnAndTerminalCrashWindowRestartsInCausalOrder() throws Exception {
         Path directory = temp.resolve("escorts");
         QuestV2EscortBinding binding = binding();
@@ -213,6 +295,55 @@ class QuestV2EscortsTest {
         return new QuestV2EscortStore(directory, true, QuestV2DurablePaths.realOperations());
     }
 
+    private void assertRecovery(String reason, int status, boolean spawnFact,
+                                QuestV2EscortStore.PendingState expected) throws Exception {
+        QuestV2EscortStore store = store(temp.resolve("recovery-" + reason));
+        QuestV2EscortStore.Fact fact = spawnFact ? queuedSpawn(store) : queuedDeath(store);
+        AtomicInteger refreshes = new AtomicInteger();
+        QuestV2Escorts manager = manager(store, status, refusal(fact, reason), refreshes);
+
+        manager.drain(null, OWNER);
+
+        assertNotNull(store.pending(fact.eventUuid()));
+        assertEquals(expected, store.pending(fact.eventUuid()).state());
+        assertEquals(expected == QuestV2EscortStore.PendingState.REPAIR ? 0 : 1, refreshes.get());
+        if (spawnFact) assertEquals(QuestV2EscortStore.Phase.CANCELLED, store.assignment(BINDING).phase());
+    }
+
+    private QuestV2EscortStore.Fact queuedSpawn(QuestV2EscortStore store) throws IOException {
+        QuestV2EscortStore.Assignment claim = claim(binding());
+        QuestV2EscortStore.Fact spawn = QuestV2EscortStore.Fact.decode(claim.spawnBody());
+        assertTrue(store.claim(claim));
+        assertTrue(store.markBound(BINDING));
+        return spawn;
+    }
+
+    private QuestV2EscortStore.Fact queuedDeath(QuestV2EscortStore store) throws IOException {
+        QuestV2EscortStore.Fact spawn = queuedSpawn(store);
+        store.retire(spawn.eventUuid());
+        QuestV2EscortStore.Fact died = QuestV2EscortStore.Fact.died(binding(), UUID.randomUUID(),
+                UUID.randomUUID(), OCCURRED);
+        assertTrue(store.captureTerminal(BINDING, QuestV2EscortStore.Phase.DIED, died));
+        return died;
+    }
+
+    private static QuestV2Escorts manager(QuestV2EscortStore store, int status, byte[] body,
+                                          AtomicInteger refreshes) {
+        QuestV2Client client = new QuestV2Client((server, endpoint, query, request) ->
+                CompletableFuture.completedFuture(new QuestV2Client.Response(status, body, null)));
+        return new QuestV2Escorts(store, client,
+                Clock.fixed(Instant.parse("2026-12-15T14:03:00Z"), ZoneOffset.UTC),
+                new QuestV2Escorts.Host() {
+                    @Override public void answered(net.minecraft.server.MinecraftServer server, UUID playerUuid,
+                                                   UUID runPublicId) {
+                        refreshes.incrementAndGet();
+                    }
+                    @Override public void message(UUID playerUuid, String message) {}
+                    @Override public java.util.concurrent.Executor executor(
+                            net.minecraft.server.MinecraftServer server) { return Runnable::run; }
+                });
+    }
+
     private static QuestV2EscortStore.Assignment claim(QuestV2EscortBinding binding) {
         QuestV2EscortStore.Fact spawn = QuestV2EscortStore.Fact.spawned(binding,
                 UUID.randomUUID(), UUID.randomUUID(), "2026-12-15T14:01:00Z");
@@ -283,6 +414,16 @@ class QuestV2EscortsTest {
         response.addProperty("request_uuid", fact.requestUuid().toString());
         response.addProperty("result", "refused"); response.addProperty("reason", reason);
         response.addProperty("run_revision", 2);
+        return response.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] receipt(QuestV2EscortStore.Fact fact) {
+        JsonObject response = new JsonObject(); response.addProperty("contract_version", 2);
+        response.addProperty("run_public_id", fact.runPublicId().toString());
+        response.addProperty("event_uuid", fact.eventUuid().toString());
+        response.addProperty("request_uuid", fact.requestUuid().toString());
+        response.addProperty("result", "applied"); response.addProperty("run_revision", 2);
+        response.addProperty("replayed", false);
         return response.toString().getBytes(StandardCharsets.UTF_8);
     }
 }

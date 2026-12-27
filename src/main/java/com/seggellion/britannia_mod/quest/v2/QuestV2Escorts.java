@@ -57,9 +57,28 @@ final class QuestV2Escorts {
     synchronized void requirementsRead(MinecraftServer server, UUID playerUuid,
                                        QuestV2Models.Requirements run) {
         Set<UUID> visibleBindings = new HashSet<>();
+        Map<UUID, QuestV2Models.Requirement> visibleObjectives = new HashMap<>();
         for (QuestV2Models.Requirement objective : run.objectives()) {
             if (objective.escortRequirement() != null) {
-                visibleBindings.add(objective.escortRequirement().assignment().bindingUuid());
+                UUID bindingUuid = objective.escortRequirement().assignment().bindingUuid();
+                visibleBindings.add(bindingUuid);
+                visibleObjectives.put(bindingUuid, objective);
+            }
+        }
+        for (QuestV2EscortStore.Pending recovery : store.recoveriesForRun(run.runPublicId())) {
+            QuestV2Models.Requirement objective = visibleObjectives.get(recovery.fact().bindingUuid());
+            try {
+                if (objective == null) {
+                    store.resolveRecoveryAbsent(recovery.fact().eventUuid());
+                    cleanupLoaded(server, recovery.fact().bindingUuid());
+                } else {
+                    reconcileRecovery(server, playerUuid, run.runPublicId(), objective,
+                            objective.escortRequirement().assignment(), recovery);
+                }
+            } catch (IOException durableFailure) {
+                report(playerUuid, recovery.fact().bindingUuid(), "recovery_not_saved");
+                LOGGER.error("event=quest_v2_escort_recovery_not_saved binding={}",
+                        recovery.fact().bindingUuid(), durableFailure);
             }
         }
         // Release the shard/player slot before claiming a replacement from the same response.
@@ -88,6 +107,38 @@ final class QuestV2Escorts {
                         remote.bindingUuid(), durableFailure);
             }
         }
+    }
+
+    private void reconcileRecovery(MinecraftServer server, UUID playerUuid, UUID runPublicId,
+                                   QuestV2Models.Requirement objective,
+                                   QuestV2Models.EscortAssignment remote,
+                                   QuestV2EscortStore.Pending recovery) throws IOException {
+        QuestV2EscortStore.Assignment local = store.assignment(remote.bindingUuid());
+        if (local == null) {
+            store.resolveRecoveryAbsent(recovery.fact().eventUuid());
+            return;
+        }
+        if (remote.state().equals("pending_spawn")) {
+            QuestV2EscortBinding expected = binding(playerUuid, runPublicId, objective, remote,
+                    local.binding().entityUuid());
+            if (recovery.fact().kind().equals("escort_spawned") && local.binding().equals(expected)) {
+                store.retrySpawnRecovery(recovery.fact().eventUuid(), clock.millis());
+            } else {
+                store.startRecovery(recovery, QuestV2EscortStore.PendingState.REPAIR, false);
+                report(playerUuid, remote.bindingUuid(), "terminal_fact_for_pending_assignment");
+            }
+            return;
+        }
+        QuestV2EscortBinding authoritative = binding(playerUuid, runPublicId, objective, remote,
+                remote.entityUuid());
+        QuestV2EscortStore.Phase phase = phase(remote.state());
+        QuestV2EscortBinding replaced = local.binding();
+        store.resolveRecovery(recovery.fact().eventUuid(), authoritative, phase);
+        if (!replaced.entityUuid().equals(authoritative.entityUuid())) {
+            discardLoaded(server, replaced);
+        }
+        LOGGER.warn("event=quest_v2_escort_fact_reconciled event_uuid={} kind={} remote_phase={}",
+                recovery.fact().eventUuid(), recovery.fact().kind(), phase.wire());
     }
 
     private void reconcilePending(MinecraftServer server, UUID playerUuid, UUID runPublicId,
@@ -136,11 +187,14 @@ final class QuestV2Escorts {
                         "entity_binding_conflict");
                 return;
             }
-            store.markBound(assignment.binding().bindingUuid());
+            if (assignment.phase() == QuestV2EscortStore.Phase.CLAIMED) {
+                store.markBound(assignment.binding().bindingUuid());
+            }
             drain(server, assignment.binding().ownerPlayerUuid());
             return;
         }
-        if (assignment.phase() != QuestV2EscortStore.Phase.CLAIMED || server == null) return;
+        if (assignment.phase() != QuestV2EscortStore.Phase.CLAIMED
+                && assignment.phase() != QuestV2EscortStore.Phase.BOUND || server == null) return;
         List<QuestGiverEntity> givers = mappedGivers(server, assignment.binding().giverPublicId());
         if (givers.size() != 1) return;
         QuestGiverEntity source = givers.getFirst();
@@ -175,12 +229,14 @@ final class QuestV2Escorts {
                     "entity_add_failed");
             return;
         }
-        // The claim was durable before the entity existed. Making its fact sendable is the last step.
-        store.markBound(assignment.binding().bindingUuid());
-        LOGGER.info("event=quest_v2_escort_spawned_local binding={} entity={} owner={} giver={}",
+        // Admission has committed. EntityJoinLevelEvent is intentionally not an authority boundary.
+        if (assignment.phase() == QuestV2EscortStore.Phase.CLAIMED) {
+            store.markBound(assignment.binding().bindingUuid());
+        }
+        LOGGER.info("event=quest_v2_escort_entity_admitted binding={} entity={} owner={} giver={} recovery={}",
                 assignment.binding().bindingUuid(), spawned.getUUID(),
                 assignment.binding().ownerPlayerUuid(),
-                assignment.binding().giverPublicId());
+                assignment.binding().giverPublicId(), assignment.phase() == QuestV2EscortStore.Phase.BOUND);
         drain(server, assignment.binding().ownerPlayerUuid());
     }
 
@@ -203,13 +259,7 @@ final class QuestV2Escorts {
             report(playerUuid, binding.bindingUuid(), "remote_binding_conflict");
             return;
         }
-        QuestV2EscortStore.Phase phase = switch (remote.state()) {
-            case "bound" -> QuestV2EscortStore.Phase.BOUND;
-            case "arrived" -> QuestV2EscortStore.Phase.ARRIVED;
-            case "died" -> QuestV2EscortStore.Phase.DIED;
-            case "cancelled" -> QuestV2EscortStore.Phase.CANCELLED;
-            default -> throw new IllegalArgumentException("escort state");
-        };
+        QuestV2EscortStore.Phase phase = phase(remote.state());
         store.reconcilePhase(binding, phase);
         QuestGiverEntity entity = escort(server, binding.entityUuid());
         if (entity != null) {
@@ -220,7 +270,21 @@ final class QuestV2Escorts {
                 return;
             }
         }
+        if (phase == QuestV2EscortStore.Phase.BOUND && entity == null) {
+            QuestV2EscortStore.Assignment recovered = store.assignment(binding.bindingUuid());
+            if (recovered != null) spawnClaimed(server, recovered);
+        }
         if (phase.terminal()) cleanupLoaded(server, binding.bindingUuid());
+    }
+
+    private static QuestV2EscortStore.Phase phase(String state) {
+        return switch (state) {
+            case "bound" -> QuestV2EscortStore.Phase.BOUND;
+            case "arrived" -> QuestV2EscortStore.Phase.ARRIVED;
+            case "died" -> QuestV2EscortStore.Phase.DIED;
+            case "cancelled" -> QuestV2EscortStore.Phase.CANCELLED;
+            default -> throw new IllegalArgumentException("escort state");
+        };
     }
 
     private static QuestV2EscortBinding binding(UUID playerUuid, UUID runPublicId,
@@ -255,6 +319,13 @@ final class QuestV2Escorts {
             catch (IOException failure) {
                 report(binding.ownerPlayerUuid(), binding.bindingUuid(), "local_save_failed"); return;
             }
+        }
+        try {
+            store.recordLoadedPosition(binding, entity.level().dimension().location().toString(),
+                    entity.blockPosition());
+        } catch (IOException failure) {
+            report(binding.ownerPlayerUuid(), binding.bindingUuid(), "position_not_saved");
+            return;
         }
         if (!entity.isAlive() || store.assignment(binding.bindingUuid()).phase() != QuestV2EscortStore.Phase.BOUND) {
             return;
@@ -329,15 +400,13 @@ final class QuestV2Escorts {
                                                                   QuestV2EscortBinding binding) {
         QuestV2EscortStore.Assignment assignment = store.assignment(binding.bindingUuid());
         if (assignment != null) return assignment.binding().equals(binding) ? assignment : null;
-        BlockPos position = entity.blockPosition();
-        assignment = new QuestV2EscortStore.Assignment(binding, QuestV2EscortStore.Phase.BOUND, null,
-                entity.level().dimension().location().toString(), position.getX(), position.getY(), position.getZ(),
-                false);
-        try { return store.importBound(assignment) ? store.assignment(binding.bindingUuid()) : null; }
-        catch (IOException failure) {
-            LOGGER.error("event=quest_v2_escort_entity_reconcile_not_saved binding={}",
-                    binding.bindingUuid(), failure); return null;
-        }
+        String reason = store.tombstones(binding) ? "cleanup_tombstone" : "unknown_binding";
+        LOGGER.warn("event=quest_v2_escort_stale_entity_fenced binding={} entity={} reason={}",
+                binding.bindingUuid(), binding.entityUuid(), reason);
+        entity.getNavigation().stop();
+        entity.clearQuestV2EscortBinding(binding.bindingUuid());
+        entity.discard();
+        return null;
     }
 
     /** Bounded periodic pass: it touches only durable rows and entities already loaded by Minecraft. */
@@ -345,6 +414,10 @@ final class QuestV2Escorts {
         for (QuestV2EscortStore.Assignment assignment : store.assignments()) {
             try {
                 if (assignment.phase() == QuestV2EscortStore.Phase.CLAIMED) spawnClaimed(server, assignment);
+                else if (assignment.phase() == QuestV2EscortStore.Phase.BOUND
+                        && escort(server, assignment.binding().entityUuid()) == null) {
+                    spawnClaimed(server, assignment);
+                }
                 else if (assignment.phase().terminal()) cleanupLoaded(server, assignment.binding().bindingUuid());
             } catch (IOException durableFailure) {
                 LOGGER.error("event=quest_v2_escort_maintenance_not_saved binding={}",
@@ -359,6 +432,16 @@ final class QuestV2Escorts {
         if (assignment == null || !assignment.phase().terminal()) return;
         QuestGiverEntity entity = escort(server, assignment.binding().entityUuid());
         if (entity == null) {
+            if (!assignment.entityAdmitted()) {
+                try {
+                    store.markEntityCleanupDone(bindingUuid);
+                    store.completeCleanup(bindingUuid);
+                } catch (IOException failure) {
+                    LOGGER.error("event=quest_v2_escort_pre_spawn_cleanup_not_saved binding={}",
+                            bindingUuid, failure);
+                }
+                return;
+            }
             // Only our persisted cleanup proof distinguishes a prior discard from an unloaded NPC.
             if (assignment.entityCleanupDone()) {
                 try { store.completeCleanup(bindingUuid); }
@@ -392,6 +475,14 @@ final class QuestV2Escorts {
         catch (IOException failure) {
             LOGGER.error("event=quest_v2_escort_cleanup_completion_not_saved binding={}", bindingUuid, failure);
         }
+    }
+
+    private static void discardLoaded(MinecraftServer server, QuestV2EscortBinding binding) {
+        QuestGiverEntity entity = escort(server, binding.entityUuid());
+        if (entity == null || !binding.equals(entity.getQuestV2EscortBinding())) return;
+        entity.getNavigation().stop();
+        entity.clearQuestV2EscortBinding(binding.bindingUuid());
+        entity.discard();
     }
 
     synchronized void drain(MinecraftServer server, UUID playerUuid) {
@@ -453,7 +544,42 @@ final class QuestV2Escorts {
             drain(server, fact.ownerPlayerUuid());
             return;
         }
+        QuestV2EscortStore.PendingState recovery = switch (outcome) {
+            case "already_escorting", "not_found" -> QuestV2EscortStore.PendingState.REFRESH;
+            case "conflict", "evidence_rejected" -> QuestV2EscortStore.PendingState.RECONCILE;
+            case "invalid_request", "invalid_identity", "unsupported_version" ->
+                    QuestV2EscortStore.PendingState.REPAIR;
+            default -> null;
+        };
+        if (recovery != null) {
+            boolean cancelEntity = fact.kind().equals("escort_spawned");
+            try {
+                store.startRecovery(row, recovery, cancelEntity);
+                if (cancelEntity) cleanupLoaded(server, fact.bindingUuid());
+            } catch (IOException failureToSave) {
+                retry(row, "recovery_not_saved");
+                return;
+            }
+            report(fact.ownerPlayerUuid(), fact.bindingUuid(), outcome);
+            if (recovery.recovering()) {
+                try {
+                    host.answered(server, fact.ownerPlayerUuid(), fact.runPublicId());
+                } catch (IOException followupFailure) {
+                    LOGGER.error("event=quest_v2_escort_recovery_refresh_not_saved event_uuid={}",
+                            fact.eventUuid(), followupFailure);
+                }
+            } else {
+                host.message(fact.ownerPlayerUuid(), HELD);
+            }
+            LOGGER.warn("event=quest_v2_escort_fact_recovery event_uuid={} kind={} status={} reason={} action={}",
+                    fact.eventUuid(), fact.kind(), response.status(), outcome, recovery.wire());
+            drain(server, fact.ownerPlayerUuid());
+            return;
+        }
         try {
+            if (response.status() != 200) {
+                throw new IllegalArgumentException("settled escort answer status");
+            }
             host.answered(server, fact.ownerPlayerUuid(), fact.runPublicId());
             store.retire(fact.eventUuid());
             cleanupLoaded(server, fact.bindingUuid());
@@ -515,4 +641,12 @@ final class QuestV2Escorts {
     int pending(UUID playerUuid) { return store.pendingFor(playerUuid); }
     Set<UUID> players() { return store.players(); }
     boolean hasPending(UUID playerUuid) { return store.hasPending(playerUuid); }
+
+    synchronized void worldSaved() {
+        try {
+            store.clearTombstonesAfterWorldSave();
+        } catch (IOException failure) {
+            LOGGER.error("event=quest_v2_escort_tombstones_not_cleared reason=world_save_fence_failed", failure);
+        }
+    }
 }

@@ -10,6 +10,7 @@ import com.seggellion.britannia_mod.quest.network.QuestModels;
 import com.seggellion.britannia_mod.quest.QuestItemMatcher;
 import com.seggellion.britannia_mod.quest.QuestObjectiveWatcher;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Feature;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Loader;
 import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import com.seggellion.britannia_mod.quest.network.QuestServerAPI;
 import com.seggellion.britannia_mod.network.payload.ItemBurnedS2CPayload;
@@ -95,6 +96,8 @@ public class QuestEventHandlers {
 
     @SubscribeEvent
     public static void onQuestV2ServerStopped(ServerStoppedEvent event) {
+        QuestV2Loader loader = QuestV2Runtime.find(event.getServer());
+        if (loader != null) loader.escortWorldSaved();
         QuestV2Runtime.remove(event.getServer());
     }
 

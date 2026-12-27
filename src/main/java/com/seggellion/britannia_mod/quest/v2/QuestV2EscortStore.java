@@ -31,10 +31,14 @@ final class QuestV2EscortStore {
     private static final Logger LOGGER = LogUtils.getLogger();
     static final int MAX_ASSIGNMENTS = 4_096;
     static final int MAX_FACTS = 8_192;
+    static final int MAX_TOMBSTONES = 8_192;
     static final int MAX_FILE_BYTES = 16 * 1024 * 1024;
     static final int MAX_MALFORMED_ANSWERS = 8;
-    private static final Set<String> ROOT_FIELDS = Set.of("assignments", "facts");
+    private static final Set<String> LEGACY_ROOT_FIELDS = Set.of("assignments", "facts");
+    private static final Set<String> ROOT_FIELDS = Set.of("assignments", "facts", "tombstones");
     private static final Set<String> ASSIGNMENT_FIELDS = Set.of("binding", "phase", "spawn_body",
+            "origin_dimension", "origin_x", "origin_y", "origin_z", "entity_cleanup_done", "entity_admitted");
+    private static final Set<String> LEGACY_ASSIGNMENT_FIELDS = Set.of("binding", "phase", "spawn_body",
             "origin_dimension", "origin_x", "origin_y", "origin_z", "entity_cleanup_done");
     private static final Set<String> BINDING_FIELDS = Set.of("run_public_id", "objective_public_id",
             "activation_public_id", "binding_uuid", "entity_uuid", "owner_player_uuid", "giver_public_id",
@@ -62,9 +66,10 @@ final class QuestV2EscortStore {
     }
 
     enum PendingState {
-        QUEUED, SUSPENDED, HELD, SUSPENDED_HELD;
+        QUEUED, SUSPENDED, HELD, SUSPENDED_HELD, REFRESH, RECONCILE, REPAIR;
         boolean suspended() { return this == SUSPENDED || this == SUSPENDED_HELD; }
-        boolean held() { return this == HELD || this == SUSPENDED_HELD; }
+        boolean held() { return this == HELD || this == SUSPENDED_HELD || recovering() || this == REPAIR; }
+        boolean recovering() { return this == REFRESH || this == RECONCILE; }
         PendingState heldState() { return suspended() ? SUSPENDED_HELD : HELD; }
         String wire() { return name().toLowerCase(Locale.ROOT); }
         static PendingState fromWire(String value) {
@@ -75,13 +80,23 @@ final class QuestV2EscortStore {
 
     record Assignment(QuestV2EscortBinding binding, Phase phase, String spawnBody,
                       String originDimension, int originX, int originY, int originZ,
-                      boolean entityCleanupDone) {
+                      boolean entityCleanupDone, boolean entityAdmitted) {
+        Assignment(QuestV2EscortBinding binding, Phase phase, String spawnBody,
+                   String originDimension, int originX, int originY, int originZ,
+                   boolean entityCleanupDone) {
+            this(binding, phase, spawnBody, originDimension, originX, originY, originZ,
+                    entityCleanupDone, phase != Phase.CLAIMED);
+        }
+
         Assignment {
             Objects.requireNonNull(binding, "binding");
             Objects.requireNonNull(phase, "phase");
             QuestV2Models.requireRegistryKey(originDimension);
             if (phase == Phase.CLAIMED && spawnBody == null) {
                 throw new IllegalArgumentException("claimed escort spawn fact");
+            }
+            if (phase == Phase.CLAIMED && entityAdmitted) {
+                throw new IllegalArgumentException("claimed escort cannot be admitted");
             }
             if (spawnBody != null) {
                 Fact spawn = Fact.decode(spawnBody);
@@ -92,11 +107,34 @@ final class QuestV2EscortStore {
         }
         Assignment withPhase(Phase next) {
             return new Assignment(binding, next, spawnBody, originDimension, originX, originY, originZ,
-                    entityCleanupDone);
+                    entityCleanupDone, entityAdmitted);
         }
         Assignment withEntityCleanupDone() {
-            return new Assignment(binding, phase, spawnBody, originDimension, originX, originY, originZ, true);
+            return new Assignment(binding, phase, spawnBody, originDimension, originX, originY, originZ,
+                    true, entityAdmitted);
         }
+        Assignment admitted(Phase next) {
+            return new Assignment(binding, next, spawnBody, originDimension, originX, originY, originZ,
+                    false, true);
+        }
+        Assignment resetClaim() {
+            return new Assignment(binding, Phase.CLAIMED, spawnBody, originDimension, originX, originY, originZ,
+                    false, false);
+        }
+        Assignment at(String dimension, BlockPos position) {
+            return new Assignment(binding, phase, spawnBody, dimension, position.getX(), position.getY(),
+                    position.getZ(), entityCleanupDone, entityAdmitted);
+        }
+        Assignment authoritative(QuestV2EscortBinding replacement, Phase next) {
+            String retainedSpawn = binding.equals(replacement) ? spawnBody : null;
+            boolean retainedCleanup = binding.equals(replacement) && next.terminal() && entityCleanupDone;
+            return new Assignment(replacement, next, retainedSpawn, originDimension, originX, originY, originZ,
+                    retainedCleanup, next != Phase.CLAIMED);
+        }
+    }
+
+    record Tombstone(QuestV2EscortBinding binding) {
+        Tombstone { Objects.requireNonNull(binding, "binding"); }
     }
 
     /** The closed common carrier plus the identity needed for queue ordering. */
@@ -262,6 +300,17 @@ final class QuestV2EscortStore {
             return new Pending(fact, afterFailure(now).attempts(), malformedAnswers,
                     now + QuestActionBackoff.MAX_DELAY_MILLIS, PendingState.SUSPENDED);
         }
+        Pending recovery(PendingState recovery) {
+            if (!recovery.recovering() && recovery != PendingState.REPAIR) {
+                throw new IllegalArgumentException("escort recovery state");
+            }
+            int failures = attempts == Integer.MAX_VALUE ? attempts : attempts + 1;
+            return new Pending(fact, failures, 0, 0L, recovery);
+        }
+        Pending queuedAfterRecovery(long now) {
+            Pending later = afterFailure(now);
+            return new Pending(fact, later.attempts(), 0, later.nextAttemptEpochMillis(), PendingState.QUEUED);
+        }
         Pending dueNow() { return new Pending(fact, attempts, malformedAnswers, 0L, state); }
     }
 
@@ -271,6 +320,7 @@ final class QuestV2EscortStore {
     private final QuestV2DurablePaths.Operations pathOperations;
     private Map<UUID, Assignment> assignments = new LinkedHashMap<>();
     private Map<UUID, Pending> facts = new LinkedHashMap<>();
+    private Map<UUID, Tombstone> tombstones = new LinkedHashMap<>();
     private boolean readOnly;
 
     QuestV2EscortStore(Path directory, boolean createDirectories,
@@ -301,19 +351,18 @@ final class QuestV2EscortStore {
                 && value.binding().ownerPlayerUuid().equals(assignment.binding().ownerPlayerUuid()));
         if (occupied) return false;
         Map<UUID, Assignment> replacement = new LinkedHashMap<>(assignments);
-        replacement.put(assignment.binding().bindingUuid(), assignment.withPhase(Phase.BOUND));
+        replacement.put(assignment.binding().bindingUuid(), assignment.admitted(Phase.BOUND));
         persist(replacement, facts); assignments = replacement; return true;
     }
 
     synchronized boolean markBound(UUID bindingUuid) throws IOException {
         Assignment current = assignments.get(bindingUuid);
         if (current == null || current.phase().terminal()) return false;
-        // EntityJoinLevelEvent may bind and settle the spawn fact before the outer addFreshEntity
-        // call returns. A repeated bind is confirmation, never authority to recreate a retired fact.
+        // A repeated bind is confirmation, never authority to recreate a retired fact.
         if (current.phase() == Phase.BOUND) return true;
         Fact spawn = current.spawnBody() == null ? null : Fact.decode(current.spawnBody());
         Map<UUID, Assignment> nextAssignments = new LinkedHashMap<>(assignments);
-        nextAssignments.put(bindingUuid, current.withPhase(Phase.BOUND));
+        nextAssignments.put(bindingUuid, current.admitted(Phase.BOUND));
         Map<UUID, Pending> nextFacts = new LinkedHashMap<>(facts);
         if (spawn != null && !nextFacts.containsKey(spawn.eventUuid())) {
             if (nextFacts.size() + quarantinedFacts.size() >= MAX_FACTS) return false;
@@ -381,12 +430,102 @@ final class QuestV2EscortStore {
         persist(assignments, replacement); facts = replacement;
     }
 
+    synchronized void startRecovery(Pending pending, PendingState recovery, boolean cancelEntity)
+            throws IOException {
+        Pending currentFact = facts.get(pending.fact().eventUuid());
+        if (currentFact == null || !currentFact.fact().equals(pending.fact())) return;
+        Assignment current = assignments.get(pending.fact().bindingUuid());
+        Map<UUID, Assignment> nextAssignments = new LinkedHashMap<>(assignments);
+        if (cancelEntity && current != null && !current.phase().terminal()) {
+            nextAssignments.put(current.binding().bindingUuid(), current.withPhase(Phase.CANCELLED));
+        }
+        Map<UUID, Pending> nextFacts = new LinkedHashMap<>(facts);
+        nextFacts.put(pending.fact().eventUuid(), pending.recovery(recovery));
+        persist(nextAssignments, nextFacts);
+        assignments = nextAssignments;
+        facts = nextFacts;
+    }
+
+    synchronized List<Pending> recoveriesForRun(UUID runPublicId) {
+        return facts.values().stream().filter(row -> row.state().recovering()
+                && row.fact().runPublicId().equals(runPublicId)).toList();
+    }
+
+    /** The refreshed requirements no longer carry this binding, so its refused fact is obsolete. */
+    synchronized void resolveRecoveryAbsent(UUID eventUuid) throws IOException {
+        Pending pending = facts.get(eventUuid);
+        if (pending == null || !pending.state().recovering()) return;
+        Map<UUID, Assignment> nextAssignments = new LinkedHashMap<>(assignments);
+        Assignment current = nextAssignments.get(pending.fact().bindingUuid());
+        if (current != null && !current.phase().terminal()) {
+            nextAssignments.put(current.binding().bindingUuid(), current.withPhase(Phase.CANCELLED));
+        }
+        Map<UUID, Pending> nextFacts = new LinkedHashMap<>(facts);
+        nextFacts.remove(eventUuid);
+        persist(nextAssignments, nextFacts);
+        assignments = nextAssignments;
+        facts = nextFacts;
+    }
+
+    /** A refreshed pending assignment authorizes retrying the same durable spawn identity. */
+    synchronized void retrySpawnRecovery(UUID eventUuid, long now) throws IOException {
+        Pending pending = facts.get(eventUuid);
+        Assignment current = pending == null ? null : assignments.get(pending.fact().bindingUuid());
+        if (pending == null || !pending.state().recovering() || current == null
+                || !pending.fact().kind().equals("escort_spawned") || current.spawnBody() == null) return;
+        Map<UUID, Assignment> nextAssignments = new LinkedHashMap<>(assignments);
+        nextAssignments.put(current.binding().bindingUuid(), current.resetClaim());
+        Map<UUID, Pending> nextFacts = new LinkedHashMap<>(facts);
+        nextFacts.put(eventUuid, pending.queuedAfterRecovery(now));
+        persist(nextAssignments, nextFacts);
+        assignments = nextAssignments;
+        facts = nextFacts;
+    }
+
+    /**
+     * Replaces a refused local view with the assignment returned by the authoritative refresh.
+     * Any different entity that was already admitted receives a tombstone in the same atomic write.
+     */
+    synchronized void resolveRecovery(UUID eventUuid, QuestV2EscortBinding authoritative, Phase phase)
+            throws IOException {
+        Pending pending = facts.get(eventUuid);
+        Assignment current = pending == null ? null : assignments.get(pending.fact().bindingUuid());
+        if (pending == null || !pending.state().recovering() || current == null || phase == Phase.CLAIMED) return;
+        Map<UUID, Assignment> nextAssignments = new LinkedHashMap<>(assignments);
+        nextAssignments.put(authoritative.bindingUuid(), current.authoritative(authoritative, phase));
+        Map<UUID, Pending> nextFacts = new LinkedHashMap<>(facts);
+        nextFacts.remove(eventUuid);
+        Map<UUID, Tombstone> nextTombstones = new LinkedHashMap<>(tombstones);
+        if (current.entityAdmitted() && !current.binding().entityUuid().equals(authoritative.entityUuid())) {
+            if (nextTombstones.size() >= MAX_TOMBSTONES
+                    && !nextTombstones.containsKey(current.binding().entityUuid())) {
+                throw new IOException("v2 escort tombstone store is full");
+            }
+            nextTombstones.put(current.binding().entityUuid(), new Tombstone(current.binding()));
+        }
+        persist(nextAssignments, nextFacts, nextTombstones);
+        assignments = nextAssignments;
+        facts = nextFacts;
+        tombstones = nextTombstones;
+    }
+
     synchronized void completeCleanup(UUID bindingUuid) throws IOException {
         Assignment assignment = assignments.get(bindingUuid);
         if (assignment == null || !assignment.phase().terminal() || !assignment.entityCleanupDone()
                 || facts.values().stream().anyMatch(row -> row.fact().bindingUuid().equals(bindingUuid))) return;
         Map<UUID, Assignment> replacement = new LinkedHashMap<>(assignments);
-        replacement.remove(bindingUuid); persist(replacement, facts); assignments = replacement;
+        replacement.remove(bindingUuid);
+        Map<UUID, Tombstone> nextTombstones = new LinkedHashMap<>(tombstones);
+        if (assignment.entityAdmitted()) {
+            if (nextTombstones.size() >= MAX_TOMBSTONES
+                    && !nextTombstones.containsKey(assignment.binding().entityUuid())) {
+                throw new IOException("v2 escort tombstone store is full");
+            }
+            nextTombstones.put(assignment.binding().entityUuid(), new Tombstone(assignment.binding()));
+        }
+        persist(replacement, facts, nextTombstones);
+        assignments = replacement;
+        tombstones = nextTombstones;
     }
 
     synchronized void markEntityCleanupDone(UUID bindingUuid) throws IOException {
@@ -398,6 +537,11 @@ final class QuestV2EscortStore {
     }
 
     synchronized Assignment assignment(UUID bindingUuid) { return assignments.get(bindingUuid); }
+    synchronized boolean tombstones(QuestV2EscortBinding binding) {
+        Tombstone tombstone = tombstones.get(binding.entityUuid());
+        return tombstone != null && tombstone.binding().equals(binding);
+    }
+    synchronized int tombstoneCount() { return tombstones.size(); }
     synchronized List<Assignment> assignments() { return List.copyOf(assignments.values()); }
     synchronized List<Assignment> forRun(UUID runPublicId) {
         return assignments.values().stream().filter(value -> value.binding().runPublicId().equals(runPublicId)).toList();
@@ -408,11 +552,34 @@ final class QuestV2EscortStore {
     synchronized int pendingFor(UUID playerUuid) {
         return (int) facts.values().stream().filter(value -> value.fact().ownerPlayerUuid().equals(playerUuid)).count();
     }
+    synchronized Pending pending(UUID eventUuid) { return facts.get(eventUuid); }
     synchronized Set<UUID> players() {
         Set<UUID> result = new HashSet<>();
         assignments.values().forEach(value -> result.add(value.binding().ownerPlayerUuid()));
         facts.values().forEach(value -> result.add(value.fact().ownerPlayerUuid()));
         return Set.copyOf(result);
+    }
+
+    synchronized void recordLoadedPosition(QuestV2EscortBinding binding, String dimension, BlockPos position)
+            throws IOException {
+        Assignment current = assignments.get(binding.bindingUuid());
+        if (current == null || !current.binding().equals(binding) || current.phase().terminal()) return;
+        boolean sameChunk = current.originDimension().equals(dimension)
+                && current.originX() >> 4 == position.getX() >> 4
+                && current.originZ() >> 4 == position.getZ() >> 4;
+        if (sameChunk) return;
+        Map<UUID, Assignment> replacement = new LinkedHashMap<>(assignments);
+        replacement.put(binding.bindingUuid(), current.at(dimension, position));
+        persist(replacement, facts);
+        assignments = replacement;
+    }
+
+    /** Called only after Minecraft has completed a clean world save and shutdown. */
+    synchronized void clearTombstonesAfterWorldSave() throws IOException {
+        if (tombstones.isEmpty()) return;
+        Map<UUID, Tombstone> replacement = new LinkedHashMap<>();
+        persist(assignments, facts, replacement);
+        tombstones = replacement;
     }
     synchronized boolean hasPending(UUID playerUuid) { return pendingFor(playerUuid) > 0; }
     synchronized void makeDue(UUID playerUuid) {
@@ -439,15 +606,18 @@ final class QuestV2EscortStore {
         JsonObject root;
         try {
             JsonElement parsed = QuestV2StrictJson.read(QuestV2DurablePaths.readAllBytes(file, pathOperations));
-            if (!parsed.isJsonObject() || !parsed.getAsJsonObject().keySet().equals(ROOT_FIELDS)) {
+            if (!parsed.isJsonObject() || !Set.of(ROOT_FIELDS, LEGACY_ROOT_FIELDS)
+                    .contains(parsed.getAsJsonObject().keySet())) {
                 throw new IllegalArgumentException("escort store root");
             }
             root = parsed.getAsJsonObject();
         } catch (RuntimeException malformed) { refuseFile("malformed_root", malformed); return; }
         JsonArray savedAssignments = root.getAsJsonArray("assignments");
         JsonArray savedFacts = root.getAsJsonArray("facts");
+        JsonArray savedTombstones = root.has("tombstones") ? root.getAsJsonArray("tombstones") : new JsonArray();
         if (savedAssignments == null || savedFacts == null || savedAssignments.size() > MAX_ASSIGNMENTS
-                || savedFacts.size() > MAX_FACTS) { refuseFile("over_row_limit", null); return; }
+                || savedFacts.size() > MAX_FACTS || savedTombstones == null
+                || savedTombstones.size() > MAX_TOMBSTONES) { refuseFile("over_row_limit", null); return; }
         for (int index = 0; index < savedAssignments.size(); index++) {
             JsonElement row = savedAssignments.get(index);
             try {
@@ -479,14 +649,39 @@ final class QuestV2EscortStore {
                 LOGGER.error("event=quest_v2_escort_fact_quarantined file={} index={}", file, index, malformed);
             }
         }
+        for (int index = 0; index < savedTombstones.size(); index++) {
+            JsonElement row = savedTombstones.get(index);
+            try {
+                if (!row.isJsonObject()) throw new IllegalArgumentException("escort tombstone");
+                QuestV2EscortBinding binding = readBinding(row.getAsJsonObject());
+                if (tombstones.putIfAbsent(binding.entityUuid(), new Tombstone(binding)) != null) {
+                    throw new IllegalArgumentException("duplicate escort tombstone");
+                }
+            } catch (RuntimeException malformed) {
+                refuseFile("malformed_tombstone", malformed);
+                return;
+            }
+        }
     }
 
     private Assignment readAssignment(JsonElement value) {
-        if (!value.isJsonObject() || !value.getAsJsonObject().keySet().equals(ASSIGNMENT_FIELDS)) {
+        if (!value.isJsonObject() || !Set.of(ASSIGNMENT_FIELDS, LEGACY_ASSIGNMENT_FIELDS)
+                .contains(value.getAsJsonObject().keySet())) {
             throw new IllegalArgumentException("escort assignment row");
         }
         JsonObject row = value.getAsJsonObject();
         JsonObject binding = row.getAsJsonObject("binding");
+        QuestV2EscortBinding decoded = readBinding(binding);
+        String spawnBody = row.get("spawn_body").isJsonNull() ? null : text(row, "spawn_body");
+        Phase phase = Phase.fromWire(text(row, "phase"));
+        boolean admitted = row.has("entity_admitted") ? bool(row, "entity_admitted") : phase != Phase.CLAIMED;
+        return new Assignment(decoded, phase, spawnBody,
+                text(row, "origin_dimension"), QuestV2Protocol.integer(row, "origin_x"),
+                QuestV2Protocol.integer(row, "origin_y"), QuestV2Protocol.integer(row, "origin_z"),
+                bool(row, "entity_cleanup_done"), admitted);
+    }
+
+    private QuestV2EscortBinding readBinding(JsonObject binding) {
         if (binding == null || !binding.keySet().equals(BINDING_FIELDS)) throw new IllegalArgumentException("binding");
         JsonObject destination = binding.getAsJsonObject("destination_binding");
         if (destination == null || !destination.keySet().equals(DESTINATION_FIELDS)) {
@@ -503,17 +698,12 @@ final class QuestV2EscortStore {
             positions.add(new QuestV2Models.DestinationBlock(QuestV2Protocol.integer(block, "x"),
                     QuestV2Protocol.integer(block, "y"), QuestV2Protocol.integer(block, "z")));
         }
-        QuestV2EscortBinding decoded = new QuestV2EscortBinding(id(binding, "run_public_id"),
+        return new QuestV2EscortBinding(id(binding, "run_public_id"),
                 id(binding, "objective_public_id"), id(binding, "activation_public_id"),
                 id(binding, "binding_uuid"), id(binding, "entity_uuid"), id(binding, "owner_player_uuid"),
                 id(binding, "giver_public_id"), text(binding, "destination_key"),
                 new QuestV2Models.DestinationBinding(text(destination, "dimension_key"), positions,
                         number(destination, "player_radius"), number(destination, "escort_radius")));
-        String spawnBody = row.get("spawn_body").isJsonNull() ? null : text(row, "spawn_body");
-        return new Assignment(decoded, Phase.fromWire(text(row, "phase")), spawnBody,
-                text(row, "origin_dimension"), QuestV2Protocol.integer(row, "origin_x"),
-                QuestV2Protocol.integer(row, "origin_y"), QuestV2Protocol.integer(row, "origin_z"),
-                bool(row, "entity_cleanup_done"));
     }
 
     private Pending readPending(JsonElement value) {
@@ -529,6 +719,11 @@ final class QuestV2EscortStore {
 
     private void persist(Map<UUID, Assignment> assignmentSnapshot, Map<UUID, Pending> factSnapshot)
             throws IOException {
+        persist(assignmentSnapshot, factSnapshot, tombstones);
+    }
+
+    private void persist(Map<UUID, Assignment> assignmentSnapshot, Map<UUID, Pending> factSnapshot,
+                         Map<UUID, Tombstone> tombstoneSnapshot) throws IOException {
         if (readOnly) throw new IOException("v2 escort store is unreadable and was left untouched");
         JsonObject root = new JsonObject();
         JsonArray assignmentRows = new JsonArray();
@@ -537,14 +732,26 @@ final class QuestV2EscortStore {
         JsonArray factRows = new JsonArray();
         factSnapshot.values().forEach(value -> factRows.add(writePending(value)));
         quarantinedFacts.forEach(factRows::add);
+        JsonArray tombstoneRows = new JsonArray();
+        tombstoneSnapshot.values().forEach(value -> tombstoneRows.add(writeBinding(value.binding())));
         root.add("assignments", assignmentRows); root.add("facts", factRows);
+        root.add("tombstones", tombstoneRows);
         byte[] bytes = root.toString().getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_FILE_BYTES) throw new IOException("v2 escort store is over its size limit");
         QuestV2AtomicFile.replace(file, bytes);
     }
 
     private static JsonObject writeAssignment(Assignment value) {
-        QuestV2EscortBinding binding = value.binding();
+        JsonObject encoded = writeBinding(value.binding());
+        JsonObject row = new JsonObject(); row.add("binding", encoded); row.addProperty("phase", value.phase().wire());
+        row.add("spawn_body", value.spawnBody() == null ? JsonNull.INSTANCE : new JsonPrimitive(value.spawnBody()));
+        row.addProperty("origin_dimension", value.originDimension()); row.addProperty("origin_x", value.originX());
+        row.addProperty("origin_y", value.originY()); row.addProperty("origin_z", value.originZ());
+        row.addProperty("entity_cleanup_done", value.entityCleanupDone());
+        row.addProperty("entity_admitted", value.entityAdmitted()); return row;
+    }
+
+    private static JsonObject writeBinding(QuestV2EscortBinding binding) {
         JsonObject encoded = new JsonObject();
         encoded.addProperty("run_public_id", binding.runPublicId().toString());
         encoded.addProperty("objective_public_id", binding.objectivePublicId().toString());
@@ -565,11 +772,7 @@ final class QuestV2EscortStore {
         destination.addProperty("player_radius", binding.destinationBinding().playerRadius());
         destination.addProperty("escort_radius", binding.destinationBinding().escortRadius());
         encoded.add("destination_binding", destination);
-        JsonObject row = new JsonObject(); row.add("binding", encoded); row.addProperty("phase", value.phase().wire());
-        row.add("spawn_body", value.spawnBody() == null ? JsonNull.INSTANCE : new JsonPrimitive(value.spawnBody()));
-        row.addProperty("origin_dimension", value.originDimension()); row.addProperty("origin_x", value.originX());
-        row.addProperty("origin_y", value.originY()); row.addProperty("origin_z", value.originZ());
-        row.addProperty("entity_cleanup_done", value.entityCleanupDone()); return row;
+        return encoded;
     }
 
     private static JsonObject writePending(Pending value) {

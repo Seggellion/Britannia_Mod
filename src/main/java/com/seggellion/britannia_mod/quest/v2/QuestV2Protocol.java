@@ -372,7 +372,7 @@ public final class QuestV2Protocol {
         return result;
     }
 
-    /** v2-r7 extends 422 with evidence_rejected for kills only; the action answer set is unchanged. */
+    /** v2-r7 extends 422 with evidence_rejected for kill and escort observations. */
     static String killAnswer(QuestV2KillOutbox.Kill kill, int status, byte[] body) {
         if (status == 401 && invalidSignature(object(body, "authentication refusal"))) return "invalid_signature";
         return status == 200
@@ -406,7 +406,7 @@ public final class QuestV2Protocol {
 
     /**
      * Rails' shared signature check answers with its own envelope, not {@code {"error":"unauthorized"}}.
-     * Only kills read it, because only their queue keeps the row after an authentication refusal.
+     * Kill and escort queues both read it and retain the durable row after authentication refusal.
      */
     private static boolean invalidSignature(JsonObject response) {
         if (!response.keySet().equals(Set.of("success", "error", "message"))) return false;

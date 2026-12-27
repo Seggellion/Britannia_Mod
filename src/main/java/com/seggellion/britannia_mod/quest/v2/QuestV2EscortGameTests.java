@@ -7,6 +7,7 @@ import com.seggellion.britannia_mod.entity.QuestGiverEntity;
 import com.seggellion.britannia_mod.registry.EntityRegistry;
 import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver.Endpoint;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -15,6 +16,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -42,32 +46,118 @@ public final class QuestV2EscortGameTests {
     @GameTest(template = TEMPLATE, batch = "quest_v2_escort_crash_windows", timeoutTicks = 300)
     public static void claimSpawnAndTerminalCrashWindowsKeepCausalFacts(GameTestHelper helper) {
         run(helper, scenario -> {
-            QuestV2EscortStore store = scenario.loader.escortStoreForGameTesting();
-            QuestV2EscortBinding binding = scenario.binding(UUID.randomUUID(), UUID.randomUUID(),
-                    UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
-            QuestV2EscortStore.Fact spawned = QuestV2EscortStore.Fact.spawned(binding,
-                    UUID.randomUUID(), UUID.randomUUID(), "2026-12-15T14:01:00Z");
-            QuestV2EscortStore.Assignment claim = new QuestV2EscortStore.Assignment(binding,
-                    QuestV2EscortStore.Phase.CLAIMED, spawned.body(), "minecraft:overworld", 0, 64, 0, false);
+            ServerPlayer player = scenario.player(new BlockPos(1, 1, 1));
+            UUID route = UUID.randomUUID();
+            scenario.giver(route, new BlockPos(3, 1, 1));
+            Assignment request = scenario.request(player, route, new BlockPos(8, 1, 1));
+            check(scenario.observations.isEmpty(), "negative control: this test inherited an observation");
+            scenario.install(request);
+            scenario.await(() -> scenario.loader.pendingEscortFacts(player.getUUID()) == 0,
+                    "the admitted spawn fact", () -> {
+                        QuestGiverEntity first = scenario.escort(request.binding());
+                        check(first != null && scenario.store().assignment(request.binding()).phase()
+                                        == QuestV2EscortStore.Phase.BOUND,
+                                "the initial entity was not physically bound");
+                        first.discard(); // crash rollback: the durable BOUND row survives, entity NBT does not.
+                        scenario.restartLoader();
+                        check(scenario.escort(request.binding()) == null,
+                                "negative control: the discarded entity survived restart simulation");
+                        scenario.manager().maintain(scenario.server);
+                        QuestGiverEntity recovered = scenario.escort(request.binding());
+                        check(recovered != null && recovered != first
+                                        && request.binding().equals(recovered.getQuestV2EscortBinding().bindingUuid()),
+                                "the restarted loader did not recover the BOUND entity");
+                        scenario.manager().died(scenario.server, recovered);
+                        scenario.await(() -> scenario.loader.pendingEscortFacts(player.getUUID()) == 0,
+                                "the recovered terminal fact", () -> {
+                                    check(recovered.isRemoved(), "the recovered terminal entity was not cleaned");
+                                    check(scenario.store().assignment(request.binding()) == null
+                                                    && scenario.store().tombstoneCount() == 1,
+                                            "cleanup did not leave its durable stale-NBT fence");
+                                    check(scenario.observationKinds().equals(
+                                                    List.of("escort_spawned", "escort_died")),
+                                            "the restarted lifecycle lost causal observation order");
+                                    scenario.succeed();
+                                });
+                    });
+        });
+    }
 
-            check(store.pendingFor(binding.ownerPlayerUuid()) == 0, "negative control: a claim was already sendable");
-            check(store.claim(claim), "the durable claim was refused");
-            store = scenario.reloadStore();
-            check(store.assignment(binding.bindingUuid()).phase() == QuestV2EscortStore.Phase.CLAIMED,
-                    "a claim did not survive restart");
-            check(store.markBound(binding.bindingUuid()), "the spawned transition was refused");
-            QuestV2Models.DestinationBlock pinned = binding.destinationBinding().blockPositions().getFirst();
-            QuestV2EscortStore.Fact arrived = QuestV2EscortStore.Fact.arrived(binding,
-                    UUID.randomUUID(), UUID.randomUUID(), "2026-12-15T14:02:00Z",
-                    new BlockPos(pinned.x(), pinned.y(), pinned.z()), Vec3.ZERO, Vec3.ZERO);
-            check(store.captureTerminal(binding.bindingUuid(), QuestV2EscortStore.Phase.ARRIVED, arrived),
-                    "the terminal transition was refused");
-            store = scenario.reloadStore();
-            check(store.pendingFor(binding.ownerPlayerUuid()) == 2,
-                    "the two durable facts did not survive restart");
-            check("escort_spawned".equals(store.nextDue(binding.ownerPlayerUuid(), 0L).fact().kind()),
-                    "the terminal fact overtook its spawn predecessor");
-            scenario.succeed();
+    @GameTest(template = TEMPLATE, batch = "quest_v2_escort_stale_nbt_restart", timeoutTicks = 400)
+    public static void staleEntityNbtCannotResurrectAfterCleanupRestart(GameTestHelper helper) {
+        run(helper, scenario -> {
+            ServerPlayer player = scenario.player(new BlockPos(1, 1, 1));
+            UUID route = UUID.randomUUID();
+            scenario.giver(route, new BlockPos(3, 1, 1));
+            Assignment request = scenario.request(player, route, new BlockPos(8, 1, 1));
+            check(scenario.observations.isEmpty(), "negative control: this test inherited an observation");
+            scenario.install(request);
+            scenario.await(() -> scenario.loader.pendingEscortFacts(player.getUUID()) == 0,
+                    "the spawn fact", () -> {
+                        QuestGiverEntity escort = scenario.escort(request.binding());
+                        CompoundTag staleNbt = escort.saveWithoutId(new CompoundTag());
+                        scenario.manager().died(scenario.server, escort);
+                        scenario.await(() -> scenario.loader.pendingEscortFacts(player.getUUID()) == 0,
+                                "the death fact", () -> {
+                                    check(scenario.store().assignment(request.binding()) == null
+                                                    && scenario.store().tombstoneCount() == 1,
+                                            "negative control: cleanup had no tombstone");
+                                    scenario.restartLoader();
+                                    QuestGiverEntity stale = scenario.restore(staleNbt);
+                                    scenario.add(stale);
+                                    scenario.manager().joined(scenario.server, stale);
+                                    check(stale.isRemoved(), "stale entity NBT was re-admitted after restart");
+                                    check(scenario.store().assignment(request.binding()) == null
+                                                    && scenario.store().tombstoneCount() == 1,
+                                            "stale NBT resurrected or consumed the cleanup fence");
+                                    scenario.succeed();
+                                });
+                    });
+        });
+    }
+
+    @GameTest(template = TEMPLATE, batch = "quest_v2_escort_admission_veto", timeoutTicks = 400)
+    public static void cancelledEntityAdmissionCannotPublishSpawn(GameTestHelper helper) {
+        run(helper, scenario -> {
+            ServerPlayer player = scenario.player(new BlockPos(1, 1, 1));
+            UUID route = UUID.randomUUID();
+            scenario.giver(route, new BlockPos(3, 1, 1));
+            Assignment request = scenario.request(player, route, new BlockPos(8, 1, 1));
+            class Veto {
+                @SubscribeEvent(priority = EventPriority.LOWEST)
+                public void join(EntityJoinLevelEvent event) {
+                    if (event.getLevel() == helper.getLevel()
+                            && event.getEntity() instanceof QuestGiverEntity entity
+                            && entity.getQuestV2EscortBinding() != null) event.setCanceled(true);
+                }
+            }
+            Veto veto = new Veto();
+            NeoForge.EVENT_BUS.register(veto);
+            try {
+                check(scenario.observations.isEmpty(), "negative control: this test inherited an observation");
+                scenario.install(request);
+                QuestV2EscortStore.Assignment claim = scenario.store().assignment(request.binding());
+                check(claim != null && claim.phase() == QuestV2EscortStore.Phase.CLAIMED
+                                && scenario.loader.pendingEscortFacts(player.getUUID()) == 0,
+                        "a cancelled admission bound or published its spawn");
+                check(scenario.escort(request.binding()) == null,
+                        "a cancelled entity admission left a physical escort");
+                scenario.restartLoader();
+                check(scenario.store().assignment(request.binding()).phase()
+                                == QuestV2EscortStore.Phase.CLAIMED,
+                        "the pre-admission claim did not survive loader restart");
+            } finally {
+                NeoForge.EVENT_BUS.unregister(veto);
+            }
+            scenario.manager().maintain(scenario.server);
+            check(scenario.escort(request.binding()) != null
+                            && scenario.store().assignment(request.binding()).phase()
+                            == QuestV2EscortStore.Phase.BOUND,
+                    "the durable claim did not recover after the veto was removed");
+            check(scenario.observationKinds().equals(List.of("escort_spawned")),
+                    "the successful admission did not publish exactly one spawn");
+            scenario.await(() -> scenario.loader.pendingEscortFacts(player.getUUID()) == 0,
+                    "the recovered spawn fact", scenario::succeed);
         });
     }
 
@@ -290,6 +380,10 @@ public final class QuestV2EscortGameTests {
 
             QuestV2EscortBinding replacement = scenario.binding(UUID.randomUUID(), UUID.randomUUID(),
                     UUID.randomUUID(), UUID.randomUUID(), entityUuid, UUID.randomUUID());
+            check(store.importBound(new QuestV2EscortStore.Assignment(replacement,
+                            QuestV2EscortStore.Phase.BOUND, null,
+                            helper.getLevel().dimension().location().toString(), 4, 1, 1, false)),
+                    "the replacement assignment was not durable");
             QuestGiverEntity entity = scenario.unmappedEntity(entityUuid, new BlockPos(4, 1, 1));
             entity.setQuestV2EscortBinding(replacement);
             scenario.add(entity);
@@ -330,7 +424,8 @@ public final class QuestV2EscortGameTests {
         final MinecraftServer server;
         final Path durable;
         final QuestV2Loader prior;
-        final QuestV2Loader loader;
+        final QuestV2Client client;
+        QuestV2Loader loader;
         final List<String> observations = new ArrayList<>();
         final List<ServerPlayer> players = new ArrayList<>();
         final List<Entity> entities = new ArrayList<>();
@@ -340,9 +435,8 @@ public final class QuestV2EscortGameTests {
             this.helper = helper; this.server = helper.getLevel().getServer();
             this.durable = Files.createTempDirectory("quest-v2-escort-");
             this.prior = QuestV2Runtime.find(server);
-            QuestV2Client client = new QuestV2Client(this::exchange);
-            this.loader = QuestV2Loader.forGameTesting(durable, client, new SilentSink(),
-                    (pending, status, reason) -> {}, Set.of(), QuestV2Feature.ServerState.ENABLED, true);
+            this.client = new QuestV2Client(this::exchange);
+            this.loader = newLoader();
             QuestV2Runtime.installForGameTesting(server, loader);
         }
 
@@ -357,6 +451,16 @@ public final class QuestV2EscortGameTests {
         QuestV2EscortStore reloadStore() throws IOException {
             return new QuestV2EscortStore(durable.resolve("escorts"), true,
                     QuestV2DurablePaths.realOperations());
+        }
+
+        void restartLoader() throws IOException {
+            loader = newLoader();
+            QuestV2Runtime.installForGameTesting(server, loader);
+        }
+
+        private QuestV2Loader newLoader() throws IOException {
+            return QuestV2Loader.forGameTesting(durable, client, new SilentSink(),
+                    (pending, status, reason) -> {}, Set.of(), QuestV2Feature.ServerState.ENABLED, true);
         }
 
         ServerPlayer player(BlockPos relative) {
@@ -374,6 +478,15 @@ public final class QuestV2EscortGameTests {
             if (entity == null) throw new GameTestAssertException("quest giver factory returned null");
             entity.setUUID(entityUuid); entity.setNoAi(true); entity.setNoGravity(true);
             move(entity, helper.absolutePos(relative)); return entity;
+        }
+
+        QuestGiverEntity restore(CompoundTag tag) {
+            QuestGiverEntity entity = EntityRegistry.QUEST_GIVER.get().create(helper.getLevel());
+            if (entity == null) throw new GameTestAssertException("quest giver factory returned null");
+            entity.load(tag);
+            entity.setNoAi(true);
+            entity.setNoGravity(true);
+            return entity;
         }
 
         void add(QuestGiverEntity entity) {
