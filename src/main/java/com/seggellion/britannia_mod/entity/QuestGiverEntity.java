@@ -12,6 +12,8 @@ import net.minecraft.network.chat.Style;
 import com.seggellion.britannia_mod.entity.ai.EscortPlayerGoal;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.UUID;
+
 // FATAL CLIENT IMPORTS HAVE BEEN REMOVED
 
 public class QuestGiverEntity extends CitizenEntity {
@@ -54,6 +56,7 @@ public class QuestGiverEntity extends CitizenEntity {
     private static final String DEFAULT_ROLE_TITLE = "Wanderer";
 
     private boolean reportedLegacyIdentity;
+    private com.seggellion.britannia_mod.quest.v2.QuestV2EscortBinding questV2EscortBinding;
 
     public QuestGiverEntity(EntityType<? extends QuestGiverEntity> type, Level level) {
         super(type, level);
@@ -71,6 +74,10 @@ public class QuestGiverEntity extends CitizenEntity {
         super.addAdditionalSaveData(tag);
         tag.putString("questGiverApiId", getQuestGiverApiId());
         tag.putString("questGiverDirections", getLocalDirections());
+        if (questV2EscortBinding != null) {
+            tag.put(com.seggellion.britannia_mod.quest.v2.QuestV2EscortBinding.NBT_KEY,
+                    questV2EscortBinding.toNbt());
+        }
     }
 
     @Override
@@ -81,6 +88,48 @@ public class QuestGiverEntity extends CitizenEntity {
         }
         if (tag.contains("questGiverDirections")) {
             setLocalDirections(tag.getString("questGiverDirections"));
+        }
+        questV2EscortBinding = null;
+        if (tag.contains(com.seggellion.britannia_mod.quest.v2.QuestV2EscortBinding.NBT_KEY,
+                net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+            try {
+                var binding = com.seggellion.britannia_mod.quest.v2.QuestV2EscortBinding.fromNbt(
+                        tag.getCompound(com.seggellion.britannia_mod.quest.v2.QuestV2EscortBinding.NBT_KEY));
+                if (binding.entityUuid().equals(getUUID())) questV2EscortBinding = binding;
+                else LOGGER.error("event=quest_v2_escort_binding_quarantined entity={} reason=entity_uuid_mismatch",
+                        getStringUUID());
+            } catch (RuntimeException malformed) {
+                LOGGER.error("event=quest_v2_escort_binding_quarantined entity={} reason=malformed_binding",
+                        getStringUUID(), malformed);
+            }
+        }
+    }
+
+    public com.seggellion.britannia_mod.quest.v2.QuestV2EscortBinding getQuestV2EscortBinding() {
+        return questV2EscortBinding;
+    }
+
+    public void setQuestV2EscortBinding(
+            com.seggellion.britannia_mod.quest.v2.QuestV2EscortBinding binding) {
+        if (binding != null && !binding.entityUuid().equals(getUUID())) {
+            throw new IllegalArgumentException("escort binding entity UUID");
+        }
+        questV2EscortBinding = binding;
+        if (binding != null) setPersistenceRequired();
+    }
+
+    public void clearQuestV2EscortBinding(UUID expectedBinding) {
+        if (questV2EscortBinding != null && questV2EscortBinding.bindingUuid().equals(expectedBinding)) {
+            questV2EscortBinding = null;
+        }
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (!level().isClientSide() && questV2EscortBinding != null && getServer() != null) {
+            var loader = com.seggellion.britannia_mod.quest.v2.QuestV2Runtime.find(getServer());
+            if (loader != null) loader.escortTick(this);
         }
     }
 

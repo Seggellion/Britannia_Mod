@@ -81,6 +81,8 @@ public final class QuestV2Loader {
     private final QuestV2RowanAcceptanceStore rowanAcceptances;
     private final QuestV2KillOutbox killOutbox;
     private final QuestV2Kills kills;
+    private final QuestV2EscortStore escortStore;
+    private final QuestV2Escorts escorts;
     private final ClientSink sink;
     private final QueueRemovalLogger removalLogger;
     private final AcceptanceDropLogger acceptanceDropLogger;
@@ -295,6 +297,17 @@ public final class QuestV2Loader {
             }
             @Override public Executor executor(MinecraftServer server) { return completionExecutor(server); }
         });
+        this.escortStore = new QuestV2EscortStore(durableDirectory.resolve("escorts"), writable, pathOperations);
+        this.escorts = new QuestV2Escorts(escortStore, this.client, this.clock, new QuestV2Escorts.Host() {
+            @Override public void answered(MinecraftServer server, UUID playerUuid, UUID runPublicId)
+                    throws IOException {
+                gameplayAnswered(server, playerUuid, runPublicId);
+            }
+            @Override public void message(UUID playerUuid, String message) {
+                QuestV2Loader.this.sink.message(playerUuid, message);
+            }
+            @Override public Executor executor(MinecraftServer server) { return completionExecutor(server); }
+        });
     }
 
     public synchronized List<QuestV2Models.Projection> journal(UUID playerUuid) {
@@ -394,6 +407,37 @@ public final class QuestV2Loader {
     /** Number of kill observations still awaiting a terminal Rails answer. */
     public int pendingKills(UUID playerUuid) { return killOutbox.forPlayer(playerUuid).size(); }
 
+    public int pendingEscortFacts(UUID playerUuid) { return escorts.pending(playerUuid); }
+
+    QuestV2Escorts escortsForGameTesting() { return escorts; }
+
+    QuestV2EscortStore escortStoreForGameTesting() { return escortStore; }
+
+    public boolean escortFollows(com.seggellion.britannia_mod.entity.QuestGiverEntity entity) {
+        return serverState == QuestV2Feature.ServerState.ENABLED && escorts.follows(entity);
+    }
+
+    public void escortTick(com.seggellion.britannia_mod.entity.QuestGiverEntity entity) {
+        if (serverState == QuestV2Feature.ServerState.ENABLED && entity != null && entity.getServer() != null) {
+            escorts.tick(entity.getServer(), entity);
+        }
+    }
+
+    public void escortDied(MinecraftServer server,
+                           com.seggellion.britannia_mod.entity.QuestGiverEntity entity) {
+        if (serverState == QuestV2Feature.ServerState.ENABLED && entity != null) escorts.died(server, entity);
+    }
+
+    public void escortJoined(MinecraftServer server,
+                             com.seggellion.britannia_mod.entity.QuestGiverEntity entity) {
+        if (serverState == QuestV2Feature.ServerState.ENABLED && entity != null) escorts.joined(server, entity);
+    }
+
+    /** Includes offline owners; the store itself supplies the bounded player set. */
+    public void maintainEscorts(MinecraftServer server) {
+        if (serverState == QuestV2Feature.ServerState.ENABLED) escorts.maintain(server);
+    }
+
     public QuestV2QueueStore queue() { return queue; }
 
     public boolean isV2Player(UUID playerUuid) { return allPlayersV2 || modes.contains(playerUuid); }
@@ -405,6 +449,7 @@ public final class QuestV2Loader {
         players.addAll(notices.players());
         players.addAll(rowanAcceptances.players());
         players.addAll(killOutbox.players());
+        players.addAll(escorts.players());
         return Set.copyOf(players);
     }
 
@@ -418,7 +463,8 @@ public final class QuestV2Loader {
 
     public boolean hasPendingRequests(UUID playerUuid) {
         return queue.hasPending(playerUuid) || followups.hasPending(playerUuid)
-                || rowanAcceptances.hasPending(playerUuid) || killOutbox.hasPending(playerUuid);
+                || rowanAcceptances.hasPending(playerUuid) || killOutbox.hasPending(playerUuid)
+                || escorts.hasPending(playerUuid);
     }
 
     /** Announces the durable cohort before any fallible refresh, then resumes all durable work. */
@@ -468,6 +514,7 @@ public final class QuestV2Loader {
             return;
         }
         kills.login(playerUuid);
+        escorts.login(playerUuid);
         retryDue(server, playerUuid);
         retryRequirements(server, playerUuid);
         refresh(server, playerUuid);
@@ -803,6 +850,7 @@ public final class QuestV2Loader {
             send(server, pending, epoch);
         }
         kills.drain(server, playerUuid);
+        escorts.drain(server, playerUuid);
     }
 
     /** Runs from the server tick: durable writes and failed/UNKNOWN journal reads both make progress. */
@@ -1136,6 +1184,7 @@ public final class QuestV2Loader {
                 }
                 synchronized (this) { requirements.computeIfAbsent(playerUuid, ignored -> new HashMap<>()).put(runPublicId, parsed); }
                 kills.requirementsRead(playerUuid, parsed);
+                escorts.requirementsRead(server, playerUuid, parsed);
                 com.seggellion.britannia_mod.quest.handin.QuestV2Handins.requirementsChanged(server, playerUuid);
                 if (hasUncommittedSuccessfulTerminal(playerUuid, runPublicId)) {
                     scheduleRequirementRetry(playerUuid, runPublicId);

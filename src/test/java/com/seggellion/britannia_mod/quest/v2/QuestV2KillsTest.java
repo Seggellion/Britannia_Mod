@@ -111,13 +111,13 @@ class QuestV2KillsTest {
     }
 
     @Test
-    void theOtherReleaseOneAndDeferredFamiliesStayRefused() throws Exception {
+    void theStillDeferredFamiliesStayRefused() throws Exception {
         JsonArray cases = fixture("observation_requirements.json").getAsJsonArray("cases");
-        for (int index = 1; index < cases.size(); index++) {
+        for (int index = 2; index < cases.size(); index++) {
             JsonObject row = cases.get(index).getAsJsonObject().getAsJsonObject("objective");
             assertThrows(IllegalArgumentException.class, () -> parse(row), row.get("objective_type").getAsString());
         }
-        for (String family : List.of("pickup", "obtain", "location", "arrive", "craft", "escort", "destroy")) {
+        for (String family : List.of("pickup", "obtain", "location", "arrive", "craft", "destroy")) {
             JsonObject row = killRow();
             row.addProperty("objective_type", family);
             assertThrows(IllegalArgumentException.class, () -> parse(row), family);

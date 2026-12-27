@@ -52,15 +52,15 @@ public final class QuestV2Protocol {
             boolean deliver = objectiveType.equals("deliver");
             java.util.HashSet<String> expected = new java.util.HashSet<>(base);
             if (deliver) expected.add("recipient_key");
-            // v2-r7: an open slay row adds its detector; a closed one (null activation) arms none.
-            boolean detector = objectiveType.equals("slay") && item.has("activation_public_id")
+            // v2-r7: an open slay or escort row adds its detector; a closed one arms none.
+            boolean detector = Set.of("slay", "escort").contains(objectiveType) && item.has("activation_public_id")
                     && !item.get("activation_public_id").isJsonNull();
             if (detector) expected.add("observation_requirement");
             exact(item, expected, "requirement objective");
             UUID activationPublicId = nullableUuid(item, "activation_public_id");
             boolean complete = bool(item, "complete");
-            if (objectiveType.equals("slay") && detector == complete) {
-                throw new IllegalArgumentException("slay activation state");
+            if (Set.of("slay", "escort").contains(objectiveType) && detector == complete) {
+                throw new IllegalArgumentException(objectiveType + " activation state");
             }
             int quantity = integer(item, "quantity");
             if (deliver && (quantity < 1 || quantity > 1024)) {
@@ -77,6 +77,8 @@ public final class QuestV2Protocol {
                         && comparator.equals("at_least");
                 case "slay" -> progressPolicy.equals("event_count") && comparator.equals("at_least")
                         && quantity > 0 && string(item, "reference_type").equals("entity");
+                case "escort" -> progressPolicy.equals("event_count") && comparator.equals("at_least")
+                        && quantity == 1 && string(item, "reference_type").equals("npc");
                 default -> false;
             };
             if (!validDomain) {
@@ -90,7 +92,11 @@ public final class QuestV2Protocol {
                     comparator, progressPolicy,
                     activationPublicId, complete,
                     deliver ? uuid(item, "recipient_key").toString() : null,
-                    detector ? killRequirement(item) : null));
+                    detector && objectiveType.equals("slay") ? killRequirement(item) : null,
+                    detector && objectiveType.equals("escort") ? escortRequirement(item) : null));
+        }
+        if (requirements.stream().filter(value -> value.objectiveType().equals("escort")).count() > 1) {
+            throw new IllegalArgumentException("several escort objectives");
         }
         UUID runPublicId = uuid(root, "run_public_id");
         long revision = longValue(root, "run_revision");
@@ -145,6 +151,48 @@ public final class QuestV2Protocol {
                 uuid(selector, "public_id"), revision, sha256, uuid(applicability, "shard_public_id"),
                 nonEmpty(applicability, "loader"), nonEmpty(applicability, "build_fingerprint"),
                 nonEmpty(applicability, "content_fingerprint")));
+    }
+
+    /** The closed v2-r7 {@code escort:1} member, including its pinned WorldNpc and destination. */
+    private static QuestV2Models.EscortRequirement escortRequirement(JsonObject objective) {
+        JsonObject requirement = member(objective, "observation_requirement");
+        exact(requirement, Set.of("schema", "activation_public_id", "escort_assignment"),
+                "escort requirement");
+        if (!string(requirement, "schema").equals("escort:1")
+                || !uuid(requirement, "activation_public_id").equals(uuid(objective, "activation_public_id"))) {
+            throw new IllegalArgumentException("escort requirement binding");
+        }
+        JsonObject assignment = member(requirement, "escort_assignment");
+        exact(assignment, Set.of("binding_uuid", "activation_public_id", "state", "entity_uuid",
+                "giver_public_id", "destination_key", "destination_binding"), "escort assignment");
+        UUID activation = uuid(assignment, "activation_public_id");
+        UUID giver = uuid(assignment, "giver_public_id");
+        if (!activation.equals(uuid(objective, "activation_public_id"))
+                || !giver.toString().equals(string(objective, "reference_key"))) {
+            throw new IllegalArgumentException("escort assignment objective binding");
+        }
+        JsonObject destination = member(assignment, "destination_binding");
+        exact(destination, Set.of("dimension_key", "block_positions", "player_radius", "escort_radius"),
+                "escort destination binding");
+        JsonArray positions = array(destination, "block_positions");
+        if (positions.size() == 0 || positions.size() > QuestV2Models.DestinationBinding.MAX_BLOCK_POSITIONS) {
+            throw new IllegalArgumentException("escort destination positions");
+        }
+        List<QuestV2Models.DestinationBlock> blocks = new ArrayList<>();
+        for (JsonElement value : positions) {
+            if (!value.isJsonObject()) throw new IllegalArgumentException("escort destination block");
+            JsonObject block = value.getAsJsonObject();
+            exact(block, Set.of("x", "y", "z"), "escort destination block");
+            blocks.add(new QuestV2Models.DestinationBlock(integer(block, "x"), integer(block, "y"),
+                    integer(block, "z")));
+        }
+        String state = string(assignment, "state");
+        UUID entity = assignment.get("entity_uuid").isJsonNull() ? null : uuid(assignment, "entity_uuid");
+        return new QuestV2Models.EscortRequirement(new QuestV2Models.EscortAssignment(
+                uuid(assignment, "binding_uuid"), activation, state, entity, giver,
+                nonEmpty(assignment, "destination_key"), new QuestV2Models.DestinationBinding(
+                nonEmpty(destination, "dimension_key"), blocks,
+                finiteNumber(destination, "player_radius"), finiteNumber(destination, "escort_radius"))));
     }
 
     private static JsonObject member(JsonObject object, String key) {
@@ -331,6 +379,29 @@ public final class QuestV2Protocol {
                 ? killReceipt(kill.runPublicId(), kill.eventUuid(), kill.requestUuid(), body)
                 : observationRefusal(kill.runPublicId(), kill.requestUuid(), status, body,
                         Set.of("unsupported_capability", "evidence_rejected"));
+    }
+
+    /** Closed v2-r7 escort answer, including the causal spawn-before-terminal refusal. */
+    static String escortAnswer(QuestV2EscortStore.Fact fact, int status, byte[] body) {
+        if (status == 401 && invalidSignature(object(body, "authentication refusal"))) return "invalid_signature";
+        if (status == 200) {
+            return killReceipt(fact.runPublicId(), fact.eventUuid(), fact.requestUuid(), body);
+        }
+        JsonObject response = object(body, "escort observation refusal");
+        TerminalAnswer authentication = authenticationAnswer(status, response);
+        if (authentication != null) return authentication.reason();
+        String reason = refusalEnvelope(fact.runPublicId(), fact.requestUuid(), response,
+                "escort observation refusal");
+        boolean supported = switch (status) {
+            case 400 -> Set.of("invalid_request", "unsupported_version", "invalid_identity").contains(reason);
+            case 404 -> reason.equals("not_found");
+            case 409 -> Set.of("conflict", "escort_not_bound").contains(reason)
+                    || reason.equals("already_escorting") && fact.kind().equals("escort_spawned");
+            case 422 -> Set.of("unsupported_capability", "evidence_rejected").contains(reason);
+            default -> false;
+        };
+        if (!supported) throw new IllegalArgumentException("escort observation refusal status");
+        return reason;
     }
 
     /**
@@ -639,6 +710,13 @@ public final class QuestV2Protocol {
         } catch (ArithmeticException | NumberFormatException malformed) {
             throw new IllegalArgumentException(k, malformed);
         }
+    }
+    private static double finiteNumber(JsonObject object, String key) {
+        JsonPrimitive primitive = primitive(object, key);
+        if (!primitive.isNumber()) throw new IllegalArgumentException(key);
+        double value = primitive.getAsDouble();
+        if (!Double.isFinite(value)) throw new IllegalArgumentException(key);
+        return value;
     }
     private static boolean bool(JsonObject o, String k) { JsonPrimitive p=primitive(o,k); if(!p.isBoolean()) throw new IllegalArgumentException(k); return p.getAsBoolean(); }
     private static JsonPrimitive primitive(JsonObject o,String k){if(!o.has(k)||!o.get(k).isJsonPrimitive())throw new IllegalArgumentException(k);return o.getAsJsonPrimitive(k);}

@@ -146,12 +146,20 @@ public final class QuestV2Models {
     public record Requirement(UUID publicId, String objectiveType, String referenceType,
                               String referenceKey, int quantity, String comparator,
                               String progressPolicy, UUID activationPublicId, boolean complete,
-                              String recipientKey, KillRequirement killRequirement) {
+                              String recipientKey, KillRequirement killRequirement,
+                              EscortRequirement escortRequirement) {
         public Requirement(UUID publicId, String objectiveType, String referenceType, String referenceKey,
                            int quantity, String comparator, String progressPolicy, UUID activationPublicId,
                            boolean complete, String recipientKey) {
             this(publicId, objectiveType, referenceType, referenceKey, quantity, comparator, progressPolicy,
-                    activationPublicId, complete, recipientKey, null);
+                    activationPublicId, complete, recipientKey, null, null);
+        }
+
+        public Requirement(UUID publicId, String objectiveType, String referenceType, String referenceKey,
+                           int quantity, String comparator, String progressPolicy, UUID activationPublicId,
+                           boolean complete, String recipientKey, KillRequirement killRequirement) {
+            this(publicId, objectiveType, referenceType, referenceKey, quantity, comparator, progressPolicy,
+                    activationPublicId, complete, recipientKey, killRequirement, null);
         }
     }
 
@@ -166,6 +174,53 @@ public final class QuestV2Models {
     /** The pinned entity snapshot a slay objective was published against. */
     public record AuthoritySelector(UUID publicId, int revision, String sha256, UUID shardPublicId,
                                     String loader, String buildFingerprint, String contentFingerprint) {}
+
+    /** Contract v2-r7 {@code escort:1}. Shard-only and never serialized to a player. */
+    public record EscortRequirement(EscortAssignment assignment) {
+        public EscortRequirement {
+            Objects.requireNonNull(assignment, "assignment");
+        }
+    }
+
+    public record EscortAssignment(UUID bindingUuid, UUID activationPublicId, String state,
+                                   UUID entityUuid, UUID giverPublicId, String destinationKey,
+                                   DestinationBinding destinationBinding) {
+        public EscortAssignment {
+            Objects.requireNonNull(bindingUuid, "bindingUuid");
+            Objects.requireNonNull(activationPublicId, "activationPublicId");
+            Objects.requireNonNull(giverPublicId, "giverPublicId");
+            Objects.requireNonNull(destinationBinding, "destinationBinding");
+            if (!List.of("pending_spawn", "bound", "arrived", "died", "cancelled").contains(state)) {
+                throw new IllegalArgumentException("escort assignment state");
+            }
+            if (destinationKey == null || destinationKey.isBlank()
+                    || destinationKey.getBytes(StandardCharsets.UTF_8).length > MAX_FREE_TEXT_BYTES) {
+                throw new IllegalArgumentException("escort destination key");
+            }
+            if (state.equals("pending_spawn") != (entityUuid == null)) {
+                throw new IllegalArgumentException("escort assignment entity state");
+            }
+        }
+    }
+
+    public record DestinationBlock(int x, int y, int z) {}
+
+    public record DestinationBinding(String dimensionKey, List<DestinationBlock> blockPositions,
+                                     double playerRadius, double escortRadius) {
+        public static final int MAX_BLOCK_POSITIONS = 64;
+
+        public DestinationBinding {
+            requireRegistryKey(dimensionKey);
+            blockPositions = List.copyOf(blockPositions);
+            if (blockPositions.isEmpty() || blockPositions.size() > MAX_BLOCK_POSITIONS) {
+                throw new IllegalArgumentException("escort destination positions");
+            }
+            if (!Double.isFinite(playerRadius) || playerRadius <= 0.0D
+                    || !Double.isFinite(escortRadius) || escortRadius <= 0.0D) {
+                throw new IllegalArgumentException("escort destination radii");
+            }
+        }
+    }
 
     private static final java.util.regex.Pattern REGISTRY_KEY =
             java.util.regex.Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");

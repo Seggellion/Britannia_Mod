@@ -2,6 +2,8 @@ package com.seggellion.britannia_mod.entity.ai;
 
 import com.seggellion.britannia_mod.quest.ServerQuestTable;
 import com.mojang.logging.LogUtils;
+import com.seggellion.britannia_mod.entity.QuestGiverEntity;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.PathfinderMob;
@@ -86,6 +88,9 @@ public class EscortPlayerGoal extends Goal {
      * Parses the NeoForge entity tags to extract the player's UUID
      */
     private UUID getEscortUuidFromTags() {
+        if (mob instanceof QuestGiverEntity giver && giver.getQuestV2EscortBinding() != null) {
+            return giver.getQuestV2EscortBinding().ownerPlayerUuid();
+        }
         for (String tag : mob.getTags()) {
             if (tag.startsWith("quest_escort_")) {
                 try {
@@ -99,6 +104,11 @@ public class EscortPlayerGoal extends Goal {
     }
 
     private boolean hasActiveQuestAssignment(Player player) {
+        if (mob instanceof QuestGiverEntity giver && giver.getQuestV2EscortBinding() != null) {
+            if (mob.level().isClientSide()) return true;
+            var loader = QuestV2Runtime.find(mob.getServer());
+            return loader != null && loader.escortFollows(giver);
+        }
         String questStateId = tagValue("quest_state_id_");
         if (!mob.getTags().contains("escort_active") || questStateId.isBlank()) {
             clearInvalidEscortAssignment("missing quest_state_id");
