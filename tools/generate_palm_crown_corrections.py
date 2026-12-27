@@ -224,7 +224,7 @@ def adult_fans():
                 for i, facing in enumerate(FACINGS):
                     model = model_binding(name, f"palmetto_pleat_{suffix}")
                     if i:
-                        model["transform"] = {"origin": "center", "rotation": {"y": -90 * i}}
+                        model["transform"] = {"origin": "corner", "rotation": {"y": -90 * i}}
                     path = ART / f"{name}_{suffix}_{facing}.json"
                     path.write_text(json.dumps(model, indent=2) + "\n", encoding="ascii")
 

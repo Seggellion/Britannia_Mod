@@ -11,7 +11,7 @@
     "petiole": "britannia_mod:block/palms/palmetto_petiole"
   },
   "transform": {
-    "origin": "center",
+    "origin": "corner",
     "rotation": {
       "y": -180
     }
