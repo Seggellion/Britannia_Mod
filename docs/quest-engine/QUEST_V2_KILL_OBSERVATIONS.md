@@ -64,6 +64,10 @@ release it, once Rails answers properly:
 2. In that row, set `"state"` to `"queued"` and `"malformed_answers"` to `0`. Do not change `"body"`.
 3. Start the server. The row is resent when the player logs in.
 
+A held suspended probe uses `"state":"suspended_held"`; it remains the activation's probe and keeps
+the detector and other rows suspended. Release that probe by setting its state to `"suspended"` and
+its malformed-answer count to `0`, so only a valid contract answer can release the activation.
+
 Resending is safe: Rails replays its receipt if it had already recorded the event. The log lines are
 `quest_v2_kill_held` and, for each earlier answer, `quest_v2_kill_retry`.
 

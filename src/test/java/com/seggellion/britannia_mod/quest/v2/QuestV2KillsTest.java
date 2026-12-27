@@ -234,6 +234,27 @@ class QuestV2KillsTest {
     }
 
     @Test
+    void maximumPersistedMalformedCountSaturatesAndHoldsInsteadOfOverflowing() throws Exception {
+        QuestV2KillOutbox.Kill saved = kill(UUID.randomUUID());
+        assertTrue(outbox().enqueue(saved));
+        Path file = temp.resolve("kills/pending.json");
+        JsonArray rows = JsonParser.parseString(Files.readString(file)).getAsJsonArray();
+        rows.get(0).getAsJsonObject().addProperty("malformed_answers", Integer.MAX_VALUE);
+        Files.writeString(file, rows.toString());
+
+        QuestV2KillOutbox reloaded = outbox();
+        QuestV2KillOutbox.Pending later = reloaded.nextDue(PLAYER, 0L).afterMalformedAnswer(1_000L);
+        reloaded.update(later);
+
+        assertEquals(Integer.MAX_VALUE, later.malformedAnswers());
+        assertEquals(QuestV2KillOutbox.State.HELD, later.state());
+        assertNull(reloaded.nextDue(PLAYER, Long.MAX_VALUE), "the crafted row must not stay immediately due");
+        QuestV2KillOutbox.Pending durable = outbox().forPlayer(PLAYER).getFirst();
+        assertEquals(Integer.MAX_VALUE, durable.malformedAnswers());
+        assertEquals(QuestV2KillOutbox.State.HELD, durable.state());
+    }
+
+    @Test
     void anUnboundedOrUnreadableFileIsLeftUntouchedAndOnlyStopsKills() throws Exception {
         Path file = temp.resolve("kills/pending.json");
         Files.createDirectories(file.getParent());
@@ -489,6 +510,36 @@ class QuestV2KillsTest {
         assertEquals(saved, rig.observations.subList(3, 7), "an accepted probe releases the rest in order");
         assertTrue(outbox().forPlayer(PLAYER).isEmpty());
         assertTrue(rig.kill(UUID.randomUUID()), "the detector resumes");
+    }
+
+    @Test
+    void malformedAnswersHoldASuspendedProbeWithoutReleasingItsActivation() throws Exception {
+        Rig rig = new Rig();
+        CompletableFuture<QuestV2Client.Response> first = new CompletableFuture<>();
+        rig.held = first;
+        for (int i = 0; i < 3; i++) assertTrue(rig.kill(UUID.randomUUID()));
+        first.complete(answer(422, refusal(rig.observations.getFirst(), "unsupported_capability")));
+        for (int i = 0; i < QuestV2KillOutbox.MAX_MALFORMED_ANSWERS; i++) {
+            rig.answers.add(body -> answer(404, "<html>no route</html>"));
+            rig.clock.millis += 300_000L;
+            rig.loader.maintain(null, PLAYER);
+        }
+
+        assertEquals(1 + QuestV2KillOutbox.MAX_MALFORMED_ANSWERS, rig.observations.size(),
+                "holding the probe must not drain another row");
+        QuestV2KillOutbox durable = outbox();
+        assertTrue(durable.isSuspended(rig.activation));
+        assertEquals(QuestV2KillOutbox.State.SUSPENDED_HELD,
+                durable.forPlayer(PLAYER).getFirst().state());
+        assertEquals(List.of(QuestV2Kills.NOT_COUNTED, QuestV2Kills.HELD), rig.messages);
+        assertFalse(rig.kill(UUID.randomUUID()), "a held probe must leave detection suspended");
+        assertEquals(List.of(QuestV2Kills.NOT_COUNTED, QuestV2Kills.HELD), rig.messages,
+                "the existing suspension notice remains once per login");
+
+        rig.restart();
+        assertEquals(1 + QuestV2KillOutbox.MAX_MALFORMED_ANSWERS, rig.observations.size(),
+                "the held suspension must survive login and restart");
+        assertEquals(3, outbox().forPlayer(PLAYER).size());
     }
 
     @Test

@@ -39,7 +39,7 @@ final class QuestV2KillOutbox {
     static final int MAX_PENDING_PER_PLAYER = 64;
     static final int MAX_ROWS = 4_096;
     static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
-    /** This many answers outside the contract, with none inside it between them, move a row to HELD. */
+    /** This many answers outside the contract, with none inside it between them, hold a row. */
     static final int MAX_MALFORMED_ANSWERS = 8;
     private static final Set<String> ENTRY_FIELDS = Set.of("body", "attempts", "malformed_answers",
             "next_attempt_at", "state");
@@ -113,7 +113,12 @@ final class QuestV2KillOutbox {
         /** Refused as unsupported. The row is its activation's probe; the activation's other rows wait. */
         SUSPENDED,
         /** Repeatedly answered outside the contract. Kept for an operator and never resent. */
-        HELD;
+        HELD,
+        /** A suspended probe that is also held; its activation must remain suspended. */
+        SUSPENDED_HELD;
+        boolean suspended() { return this == SUSPENDED || this == SUSPENDED_HELD; }
+        boolean held() { return this == HELD || this == SUSPENDED_HELD; }
+        State heldState() { return suspended() ? SUSPENDED_HELD : HELD; }
         String wire() { return name().toLowerCase(Locale.ROOT); }
         static State fromWire(String value) {
             for (State state : values()) if (state.wire().equals(value)) return state;
@@ -138,9 +143,9 @@ final class QuestV2KillOutbox {
         }
         Pending afterMalformedAnswer(long now) {
             Pending later = afterFailure(now);
-            int malformed = malformedAnswers + 1;
+            int malformed = malformedAnswers == Integer.MAX_VALUE ? malformedAnswers : malformedAnswers + 1;
             return new Pending(kill, body, later.attempts(), malformed, later.nextAttemptEpochMillis(),
-                    malformed >= MAX_MALFORMED_ANSWERS ? State.HELD : state);
+                    malformed >= MAX_MALFORMED_ANSWERS ? state.heldState() : state);
         }
         /** Rails itself answered, so earlier malformed answers no longer count toward HELD. */
         Pending afterContractAnswer() {
@@ -188,10 +193,10 @@ final class QuestV2KillOutbox {
         pending = replacement;
     }
 
-    /** The unsent rows of a suspended activation that is known to have closed; returns what it removed. */
+    /** The non-held rows of a suspended activation that is known to have closed; returns what it removed. */
     synchronized List<Pending> retireSuspended(UUID activationPublicId) throws IOException {
         if (!isSuspended(activationPublicId)) return List.of();
-        List<Pending> closed = pending.values().stream().filter(row -> row.state() != State.HELD
+        List<Pending> closed = pending.values().stream().filter(row -> !row.state().held()
                 && row.kill().activationPublicId().equals(activationPublicId)).toList();
         Map<UUID, Pending> replacement = new LinkedHashMap<>(pending);
         closed.forEach(row -> replacement.remove(row.kill().eventUuid()));
@@ -201,7 +206,7 @@ final class QuestV2KillOutbox {
     }
 
     synchronized boolean isSuspended(UUID activationPublicId) {
-        return pending.values().stream().anyMatch(row -> row.state() == State.SUSPENDED
+        return pending.values().stream().anyMatch(row -> row.state().suspended()
                 && row.kill().activationPublicId().equals(activationPublicId));
     }
 
@@ -221,8 +226,8 @@ final class QuestV2KillOutbox {
     /** Oldest sendable row. A suspended activation offers only its probe. */
     synchronized Pending nextDue(UUID playerUuid, long now) {
         return forPlayer(playerUuid).stream()
-                .filter(row -> row.state() != State.HELD && row.nextAttemptEpochMillis() <= now)
-                .filter(row -> row.state() == State.SUSPENDED || !isSuspended(row.kill().activationPublicId()))
+                .filter(row -> !row.state().held() && row.nextAttemptEpochMillis() <= now)
+                .filter(row -> row.state().suspended() || !isSuspended(row.kill().activationPublicId()))
                 .findFirst().orElse(null);
     }
 

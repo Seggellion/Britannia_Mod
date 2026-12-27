@@ -182,7 +182,7 @@ final class QuestV2Kills {
         } catch (RuntimeException malformed) {
             // A proxy page is not Rails' decision: send the same bytes again before giving up.
             QuestV2KillOutbox.Pending later = row.afterMalformedAnswer(clock.millis());
-            boolean held = later.state() == QuestV2KillOutbox.State.HELD;
+            boolean held = later.state().held();
             LOGGER.error("event={} event_uuid={} status={} malformed_answers={} reason=malformed_terminal_answer",
                     held ? "quest_v2_kill_held" : "quest_v2_kill_retry", kill.eventUuid(), response.status(),
                     later.malformedAnswers());

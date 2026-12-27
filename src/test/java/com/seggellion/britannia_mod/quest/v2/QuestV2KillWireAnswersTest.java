@@ -243,7 +243,9 @@ class QuestV2KillWireAnswersTest {
             assertNotEquals(QuestV2KillOutbox.State.HELD, queue.saved(kill).getFirst().state());
             queue.answer = proxy;
             queue.retry(kill);
-            assertEquals(QuestV2KillOutbox.State.HELD, queue.saved(kill).getFirst().state(),
+            QuestV2KillOutbox.State held = real.equals(UNSUPPORTED)
+                    ? QuestV2KillOutbox.State.SUSPENDED_HELD : QuestV2KillOutbox.State.HELD;
+            assertEquals(held, queue.saved(kill).getFirst().state(),
                     "an outage is not a contract answer, so it does not restart the count");
             assertEquals(List.of(QuestV2Kills.HELD), queue.messages.stream()
                     .filter(QuestV2Kills.HELD::equals).toList());
