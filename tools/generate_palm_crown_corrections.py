@@ -156,6 +156,9 @@ def fan(habit, pitch, *, adult=False):
     if adult:
         heading, tilt, roll, lift = ADULT_POSES[habit][pitch]
         hub_y += lift
+    # The second habit's raised blade runs edge-on during the turn. Fold both
+    # flanks toward the viewer about the median rib, keeping the hub fixed.
+    flank_fold = .40 if adult and central and habit == 2 else 0
     radius = (.78, .85, .73, .81)[habit]
     hub = (.5 + yaw, hub_y, hub_z)
     mesh.lines.append("usemtl petiole")
@@ -171,6 +174,7 @@ def fan(habit, pitch, *, adult=False):
         side = across * math.cos(roll) - upward * math.sin(roll)
         rise = upward * math.cos(roll) + across * math.sin(roll)
         depth = -rise * math.sin(tilt) + .22 * across * across + fold + short_costa
+        depth += flank_fold * abs(across)
         return (hub[0] + side * math.cos(heading) + depth * math.sin(heading),
                 hub[1] + rise * math.cos(tilt) + fold,
                 hub[2] + depth * math.cos(heading) - side * math.sin(heading))
