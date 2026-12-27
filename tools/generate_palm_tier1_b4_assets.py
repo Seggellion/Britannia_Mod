@@ -98,14 +98,14 @@ MEDJOOL_MATURE_CURVES = (
     ((0,.19,.43,.67,.83,.91,.90), (0,.17,.43,.56,.40,.12,-.26), .90),
 )
 MEDJOOL_CENTER = (
-    (-14,0,.94,-.13), (93,0,.87,.18), (174,0,.95,.09), (269,0,.90,-.17),
-    (50,1,.91,.23), (211,1,.94,-.25), (317,1,.91,.18),
+    (-22,0,.94,-.13), (79,0,.87,.18), (167,0,.95,.09), (257,0,.90,-.17),
+    (60,1,.91,.23), (227,1,.94,-.25), (311,1,.91,.18),
 )
 MEDJOOL_OUTER = (
-    (-31,1,.89,-.27), (8,2,.99,.20), (33,3,.76,-.13),
+    (-24,1,.89,-.27), (8,2,.99,.20), (33,3,.76,-.13),
 )
 MEDJOOL_OUTER_ACROSS = (
-    (-22,1,.81,.20), (17,2,.95,-.30), (37,3,.82,.15),
+    (-12,1,.81,.20), (17,2,.95,-.30), (37,3,.82,.15),
 )
 # The widest crosswise middle fronds carry the spread. The other middle
 # and lower fronds turn down at different points along their existing bearings.
@@ -149,7 +149,7 @@ def interpolate(values, t):
     return values[-1]
 
 
-def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_curve=None, pendant=0):
+def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_curve=None, pendant=0, pinna_planes=0):
     """Run the petiole and leaflets along the same curved centerline."""
     if mature_curve is None:
         horizontal, height = PINDO_OLD if species == PINDO and age == 2 else RANKS[age]
@@ -180,6 +180,11 @@ def frond(mesh, species, profile, origin, bearing, age, scale, roll, *, mature_c
             angle_shift = (.045 * sin(i*2.8) if species in (MEDJOOL, SYLVESTER) else .025)
             tip_drop = (-.31 if species == ROEBELENII else -.20) * reach + reach*angle_shift
             tip_drop -= pendant * reach
+            if pinna_planes:
+                # Stagger neighboring pinnae around the rib while keeping their forward sweep.
+                phase = i*2.41 + side*.68 + angle
+                tip_drop += reach * pinna_planes * sin(phase)
+                sweep *= 1 + .16*cos(phase)
             hinge = frame(t)
             left = frame(t+sweep*.46-width/advance*.45, side*reach*.49, tip_drop*.55)
             right = frame(t+sweep*.46+width/advance*.55, side*reach*.49, tip_drop*.55)
@@ -323,7 +328,10 @@ def emit_medjool_crown(assets):
     texture_refs = {name:f"{PREFIX}/{MEDJOOL}/{name}" for name in SURFACES}
     profile = replace(PROFILES[MEDJOOL], spacing=1.24, pinna=.67)
     middle = replace(profile, pairs=14)
-    swept = replace(middle, spacing=1.08, pinna=.66)
+    crest = replace(profile, spacing=1.73, pinna=.78)
+    inner = replace(middle, spacing=1.78, pinna=.89)
+    shoulder = replace(middle, spacing=1.66, pinna=.87)
+    swept = replace(middle, spacing=1.16, pinna=.69)
     for form, across in ((2, False), (3, False), (4, False), (5, False), (3, True), (4, True)):
         name = f"mature_leaf_{form}" + ("_across" if across else "")
         mesh = CrownMesh(name)
@@ -332,6 +340,9 @@ def emit_medjool_crown(assets):
         leaves = MEDJOOL_OUTER_ACROSS if across else MEDJOOL_OUTER if outer else MEDJOOL_CENTER
         depth_curves = MEDJOOL_ACROSS_DEPTH if across else MEDJOOL_OUTER_DEPTH if outer else {}
         for index, (angle, rank, size, roll) in enumerate(leaves):
+            if rank == 1:
+                size *= .954 if outer else 1.02
+                roll *= .45 if outer else .60
             if form == 4:
                 angle += 7
                 size *= .93
@@ -339,9 +350,10 @@ def emit_medjool_crown(assets):
             elif form == 2:
                 size *= .93
             heel = point(origin, radians(angle), profile.radius*.52, .022*(index%3), 0)
-            material_shape = (swept if outer else middle) if rank in (1, 2) else profile
+            material_shape = (crest, shoulder if outer else inner, swept, profile)[rank]
             frond(mesh, MEDJOOL, material_shape, heel, angle, min(rank, 2), size, roll,
-                  mature_curve=depth_curves.get(rank, MEDJOOL_MATURE_CURVES[rank]))
+                  mature_curve=depth_curves.get(rank, MEDJOOL_MATURE_CURVES[rank]),
+                  pinna_planes=.32 if rank <= 1 else 0)
         write_mesh(models,name,mesh)
         orient_medjool_model(models, name, name, texture_refs)
 
