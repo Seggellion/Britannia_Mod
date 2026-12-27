@@ -31,9 +31,9 @@ LATERAL = (
     Fan(103, 1.28, .94, 117, 33, 50, 1.90, 70, .26, .39),
     Fan(306, 1.45, .73, 279, 20, 45, 2.06, 70, .31, .53),
     Fan(46, 1.51, .73, 86, 16, -52, 2.00, 68, .29, .42),
-    Fan(80, .84, .87, 83, 50, -18, 1.81, 66, .25, .36),
+    Fan(86, .73, .76, 91, 45, 19, 1.74, 62, .27, .46),
     Fan(334, .82, .66, 321, 28, 21, 1.77, 62, .21, .46),
-    Fan(284, .96, .19, 284, 12, 39, 1.72, 66, .24, .41),
+    Fan(202, .65, .48, 198, 33, 22, 1.67, 57, .25, .53),
     Fan(15, 1.21, .46, 67, -3, -47, 1.83, 64, .27, .49),
 )
 LOWER = (
@@ -63,6 +63,14 @@ MATURE_BOUNDS = {
 }
 
 
+# Keep the fit of the accepted shaft-and-crown model. Re-fitting after
+# rotating a live fan would also move the four retained leaves.
+SOURCE_BOUNDS = {
+    "wide": ((-2.72501, 3.63028), (-2.87880, 2.95960), (-2.25749, 3.02255)),
+    "compact": ((-2.42492, 3.37607), (-2.77262, 2.82571), (-2.00869, 2.92875)),
+}
+
+
 def mature_crown(mesh_type, name, spread):
     compact = spread < 1
     poses = CROWN
@@ -73,25 +81,9 @@ def mature_crown(mesh_type, name, spread):
                               roll=pose.roll + (6 if i % 3 else -8), opening=pose.opening - 4)
                       for i, pose in enumerate(poses))
 
-    def emit(fit, *, dry=False):
-        mesh = mesh_type(name)
-        for i, pose in enumerate(poses):
-            mesh.lines.append(f"g fan_{i + 1}")
-            featured = i in (0, 4, 5, 12, 13)
-            make_fan(mesh, pose, segments=11 if featured else 9, transform=fit, hinged=featured)
-        if dry:
-            for i, pose in enumerate(RETAINED):
-                mesh.lines.append(f"g retained_{i + 1}")
-                if compact:
-                    pose = replace(pose, stalk_bearing=pose.stalk_bearing - 6,
-                                   blade_bearing=pose.blade_bearing - 6, stalk_reach=pose.stalk_reach * .9)
-                make_fan(mesh, pose, segments=7, transform=fit, dry=True)
-        return mesh
-
-    trial = emit(lambda point: point)
-    source = [tuple(float(value) for value in line.split()[1:]) for line in trial.lines if line.startswith("v ")]
-    source_bounds = tuple((min(axis), max(axis)) for axis in zip(*source))
-    desired = MATURE_BOUNDS["compact" if compact else "wide"]
+    shape = "compact" if compact else "wide"
+    source_bounds = SOURCE_BOUNDS[shape]
+    desired = MATURE_BOUNDS[shape]
     center = (.5, 0, .5)
     scale = tuple(tuple((target-origin) / (current-origin) for target, current in zip(after, before))
                   for origin, (before, after) in zip(center, zip(source_bounds, desired)))
@@ -100,15 +92,26 @@ def mature_crown(mesh_type, name, spread):
         return tuple(origin + (value - origin) * range_scale[int(value >= origin)]
                      for value, origin, range_scale in zip(point, center, scale))
 
-    # Fit the living crown alone. The retained fans must not lift the live leaves.
-    return emit(fit, dry=True)
+    mesh = mesh_type(name)
+    for i, pose in enumerate(poses):
+        mesh.lines.append(f"g fan_{i + 1}")
+        featured = i in (0, 4, 5, 12, 13)
+        make_fan(mesh, pose, segments=11 if featured else 9, transform=fit,
+                 hinged=featured, fine_tips=i in (0, 4, 5))
+    for i, pose in enumerate(RETAINED):
+        mesh.lines.append(f"g retained_{i + 1}")
+        if compact:
+            pose = replace(pose, stalk_bearing=pose.stalk_bearing - 6,
+                           blade_bearing=pose.blade_bearing - 6, stalk_reach=pose.stalk_reach * .9)
+        make_fan(mesh, pose, segments=7, transform=fit, dry=True)
+    return mesh
 
 
 def add(origin, *directions):
     return tuple(value + sum(axis[i] * length for axis, length in directions) for i, value in enumerate(origin))
 
 
-def make_fan(mesh, pose, *, segments=11, transform=lambda point: point, dry=False, hinged=False):
+def make_fan(mesh, pose, *, segments=11, transform=lambda point: point, dry=False, hinged=False, fine_tips=False):
     bearing = radians(pose.stalk_bearing)
     radial = (sin(bearing), 0, -cos(bearing))
     stalk_side = (cos(bearing), 0, sin(bearing))
@@ -160,14 +163,24 @@ def make_fan(mesh, pose, *, segments=11, transform=lambda point: point, dry=Fals
 
         def shoulder(edge):
             # The adjoining sectors share their valley so the palmate body is continuous.
-            return blade(edge, pose.length * (.59 + .11 * cos(edge) + .024 * sin(3 * edge)), -.035)
+            fraction = .59 + .11 * cos(edge) + .024 * sin(3 * edge)
+            if fine_tips:
+                fraction -= .053 + .044 * sin(7 * edge + heading) + .018 * cos(12 * edge - heading)
+            return blade(edge, pose.length * fraction, -.035)
 
         left, right = shoulder(lo), shoulder(hi)
-        knee = blade(angle, pose.length * (.64 + .065 * cos(angle)), pose.fold * .23)
+        knee_fraction = .64 + .065 * cos(angle)
+        if fine_tips:
+            knee_fraction -= .038 + .025 * sin(7 * angle + heading)
+        knee = blade(angle, pose.length * knee_fraction, pose.fold * .23)
         tip_reach = pose.length * (.84 + .16 * cos(angle)) * (1 + .027 * sin(11 * angle + heading))
+        if fine_tips:
+            tip_reach *= 1 + .028 * sin(5 * angle - heading)
         # Keep both sides of a segment joined through the basal two thirds.
         # The free end bends at its own angle, with greater droop on older edges.
         bend = (.06 + .055 * sin(4 * angle + heading)) * (1 + abs(angle))
+        if fine_tips:
+            bend += .07 * (1 + sin(6 * angle + heading)) * abs(angle)
         tip = blade(angle, tip_reach, pose.fold * .13 - bend)
         right_uv, left_uv = (.91, .50), (.09, .50)
         if hinged:
