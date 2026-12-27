@@ -1,0 +1,19 @@
+{
+  "loader": "neoforge:obj",
+  "model": "britannia_mod:models/block/palms/crown_corrections/adult_fan_2_1.obj",
+  "render_type": "minecraft:cutout",
+  "automatic_culling": false,
+  "flip_v": true,
+  "shade_quads": true,
+  "textures": {
+    "surface": "britannia_mod:block/palms/palmetto_pleat_b",
+    "particle": "britannia_mod:block/palms/palmetto_pleat_b",
+    "petiole": "britannia_mod:block/palms/palmetto_petiole"
+  },
+  "transform": {
+    "origin": "center",
+    "rotation": {
+      "y": -90
+    }
+  }
+}

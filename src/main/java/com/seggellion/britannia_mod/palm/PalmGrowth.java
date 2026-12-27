@@ -52,6 +52,8 @@ final class PalmGrowth {
                 if (advance) {
                     tree.form = nextForm;
                     if (nextForm == 2) world.recordEstablishment(tree);
+                    if (tree.species == PalmSpecies.DWARF_PALMETTO && nextForm == PalmGeometry.ADULT)
+                        DwarfCrownPayload.send(level, tree.root, true);
                 }
                 tree.intermediate = !advance;
             }
@@ -157,6 +159,8 @@ final class PalmGrowth {
             }
             world.replaceClaims(tree, next);
             committed = true;
+            if (next.isEmpty() && tree.species == PalmSpecies.DWARF_PALMETTO && tree.form == PalmGeometry.ADULT)
+                DwarfCrownPayload.send(level, tree.root, false);
             return true;
         } finally {
             if (!committed) {

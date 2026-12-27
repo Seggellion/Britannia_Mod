@@ -19,8 +19,13 @@ RADIUS = 3 / 16
 def write_model(name, mesh, surface):
     obj = "\n".join(mesh.lines).replace("coconut_crown.mtl", "crown_corrections.mtl")
     (ART / f"{name}.obj").write_text(obj + "\n", encoding="ascii")
+    model = model_binding(name, surface)
+    (ART / f"{name}.json").write_text(json.dumps(model, indent=2) + "\n", encoding="ascii")
+
+
+def model_binding(name, surface):
     textures = {"surface": surface, "particle": surface, "petiole": "palmetto_petiole"}
-    model = {
+    return {
         "loader": "neoforge:obj",
         "model": f"britannia_mod:models/block/palms/crown_corrections/{name}.obj",
         "render_type": "minecraft:cutout",
@@ -29,7 +34,6 @@ def write_model(name, mesh, surface):
         "shade_quads": True,
         "textures": {key: f"britannia_mod:block/palms/{value}" for key, value in textures.items()},
     }
-    (ART / f"{name}.json").write_text(json.dumps(model, indent=2) + "\n", encoding="ascii")
 
 
 def fruit_mesh(name, center, size, attached=False):
@@ -130,7 +134,17 @@ def fan_material(suffix):
     image.save(TEXTURES / f"palmetto_pleat_{suffix}.png")
 
 
-def fan(habit, pitch):
+# Keep the original leaf for younger plants. These angles vary by habit and
+# by position, so the high fan and the two shoulders occupy different planes.
+ADULT_POSES = {
+    # Lower blade, shoulder, raised blade. Each tuple gives heading, tilt, roll, hub lift.
+    1: ((-.47, .39, -.11, .08), (.59, .31, .14, .09), (-.68, .49, .11, -.24)),
+    2: ((.43, .37, .14, .05), (-.66, .32, -.13, .10), (.74, .49, -.10, -.24)),
+    3: ((-.38, .35, .10, .05), (.60, .33, -.12, .08), (-.62, .50, -.15, -.22)),
+}
+
+
+def fan(habit, pitch, *, adult=False):
     mesh = Mesh(f"fan_{habit}_{pitch}")
     rng = random.Random(228 + 31 * habit + pitch)
     central = pitch == 2
@@ -138,6 +152,10 @@ def fan(habit, pitch):
     hub_z = (.40, .47, .48, .42)[habit]
     yaw = (0.07, -.19, .20, -.12)[habit] * (-1 if pitch == 1 else 1)
     tilt = (.41, .20, .58)[pitch] + (habit - 1) * .05
+    heading = roll = 0
+    if adult:
+        heading, tilt, roll, lift = ADULT_POSES[habit][pitch]
+        hub_y += lift
     radius = (.78, .85, .73, .81)[habit]
     hub = (.5 + yaw, hub_y, hub_z)
     mesh.lines.append("usemtl petiole")
@@ -150,8 +168,12 @@ def fan(habit, pitch):
         across, upward = math.sin(theta) * r, math.cos(theta) * r
         fold = ridge * .041 * min(1, r * 2.8)
         short_costa = .061 * max(0, 1 - abs(theta) * 4) * max(0, 1 - r * 2.3)
-        return (hub[0] + across, hub[1] + upward * math.cos(tilt) + fold,
-                hub[2] - upward * math.sin(tilt) + .22 * across * across + fold + short_costa)
+        side = across * math.cos(roll) - upward * math.sin(roll)
+        rise = upward * math.cos(roll) + across * math.sin(roll)
+        depth = -rise * math.sin(tilt) + .22 * across * across + fold + short_costa
+        return (hub[0] + side * math.cos(heading) + depth * math.sin(heading),
+                hub[1] + rise * math.cos(tilt) + fold,
+                hub[2] + depth * math.cos(heading) - side * math.sin(heading))
 
     def strip(a, b, lo, hi, side):
         corners = [point(*p) for p in (a, b, hi, lo)]
@@ -187,6 +209,24 @@ def fan(habit, pitch):
                 strip(*reversed(root), *reversed(split), side)
                 strip(*reversed(split), *reversed(endline), side)
     return mesh
+
+
+def adult_fans():
+    """Bake the posed leaves as standalone models, keeping the original blockstate bindings."""
+    ART.mkdir(parents=True, exist_ok=True)
+    for habit in ADULT_POSES:
+        for pitch in range(3):
+            name = f"adult_fan_{habit}_{pitch}"
+            mesh = fan(habit, pitch, adult=True)
+            obj = "\n".join(mesh.lines).replace("coconut_crown.mtl", "crown_corrections.mtl")
+            (ART / f"{name}.obj").write_text(obj + "\n", encoding="ascii")
+            for suffix in "ab":
+                for i, facing in enumerate(FACINGS):
+                    model = model_binding(name, f"palmetto_pleat_{suffix}")
+                    if i:
+                        model["transform"] = {"origin": "center", "rotation": {"y": -90 * i}}
+                    path = ART / f"{name}_{suffix}_{facing}.json"
+                    path.write_text(json.dumps(model, indent=2) + "\n", encoding="ascii")
 
 
 def fan_blockstate():
@@ -245,13 +285,19 @@ def main():
                                              "newmtl petiole\nKd 1 1 1\nd 1\nmap_Kd #petiole\n", encoding="ascii")
     fruit_blockstates()
     fan_blockstate()
+    adult_fans()
     repair_split()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--fruit-detail-only", action="store_true")
-    if parser.parse_args().fruit_detail_only:
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--fruit-detail-only", action="store_true")
+    scope.add_argument("--adult-fans-only", action="store_true")
+    args = parser.parse_args()
+    if args.adult_fans_only:
+        adult_fans()
+    elif args.fruit_detail_only:
         fruit_attachment_models()
     else:
         main()

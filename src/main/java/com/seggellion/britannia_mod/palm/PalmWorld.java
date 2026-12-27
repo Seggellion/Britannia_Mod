@@ -89,6 +89,13 @@ public final class PalmWorld extends SavedData {
         return roots.get(pos);
     }
 
+    void forEachMatureDwarf(ChunkPos chunk, Consumer<BlockPos> send) {
+        for (var tree : roots.values()) {
+            if (tree.species == PalmSpecies.DWARF_PALMETTO && tree.form == PalmGeometry.ADULT
+                    && chunk.equals(new ChunkPos(tree.root))) send.accept(tree.root);
+        }
+    }
+
     Planting owner(BlockPos pos) {
         return owners.get(pos);
     }
