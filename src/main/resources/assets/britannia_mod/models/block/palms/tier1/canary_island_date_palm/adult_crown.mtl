@@ -1,0 +1,20 @@
+newmtl upper
+Kd 1 1 1
+d 1
+map_Kd #upper
+newmtl underside
+Kd 1 1 1
+d 1
+map_Kd #underside
+newmtl stalk
+Kd 1 1 1
+d 1
+map_Kd #stalk
+newmtl old_leaf
+Kd 1 1 1
+d 1
+map_Kd #old_leaf
+newmtl rib
+Kd 1 1 1
+d 1
+map_Kd #rib

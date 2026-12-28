@@ -1,5 +1,6 @@
 """Generate the original B4 feather-palm meshes and 64 px materials."""
 from argparse import ArgumentParser
+from bisect import bisect_left
 from dataclasses import dataclass, replace
 from math import cos, hypot, pi, radians, sin
 from pathlib import Path
@@ -365,55 +366,55 @@ def medjool_frond(mesh, heel, bearing, rank, scale, roll):
 # Adult Canary. Each cubic is three (radius, rise) controls relative to the heel.
 # Mature ribs bend under the shoulders, with the oldest turning back toward the shaft.
 CANARY_RIBS = (
-    ((.10, 1.68), (.43, 3.24), (1.20, 3.24)),
-    ((.22, 1.43), (1.03, 3.15), (2.06, 2.64)),
-    ((.42, 1.59), (2.26, 2.64), (2.97, 1.29)),
-    ((.65, 1.76), (3.18, 2.27), (3.47, -.31)),
-    ((.55, 1.34), (3.01, 1.52), (3.30, -1.49)),
-    ((.57, 1.12), (2.85, .93), (2.78, -2.41)),
+    ((.11, 1.68), (.45, 3.24), (1.22, 3.24)),
+    ((.26, 1.48), (1.19, 3.12), (2.12, 2.56)),
+    ((.47, 1.58), (2.40, 2.56), (2.98, 1.19)),
+    ((.67, 1.74), (4.02, 2.12), (3.43, -.42)),
+    ((.65, 1.36), (3.66, 1.46), (3.15, -1.55)),
+    ((.68, 1.18), (3.02, .90), (2.69, -2.41)),
     ((.70, .70), (2.37, .48), (2.05, -2.96)),
     ((.49, .44), (1.49, .25), (1.27, -3.19)),
 )
 # Bearing, rib, reach, lift and roll. Bearings are relative to the hub
 # or to the outward direction of the individual crown block.
 CANARY_HEART = (
-    (-19, 0, .94, 1.01, .16), (99, 1, .88, .94, -.26),
-    (187, 0, 1.06, .92, -.19), (262, 1, .95, 1.03, .20),
-    (28, 1, .60, 1.10, -.30), (148, 1, .72, .94, .17),
-    (228, 0, .80, .86, -.22),
+    (-21, 0, .94, 1.01, .16), (99, 1, .88, .94, -.26),
+    (190, 0, 1.06, .92, -.19), (262, 1, .95, 1.03, .20),
+    (19, 1, .63, 1.08, -.20), (148, 1, .72, .94, .17),
+    (235, 0, .98, .89, -.22),
     (48, 2, .95, 1.00, -.21), (140, 2, .99, .90, .18),
     (307, 2, .89, .94, -.14),
 )
 CANARY_ARMS = {
     "front": (
         (-32, 3, .98, .93, -.21), (6, 4, .99, .96, .21),
-        (34, 5, .99, .88, -.18), (-16, 6, .97, 1.01, .19),
-        (20, 7, 1.06, .93, -.29), (-38, 5, .90, 1.12, .13),
+        (34, 5, .99, .88, -.18), (-10, 6, .97, 1.01, .12),
+        (20, 7, 1.06, .93, -.29), (-29, 5, .95, 1.12, -.21),
     ),
     "right": (
-        (17, 3, 1.01, .83, .19), (-29, 4, .92, 1.07, -.28),
+        (17, 3, 1.03, .83, .19), (-29, 4, .92, 1.07, -.28),
         (-7, 5, 1.08, 1.02, .26), (37, 6, .93, .92, -.12),
         (-34, 7, .97, .90, .19),
     ),
     "rear": (
-        (-18, 3, 1.01, 1.01, -.20), (31, 4, 1.04, .88, .13),
+        (-18, 3, 1.02, 1.01, -.20), (31, 4, 1.04, .88, .13),
         (-36, 5, .91, 1.08, -.27), (8, 6, 1.12, .93, .27),
         (-21, 7, 1.09, .81, .15), (44, 5, .95, .91, .21),
     ),
     "left": (
-        (-6, 3, 1.02, .89, -.11), (24, 4, .98, 1.04, .29),
+        (-6, 3, 1.03, .89, -.11), (24, 4, .98, 1.04, .29),
         (-37, 5, 1.02, .95, -.19), (10, 6, .89, 1.04, -.26),
         (35, 7, 1.13, .94, .27),
     ),
     "across": (
-        (3, 3, .90, .83, .15), (32, 4, .93, .89, -.19),
+        (3, 3, .93, .83, .15), (32, 4, .93, .89, -.19),
         (-29, 5, 1.01, 1.04, .24), (-9, 7, 1.26, .96, -.27),
     ),
 }
 
 
-def canary_frond(mesh, heel, bearing, rank, span, lift, roll):
-    """Sweep paired rows of narrow pinnae along the local tangent of a curved rib."""
+def canary_frond(mesh, heel, bearing, rank, span, lift, roll, age):
+    """Space the pinnae by distance along the rib, including the long descending bend."""
     angle = radians(bearing)
     a, b, c = CANARY_RIBS[rank]
 
@@ -425,47 +426,62 @@ def canary_frond(mesh, heel, bearing, rank, span, lift, roll):
     def center(t):
         return point(heel, angle, *axis(t), 0)
 
-    mesh.lines.append("usemtl stalk")
+    mesh.lines.append("usemtl rib")
     for step in range(10):
         t = step / 10
-        twig(mesh, center(t), center(t+.1), .040*(1-.87*t), .040*(1-.87*(t+.1)))
+        twig(mesh, center(t), center(t+.1), .037*(1-.80*t), .037*(1-.80*(t+.1)))
 
+    # Equal intervals of the cubic parameter leave gaps where a hanging rib
+    # accelerates. Interpolate distances on a finer sampling of the same curve.
     pairs = (27, 28, 31, 34, 34, 33, 30, 27)[rank]
+    samples = 64
+    path = [axis(.13 + .87*i/samples) for i in range(samples+1)]
+    distance = [0.]
+    for start, end in zip(path, path[1:]):
+        distance.append(distance[-1] + hypot(end[0]-start[0], end[1]-start[1]))
+    pitch = distance[-1] / pairs
+
     for i in range(pairs):
         for side in (-1, 1):
             phase = 2.27*i + side*.71 + angle
-            offset = (.36 if side > 0 else 0) + .11*sin(phase)
-            t = .14 + .85*(i+offset)/pairs
-            envelope = sin(pi*(t-.10)/.91)**.56
-            reach = (.56,.65,.74,.79,.85,.81,.65,.54)[rank] * envelope * (1+.09*sin(phase))
-            width = .118 * envelope
+            offset = (.34 if side > 0 else 0) + .06*sin(phase)
+            fraction = (i+.19+offset) / pairs
+            target = fraction * distance[-1]
+            j = bisect_left(distance, target)
+            along = (target-distance[j-1]) / (distance[j]-distance[j-1])
+            t = .13 + .87*(j-1+along)/samples
+            # Hold the breadth through the turn. Only the distal end narrows quickly.
+            envelope = sin(pi*(.08 + .92*fraction))**.57
+            reach = (.48,.56,.68,.75,.78,.72,.62,.57)[rank] * envelope * (1+.035*sin(phase))
+            width = pitch * (.94 + .16*envelope)
             radius, y = axis(t)
-            ahead, above = axis(t+.002)
+            ahead, above = axis(t+.001)
             dx, dy = ahead-radius, above-y
             length = hypot(dx,dy)
             dx, dy = dx/length, dy/length
-            sweep = reach * (.57 + .14*cos(phase))
-            drop = reach * (.09 + .17*sin(phase) + .29*t - side*roll)
+            sweep = reach * (.31 + .055*cos(phase) + .08*fraction)
+            # Folding toward the local underside keeps a visible flank on
+            # steep ribs. The two rows share the fold but roll in opposition.
+            fold = reach * (.23 + .10*fraction - side*roll + .045*sin(phase))
 
-            def edge(fraction, across):
-                along = fraction*sweep + across*width
-                return point(heel, angle, radius+along*dx, y+along*dy-drop*fraction**1.45,
-                             side*reach*fraction)
+            def edge(f, across):
+                tangent = f*sweep + across*width
+                normal = fold * f**1.25
+                return point(heel, angle, radius+tangent*dx+normal*dy,
+                             y+tangent*dy-normal*dx, side*reach*f)
 
-            base = (edge(0,-.31), edge(0,.31))
-            mid = (edge(.49,-.50), edge(.49,.50))
-            tip = (edge(1,-.032), edge(1,.032))
-            for start, end, low, high in ((base,mid,.96,.54), (mid,tip,.54,.07)):
+            base = (edge(0,-.43), edge(0,.43))
+            mid = (edge(.53,-.50), edge(.53,.50))
+            tip = (edge(1,-.023), edge(1,.023))
+            for start, end, low, high in ((base,mid,.96,.50), (mid,tip,.50,.07)):
                 panel = (start[0], start[1], end[1], end[0])
                 uv = ((.2,low),(.8,low),(.8,high),(.2,high))
                 if side > 0:
                     panel, uv = panel[::-1], uv[::-1]
-                if rank < 6:
+                if age == "green":
                     mesh.lamina(panel, uv, matched_normals=True)
                 else:
-                    # The aging leaves reuse the olive and brown materials without
-                    # changing the collar or the younger stages.
-                    mesh.lines.append("usemtl stalk" if rank == 6 else "usemtl old_leaf")
+                    mesh.lines.append("usemtl " + age)
                     coords = tuple((u, 1-v) for u,v in uv)
                     mesh.face(panel, "leaf_top", coordinates=coords)
                     mesh.face(panel[2::-1]+panel[3:], "leaf_bottom", coordinates=coords[2::-1]+coords[3:])
@@ -474,10 +490,26 @@ def canary_frond(mesh, heel, bearing, rank, span, lift, roll):
 def emit_canary_crown(assets):
     models = assets/"models/block/palms/tier1"/CANARY
     models.mkdir(parents=True, exist_ok=True)
-    textures = {surface: f"{PREFIX}/{CANARY}/{surface}" for surface in SURFACES}
+    materials = assets/"textures/block/palms/tier1"/CANARY
+    materials.mkdir(parents=True, exist_ok=True)
+    # Only adult models use the yellow-green rib. The shared juvenile stalk
+    # texture remains available for the olive faces of older fronds.
+    rib = Image.new("RGB", (64, 64))
+    for x in range(64):
+        shade = 6*cos(x*2*pi/63)
+        for y in range(64):
+            rib.putpixel((x,y), color((149, 163, 79), shade))
+    rib.save(materials/"adult_rib.png")
+    surfaces = ("upper", "underside", "stalk", "old_leaf", "rib")
+    (models/"adult_crown.mtl").write_text("\n".join(
+        f"newmtl {name}\nKd 1 1 1\nd 1\nmap_Kd #{name}" for name in surfaces
+    )+"\n", encoding="ascii")
+    textures = {surface: f"{PREFIX}/{CANARY}/{surface}" for surface in surfaces}
+    textures["rib"] = f"{PREFIX}/{CANARY}/adult_rib"
     for section, poses in (("2", CANARY_HEART), ("5", CANARY_HEART), *CANARY_ARMS.items()):
         name = f"adult_leaf_{section}"
         mesh = CrownMesh(name)
+        mesh.lines[1] = "mtllib adult_crown.mtl"
         center = section in ("2", "5")
         origin = (.5, .027, .5 if center else 1.5)
         for index, (bearing, rank, span, lift, roll) in enumerate(poses):
@@ -487,7 +519,12 @@ def emit_canary_crown(assets):
                 lift *= .93
             heel = point(origin, radians(bearing), PROFILES[CANARY].radius*.5,
                          .017*(index%3) if center else -.06*index, 0)
-            canary_frond(mesh, heel, bearing, rank, span, lift, roll)
+            age = "green"
+            if rank == 6 and section in ("rear", "right"):
+                age = "stalk"
+            if rank == 7:
+                age = "old_leaf" if section in ("front", "left") else "stalk"
+            canary_frond(mesh, heel, bearing, rank, span, lift, roll, age)
         write_mesh(models, name, mesh)
         for facing, angle in FACING.items():
             model = foliage_model(CANARY, name, textures)
