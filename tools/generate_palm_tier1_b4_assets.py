@@ -363,56 +363,54 @@ def medjool_frond(mesh, heel, bearing, rank, scale, roll):
                              matched_normals=True)
 
 
-# Adult Canary. Each cubic uses three (radius, rise) controls from the heel.
-# The young leaves keep rising. The shoulders crest well before their tips;
-# the last two ranks turn back toward the shaft and carry the crown depth.
+# Adult Canary. Cubics use (radius, rise) controls measured from the heel.
+# Young ribs climb, middle feathers open outward, and the oldest descend.
 CANARY_RIBS = (
-    ((.14, 1.42), (.67, 2.74), (1.40, 3.18)),
-    ((.30, 1.32), (1.40, 2.42), (2.37, 2.60)),
-    ((.57, 1.15), (2.29, 2.14), (2.99, 1.65)),
-    ((.64, 1.47), (2.46, 1.88), (3.49, 1.15)),
-    ((.82, 1.44), (2.57, 1.62), (3.44, .30)),
-    ((.91, 1.13), (2.60, .90), (3.10, -1.79)),
-    ((.70, .70), (2.37, .48), (2.05, -2.96)),
-    ((.49, .44), (1.49, .25), (1.27, -3.19)),
+    ((.11, 1.61), (.49, 2.89), (.79, 3.62)),
+    ((.28, 1.47), (1.19, 2.54), (2.09, 3.10)),
+    ((.52, 1.42), (2.04, 1.99), (3.20, 2.14)),
+    ((.67, 1.76), (2.69, 2.09), (4.09, 1.12)),
+    ((.75, 1.26), (2.43, 1.37), (3.69, .46)),
+    ((.68, 1.02), (2.31, .88), (3.24, -1.21)),
+    ((.63, .69), (1.84, .48), (2.54, -2.54)),
+    ((.49, .44), (1.31, .14), (1.55, -3.20)),
 )
 # Bearing, rib, reach, lift and roll. Bearings are relative to the hub
 # or to the outward direction of the individual crown block.
 CANARY_HEART = (
-    (-44, 0, 1.15, 1.00, .11), (105, 1, .94, .89, -.23),
-    (175, 0, .82, .93, -.15), (252, 1, .99, .94, .17),
-    (47, 1, .81, .89, -.18), (147, 1, .75, 1.02, .15),
-    (228, 0, 1.07, .94, -.19),
-    (63, 2, .96, .92, -.21), (131, 2, .93, .75, .21),
-    (320, 2, .91, .85, -.14),
+    (-34, 0, 1.00, 1.03, .16), (108, 1, .96, .89, -.26),
+    (169, 0, .93, .87, -.19), (252, 1, .93, .93, .28),
+    (18, 1, .82, 1.01, -.20), (158, 1, .83, .86, .17),
+    (219, 0, 1.06, .96, -.22),
+    (70, 2, 1.08, .98, -.21), (134, 2, .96, .84, .18),
+    (301, 2, 1.06, 1.06, -.14),
 )
 CANARY_ARMS = {
     "front": (
-        (-15, 3, .97, .66, -.17), (23, 4, .90, .74, .29),
-        (59, 5, .96, .91, -.18), (-10, 6, .97, 1.01, .12),
-        (20, 7, 1.06, .93, -.29), (-46, 5, .92, 1.01, -.22),
+        (-23, 3, .94, .75, -.21), (25, 4, .95, .92, .21),
+        (53, 5, .96, .97, -.18), (-14, 6, 1.03, 1.01, .12),
+        (32, 7, 1.10, .96, -.19), (-54, 5, .91, 1.02, -.21),
     ),
     "right": (
-        (7, 3, 1.05, .95, .17), (-30, 4, .95, .91, -.28),
-        (-18, 5, 1.05, .98, .26), (37, 6, .93, .92, -.12),
+        (21, 3, .89, .69, .19), (-22, 4, .91, 1.00, -.28),
+        (-6, 5, 1.04, 1.02, .26), (33, 6, .98, .87, -.12),
         (-34, 7, .97, .90, .19),
     ),
     "rear": (
-        (-22, 3, 1.00, 1.00, -.20), (24, 4, 1.03, .92, .13),
-        (-43, 5, .97, .99, -.27), (8, 6, 1.12, .93, .27),
-        (-21, 7, 1.09, .81, .15), (62, 5, .95, .97, .18),
+        (-18, 3, 1.02, 1.01, -.20), (32, 4, .95, .99, .13),
+        (-37, 5, .93, 1.08, -.27), (18, 6, 1.03, .93, .27),
+        (-24, 7, 1.01, .88, .15), (51, 5, .92, .91, .21),
     ),
     "left": (
-        (-9, 3, 1.04, .91, -.11), (16, 4, .99, 1.02, .29),
-        (-32, 5, 1.06, .96, -.19), (10, 6, .89, 1.04, -.26),
+        (-18, 3, .91, .85, -.11), (21, 4, .97, 1.03, .29),
+        (-37, 5, .96, 1.01, -.19), (7, 6, .90, 1.04, -.26),
         (35, 7, 1.13, .94, .27),
     ),
     "across": (
-        (8, 3, .95, .96, .15), (13, 4, .92, .89, -.19),
-        (-41, 5, 1.01, .94, .20), (-9, 7, 1.26, .96, -.27),
+        (14, 3, .90, .88, .15), (25, 4, .96, .93, -.19),
+        (-21, 5, .97, 1.04, .15), (-8, 7, 1.28, .96, -.27),
     ),
 }
-
 
 def canary_frond(mesh, heel, bearing, rank, span, lift, roll, age):
     """Space the pinnae by distance along the rib, including the long descending bend."""
@@ -460,14 +458,10 @@ def canary_frond(mesh, heel, bearing, rank, span, lift, roll, age):
             dx, dy = ahead-radius, above-y
             length = hypot(dx,dy)
             dx, dy = dx/length, dy/length
-            # Young blades point forward along the rising rib. Flatten the fold
-            # slightly on the shoulders so their continuous arches stay readable.
-            sweep = reach * (.31 + .055*cos(phase) + .08*fraction + (.09 if rank < 2 else 0))
+            sweep = reach * (.31 + .055*cos(phase) + .08*fraction)
             # Folding toward the local underside keeps a visible flank on
             # steep ribs. The two rows share the fold but roll in opposition.
             fold = reach * (.23 + .10*fraction - side*roll + .045*sin(phase))
-            if rank in (2, 3, 4):
-                fold *= .82
 
             def edge(f, across):
                 tangent = f*sweep + across*width
