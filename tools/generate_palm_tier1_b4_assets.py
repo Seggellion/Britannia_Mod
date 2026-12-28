@@ -362,6 +362,140 @@ def medjool_frond(mesh, heel, bearing, rank, scale, roll):
                              matched_normals=True)
 
 
+# Adult Canary. Each cubic is three (radius, rise) controls relative to the heel.
+# Mature ribs bend under the shoulders, with the oldest turning back toward the shaft.
+CANARY_RIBS = (
+    ((.10, 1.68), (.43, 3.24), (1.20, 3.24)),
+    ((.22, 1.43), (1.03, 3.15), (2.06, 2.64)),
+    ((.42, 1.59), (2.26, 2.64), (2.97, 1.29)),
+    ((.65, 1.76), (3.18, 2.27), (3.47, -.31)),
+    ((.55, 1.34), (3.01, 1.52), (3.30, -1.49)),
+    ((.57, 1.12), (2.85, .93), (2.78, -2.41)),
+    ((.70, .70), (2.37, .48), (2.05, -2.96)),
+    ((.49, .44), (1.49, .25), (1.27, -3.19)),
+)
+# Bearing, rib, reach, lift and roll. Bearings are relative to the hub
+# or to the outward direction of the individual crown block.
+CANARY_HEART = (
+    (-19, 0, .94, 1.01, .16), (99, 1, .88, .94, -.26),
+    (187, 0, 1.06, .92, -.19), (262, 1, .95, 1.03, .20),
+    (28, 1, .60, 1.10, -.30), (148, 1, .72, .94, .17),
+    (228, 0, .80, .86, -.22),
+    (48, 2, .95, 1.00, -.21), (140, 2, .99, .90, .18),
+    (307, 2, .89, .94, -.14),
+)
+CANARY_ARMS = {
+    "front": (
+        (-32, 3, .98, .93, -.21), (6, 4, .99, .96, .21),
+        (34, 5, .99, .88, -.18), (-16, 6, .97, 1.01, .19),
+        (20, 7, 1.06, .93, -.29), (-38, 5, .90, 1.12, .13),
+    ),
+    "right": (
+        (17, 3, 1.01, .83, .19), (-29, 4, .92, 1.07, -.28),
+        (-7, 5, 1.08, 1.02, .26), (37, 6, .93, .92, -.12),
+        (-34, 7, .97, .90, .19),
+    ),
+    "rear": (
+        (-18, 3, 1.01, 1.01, -.20), (31, 4, 1.04, .88, .13),
+        (-36, 5, .91, 1.08, -.27), (8, 6, 1.12, .93, .27),
+        (-21, 7, 1.09, .81, .15), (44, 5, .95, .91, .21),
+    ),
+    "left": (
+        (-6, 3, 1.02, .89, -.11), (24, 4, .98, 1.04, .29),
+        (-37, 5, 1.02, .95, -.19), (10, 6, .89, 1.04, -.26),
+        (35, 7, 1.13, .94, .27),
+    ),
+    "across": (
+        (3, 3, .90, .83, .15), (32, 4, .93, .89, -.19),
+        (-29, 5, 1.01, 1.04, .24), (-9, 7, 1.26, .96, -.27),
+    ),
+}
+
+
+def canary_frond(mesh, heel, bearing, rank, span, lift, roll):
+    """Sweep paired rows of narrow pinnae along the local tangent of a curved rib."""
+    angle = radians(bearing)
+    a, b, c = CANARY_RIBS[rank]
+
+    def axis(t):
+        u = 1-t
+        return tuple(scale * (3*u*u*t*x + 3*u*t*t*y + t**3*z)
+                     for scale, x, y, z in zip((span, lift), a, b, c))
+
+    def center(t):
+        return point(heel, angle, *axis(t), 0)
+
+    mesh.lines.append("usemtl stalk")
+    for step in range(10):
+        t = step / 10
+        twig(mesh, center(t), center(t+.1), .040*(1-.87*t), .040*(1-.87*(t+.1)))
+
+    pairs = (27, 28, 31, 34, 34, 33, 30, 27)[rank]
+    for i in range(pairs):
+        for side in (-1, 1):
+            phase = 2.27*i + side*.71 + angle
+            offset = (.36 if side > 0 else 0) + .11*sin(phase)
+            t = .14 + .85*(i+offset)/pairs
+            envelope = sin(pi*(t-.10)/.91)**.56
+            reach = (.56,.65,.74,.79,.85,.81,.65,.54)[rank] * envelope * (1+.09*sin(phase))
+            width = .118 * envelope
+            radius, y = axis(t)
+            ahead, above = axis(t+.002)
+            dx, dy = ahead-radius, above-y
+            length = hypot(dx,dy)
+            dx, dy = dx/length, dy/length
+            sweep = reach * (.57 + .14*cos(phase))
+            drop = reach * (.09 + .17*sin(phase) + .29*t - side*roll)
+
+            def edge(fraction, across):
+                along = fraction*sweep + across*width
+                return point(heel, angle, radius+along*dx, y+along*dy-drop*fraction**1.45,
+                             side*reach*fraction)
+
+            base = (edge(0,-.31), edge(0,.31))
+            mid = (edge(.49,-.50), edge(.49,.50))
+            tip = (edge(1,-.032), edge(1,.032))
+            for start, end, low, high in ((base,mid,.96,.54), (mid,tip,.54,.07)):
+                panel = (start[0], start[1], end[1], end[0])
+                uv = ((.2,low),(.8,low),(.8,high),(.2,high))
+                if side > 0:
+                    panel, uv = panel[::-1], uv[::-1]
+                if rank < 6:
+                    mesh.lamina(panel, uv, matched_normals=True)
+                else:
+                    # The aging leaves reuse the olive and brown materials without
+                    # changing the collar or the younger stages.
+                    mesh.lines.append("usemtl stalk" if rank == 6 else "usemtl old_leaf")
+                    coords = tuple((u, 1-v) for u,v in uv)
+                    mesh.face(panel, "leaf_top", coordinates=coords)
+                    mesh.face(panel[2::-1]+panel[3:], "leaf_bottom", coordinates=coords[2::-1]+coords[3:])
+
+
+def emit_canary_crown(assets):
+    models = assets/"models/block/palms/tier1"/CANARY
+    models.mkdir(parents=True, exist_ok=True)
+    textures = {surface: f"{PREFIX}/{CANARY}/{surface}" for surface in SURFACES}
+    for section, poses in (("2", CANARY_HEART), ("5", CANARY_HEART), *CANARY_ARMS.items()):
+        name = f"adult_leaf_{section}"
+        mesh = CrownMesh(name)
+        center = section in ("2", "5")
+        origin = (.5, .027, .5 if center else 1.5)
+        for index, (bearing, rank, span, lift, roll) in enumerate(poses):
+            if section == "2":
+                bearing += 12
+                span *= .91
+                lift *= .93
+            heel = point(origin, radians(bearing), PROFILES[CANARY].radius*.5,
+                         .017*(index%3) if center else -.06*index, 0)
+            canary_frond(mesh, heel, bearing, rank, span, lift, roll)
+        write_mesh(models, name, mesh)
+        for facing, angle in FACING.items():
+            model = foliage_model(CANARY, name, textures)
+            if angle:
+                model["transform"] = {"origin": "corner", "rotation": {"y": -angle}}
+            emit(models / f"{name}_{facing}.json", model)
+
+
 def emit_medjool_crown(assets):
     models = assets/"models/block/palms/tier1"/MEDJOOL
     models.mkdir(parents=True, exist_ok=True)
@@ -603,11 +737,14 @@ if __name__=="__main__":
     parser.add_argument("--neutral",action="store_true")
     parser.add_argument("--leaf-studies",action="store_true")
     parser.add_argument("--medjool-only", "--medjool-crown-only", dest="medjool_only",action="store_true")
+    parser.add_argument("--canary-crown-only", action="store_true")
     parser.add_argument("--sylvester-crown-only", action="store_true")
     parser.add_argument("--roebelenii-crown-only", action="store_true")
     parser.add_argument("--roebelenii-shaggy-only", action="store_true")
     options=parser.parse_args()
-    if options.sylvester_crown_only:
+    if options.canary_crown_only:
+        emit_canary_crown(options.output)
+    elif options.sylvester_crown_only:
         emit_sylvester_crown(options.output)
     elif options.roebelenii_crown_only:
         emit_roebelenii_crown(options.output)
@@ -619,6 +756,7 @@ if __name__=="__main__":
             if not (options.neutral or options.leaf_studies):
                 emit_roebelenii_crown(options.output)
                 emit_shaggy_roebelenii(options.output)
+                emit_canary_crown(options.output)
         if not (options.neutral or options.leaf_studies):
             emit_medjool_crown(options.output)
             emit_medjool_stipe(options.output)
