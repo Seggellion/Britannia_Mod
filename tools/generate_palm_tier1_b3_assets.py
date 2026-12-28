@@ -529,6 +529,60 @@ def windmill_collar(mesh, radius, form):
         mesh.face([ridge, c, d], "stalk")
 
 
+# Mature Sabal fans are grouped by their existing crown blocks. The short
+# inner stalks lift the crest and the side pairs cross beneath it.
+# Bearing, petiole pitch, blade pitch, roll, scale, split, bend start, drop.
+SABAL_INNER = (
+    (-38, 56, 55, -23, .91, .60, .62, .36),
+    (50, 72, 70, 11, .85, .59, .60, .26),
+    (153, 47, 47, -26, .90, .60, .56, .47),
+    (245, 33, 25, 33, .89, .57, .55, .53),
+    (26, -7, -30, -19, .81, .57, .52, .63),
+    (195, -9, -26, -19, .88, .55, .54, .63),
+    (132, -2, -29, -27, .94, .56, .53, .72),
+    (273, 9, -15, 43, .94, .55, .51, .64),
+)
+SABAL_OUTER = {
+    "3": ((-27, 13, 16, -34, 1.02, .56, .56, .65),
+          (25, 0, -25, 30, .95, .54, .51, .71)),
+    "4": ((19, 14, 19, 31, 1.01, .60, .53, .62),
+          (-31, 4, -23, -31, 1.0, .57, .49, .80)),
+    "rear": ((-20, 12, -7, 27, .98, .60, .56, .63),
+             (31, 2, -35, -12, .82, .56, .50, .64)),
+}
+
+
+def sabal_mature_assets(assets):
+    models = assets / "models/block/palms/tier1" / SABAL
+    models.mkdir(parents=True, exist_ok=True)
+    textures = {surface: f"{PREFIX}/{SABAL}/{surface}" for surface in SURFACES}
+    profile = replace(FANS[SABAL], stalk=.79)
+    inner = replace(profile, stalk=.55, costa=.38, opening=73)
+    for section in ("2", "3", "4", "5", "rear"):
+        name = f"adult_leaf_{section}"
+        mesh = CrownMesh(name)
+        center = section in ("2", "5")
+        socket = (.5, .005, .5 if center else 1.5)
+        poses = SABAL_INNER if center else SABAL_OUTER[section]
+        for index, (bearing, petiole, tilt, roll, size, split, bend, drop) in enumerate(poses):
+            if section == "5":
+                bearing += 16
+                size *= 1.05
+            height = .025 + .04 * (index % 3) if center else .03 - .12 * index
+            if center and index >= 4:
+                height -= .21
+            origin = point(socket, radians(bearing), profile.radius * .65, height, 0)
+            pose = FanBladePose(0, tilt, split, bend, drop)
+            fan = inner if center and index >= 4 else profile
+            blade(mesh, fan, origin, bearing, petiole, roll, size, pose=pose, rays=15)
+        write_mesh(models, name, mesh)
+        for facing, angle in FACING.items():
+            model = foliage_model(SABAL, name, textures)
+            if angle:
+                model["transform"] = {"origin": "corner", "rotation": {"y": -angle}}
+            emit(models / f"{name}_{facing}.json", model)
+
+
 def windmill_adult(mesh, section):
     center = section in ("2", "5")
     socket = (.5, .005, .5 if center else 1.5)
@@ -788,6 +842,7 @@ def generate(assets, neutral, studies):
         if species == WINDMILL:
             windmill_mature_assets(assets)
         if species == SABAL:
+            sabal_mature_assets(assets)
             for course,mesh in enumerate(sabal_retained_courses(profile)):
                 name = f"retained_{course}"
                 write_mesh(models,name,mesh)
@@ -807,8 +862,11 @@ if __name__=="__main__":
     parser.add_argument("--neutral",action="store_true")
     parser.add_argument("--leaf-studies",action="store_true")
     parser.add_argument("--windmill-mature-only",action="store_true")
+    parser.add_argument("--sabal-mature-only",action="store_true")
     args=parser.parse_args()
-    if args.windmill_mature_only:
+    if args.sabal_mature_only:
+        sabal_mature_assets(args.output)
+    elif args.windmill_mature_only:
         windmill_mature_assets(args.output)
     else:
         generate(args.output,args.neutral,args.leaf_studies)
