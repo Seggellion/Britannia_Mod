@@ -31,6 +31,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -109,16 +110,28 @@ public final class PalmTier1GameTests {
         var world = PalmWorld.get(level);
         var planter = adventure(level, player);
         var first = h.absolutePos(new BlockPos(3, 3, 3)).atY(y);
+        var sites = new ArrayList<BlockPos>();
         var oldRegions = RegionCache.all();
         try {
             for (int index = 0; index < batch.size(); index++) {
                 var species = batch.get(index);
                 var root = first.offset(index % 3 * 13, 0, index / 3 * 13);
+                sites.add(root);
                 natural(level, root);
                 RegionCache.update(List.of(region(root, "Ice")));
+                if (species == PalmSpecies.ROEBELENII) {
+                    // Exercise the compact adult whose last growth step replaces a cell in place.
+                    long state = 0;
+                    while (PalmGeometry.Shape.forPlanting(species,
+                            net.minecraft.util.RandomSource.create(state).nextLong()).height() != 2) state++;
+                    level.getRandom().setSeed(state);
+                }
                 h.assertTrue(plant(planter, root, species, new ItemStack(PalmBlocks.sapling(species))).isEmpty(),
                         "plain Adventure use must plant " + species);
                 var tree = world.root(root);
+                if (species == PalmSpecies.ROEBELENII) {
+                    h.assertTrue(tree != null && tree.shape.height() == 2, "the regression must exercise the compact adult");
+                }
                 h.assertTrue(tree != null && tree.planter.equals(planter.getUUID()), "planting must keep its real planter");
                 PalmGrowth.tick(level, root);
                 h.assertTrue(tree.eligibleTicks == 0 && tree.form == 0, "wrong region must pause " + species);
@@ -145,11 +158,32 @@ public final class PalmTier1GameTests {
                 for (int form = 1; form <= PalmGeometry.ADULT; form++) {
                     if ((species.batch3() || species.batch4() || species.batch5() || species.batch6()) && form == PalmGeometry.ADULT) {
                         var prior = Map.copyOf(tree.cells);
-                        var blocker = adult.keySet().stream().filter(cell -> !prior.containsKey(cell)).findFirst().orElseThrow();
+                        var additional = adult.keySet().stream().filter(cell -> !prior.containsKey(cell)).findFirst();
+                        var blocker = additional.orElseGet(() -> adult.keySet().stream()
+                                .filter(cell -> (cell.getX() != root.getX() || cell.getZ() != root.getZ())
+                                        && !adult.get(cell).equals(prior.get(cell)))
+                                .findFirst().orElseThrow(() -> new IllegalStateException("No changed adult cell for " + species)));
+                        var original = level.getBlockState(blocker);
+                        if (additional.isEmpty()) {
+                            System.out.println("M8QA IN-PLACE CLEARANCE " + species + " " + tree.shape
+                                    + " old=" + original + " adult=" + adult.get(blocker));
+                        }
                         level.setBlock(blocker, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+                        var whileObstructed = new java.util.LinkedHashMap<>(prior);
+                        if (additional.isEmpty()) {
+                            whileObstructed.remove(blocker);
+                            h.assertTrue(world.owner(blocker) == null, "a player-replaced leaf releases its claim");
+                        }
+                        h.assertTrue(tree.cells.equals(whileObstructed), "placing the obstruction must leave other claims intact");
                         advance(level, tree, form);
-                        h.assertTrue(tree.form == 4 && tree.cells.equals(prior) && tree.stall.contains("Clear space"),
-                                "one obstructed crown course must preserve the previous stage of " + species);
+                        if (additional.isEmpty()) {
+                            System.out.printf("M8QA IN-PLACE RESULT %s form=%d otherClaimsPreserved=%s stone=%s stall=%s%n",
+                                    species, tree.form, tree.cells.equals(whileObstructed),
+                                    level.getBlockState(blocker).is(Blocks.STONE), tree.stall);
+                        }
+                        h.assertTrue(tree.form == 4 && tree.cells.equals(whileObstructed) && tree.stall.contains("Clear space")
+                                        && level.getBlockState(blocker).is(Blocks.STONE),
+                                "one obstructed crown cell must preserve the previous stage of " + species);
                         level.removeBlock(blocker, false);
                     }
                     advance(level, tree, form);
@@ -190,6 +224,9 @@ public final class PalmTier1GameTests {
                 } else if (species == PalmSpecies.ROEBELENII) {
                     h.assertTrue(wood == PalmB4Geometry.adultRoebeleniiCourses(tree.shape),
                             "adult Roebelenii must count its shortened woody stack");
+                } else if (species == PalmSpecies.PINDO) {
+                    h.assertTrue(wood == tree.shape.height() - 2,
+                            "adult Pindo must count its two fewer woody courses");
                 } else if (species.batch3() || species.batch4() || species.batch5() || species.batch6()) {
                     h.assertTrue(wood == tree.shape.height(), "only vertical woody courses should count for " + species);
                 } else if (species == PalmSpecies.ARECA) {
@@ -212,7 +249,16 @@ public final class PalmTier1GameTests {
                         "the ground drop fixture must be within entity ticking range for " + species);
                 PalmFelling.settle(level, world);
                 h.assertTrue(world.root(root) == null && axe.getDamageValue() == 1, "ordinary completed Adventure cut must fell once");
-                var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(root).inflate(2));
+                var nearby = level.getEntitiesOfClass(ItemEntity.class, new AABB(root).inflate(2));
+                // Only this cut's deterministic entity IDs belong to its payout.
+                var payoutIds = java.util.stream.IntStream.range(0, 2)
+                        .mapToObj(slot -> UUID.nameUUIDFromBytes((tree.id + "/palm-ground/" + slot)
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8))).toList();
+                var drops = nearby.stream().filter(drop -> payoutIds.contains(drop.getUUID())).toList();
+                if (nearby.size() != drops.size()) {
+                    System.out.println("M8QA DROP SCOPE " + species + " nearby=" + nearby.size()
+                            + " belongingToCut=" + drops.size() + " " + root);
+                }
                 h.assertTrue(drops.stream().filter(drop -> drop.getItem().is(PalmBlocks.PALM_WOOD_LOG.get()))
                                 .mapToInt(drop -> drop.getItem().getCount()).sum() == wood, "wood must appear as physical ground items for " + species + ", expected " + wood);
                 var drop = drops.stream().filter(e -> e.getItem().is(PalmBlocks.sapling(species))).findFirst().orElseThrow();
@@ -236,6 +282,20 @@ public final class PalmTier1GameTests {
             }
         } finally {
             RegionCache.update(oldRegions);
+            for (var site : sites) clearSite(level, world, site);
+        }
+        if (batch.contains(PalmSpecies.SPINDLE)) {
+            // Keep the test chunk alive until the final lighting work is complete.
+            var shaft = first.east(26);
+            var light = level.getChunkSource().getLightEngine();
+            var pending = light.waitForPendingTasks(shaft.getX() >> 4, shaft.getZ() >> 4);
+            light.tryScheduleUpdate();
+            h.succeedWhen(() -> {
+                h.assertTrue(pending.isDone(), "waiting for fixture lighting");
+                pending.join();
+                System.out.println("Fixture lighting drained after the Spindle replant assertions");
+            });
+            return;
         }
         h.succeed();
     }
@@ -257,7 +317,7 @@ public final class PalmTier1GameTests {
         var world = PalmWorld.get(level);
         var owner = adventure(level, "SawRunnerOwner");
         var otherOwner = adventure(level, "SawRunnerNeighbor");
-        var root = h.absolutePos(new BlockPos(3, 3, 3)).atY(149);
+        var root = h.absolutePos(new BlockPos(3, 3, 3)).atY(296);
         var species = PalmSpecies.SAW_PALMETTO;
         long seed = 178;
         var shape = PalmGeometry.Shape.forPlanting(species, seed);
@@ -309,6 +369,8 @@ public final class PalmTier1GameTests {
         h.assertTrue(axe.getDamageValue() == 1 && world.root(root) == null && world.root(nearRoot) == neighbor
                         && neighborCells.entrySet().stream().allMatch(cell -> level.getBlockState(cell.getKey()).equals(cell.getValue())),
                 "felling the runner must preserve the adjacent Needle planting and all of its claimed cells");
+        clearSite(level, world, nearRoot);
+        clearSite(level, world, root);
         h.succeed();
     }
 
@@ -376,6 +438,9 @@ public final class PalmTier1GameTests {
                             && level.getBlockState(replaced.getKey()).is(Blocks.STONE)
                             && neighborCells.entrySet().stream().allMatch(cell -> level.getBlockState(cell.getKey()).equals(cell.getValue())),
                     "selective felling must leave the nearby intact clump and a player replacement");
+            level.removeBlock(replaced.getKey(), false);
+            clearSite(level, world, other);
+            level.removeBlock(root.below(), false);
         } finally {
             RegionCache.update(oldRegions);
         }
@@ -391,6 +456,29 @@ public final class PalmTier1GameTests {
         var soil = root.below();
         return new RegionData("B1 local fixture", climate, soil.getX(), soil.getX(), soil.getY(), soil.getY(),
                 soil.getZ(), soil.getZ(), List.of());
+    }
+
+    // GameTest reuses horizontal slots across batches. Its structure cleanup does
+    // not reach these elevated sites, which can obstruct a later full-height flue.
+    private static void clearSite(ServerLevel level, PalmWorld world, BlockPos root) {
+        var tree = world.root(root);
+        if (tree != null) {
+            if (!PalmGrowth.change(level, world, tree, Map.of())) {
+                throw new IllegalStateException("Unable to clear fixture planting " + root);
+            }
+            world.release(tree);
+        }
+        var water = root.below().east(2);
+        // removeBlock restores the fluid state. Replace the source before opening the rim.
+        level.setBlock(water, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        if (!level.getFluidState(water).isEmpty()) {
+            throw new IllegalStateException("Fixture left a water source at " + water);
+        }
+        level.removeBlock(water.below(), false);
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            level.removeBlock(water.relative(direction), false);
+        }
+        level.removeBlock(root.below(), false);
     }
 
     private static void natural(ServerLevel level, BlockPos root) {

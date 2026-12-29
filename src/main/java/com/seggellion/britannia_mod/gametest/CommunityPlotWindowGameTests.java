@@ -239,7 +239,10 @@ public final class CommunityPlotWindowGameTests {
         BlockPos centre = helper.absolutePos(PLOT);
         WildResourceSavedData data = WildResourceSavedData.get(level);
         ChunkPos chunk = new ChunkPos(centre);
-        long overdue = level.getGameTime() - 500L;
+        // A fresh GameTest world can be younger than 500 ticks. Game time starts at zero.
+        long now = level.getGameTime();
+        long overdue = Math.max(0L, now - 500L);
+        check(overdue < now, "the fixture must schedule an actually overdue attempt");
 
         data.scheduleAttempt(chunk, WildResourceEntries.DUNG, overdue);
         WildResourceQuestScheduling.expediteDungNear(level, centre);

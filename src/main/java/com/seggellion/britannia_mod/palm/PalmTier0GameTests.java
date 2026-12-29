@@ -568,7 +568,7 @@ public final class PalmTier0GameTests {
         var level = h.getLevel();
         var world = PalmWorld.get(level);
         var player = ManagedResourceTestPlayers.survival(level, "PalmWood");
-        var root = h.absolutePos(new BlockPos(3, 3, 3)).above(13);
+        var root = h.absolutePos(new BlockPos(3, 3, 3)).atY(240);
         level.setBlock(root.below(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
         var upright = new PalmGeometry.Shape(Direction.EAST, 8, 2, false, 0);
         var swept = new PalmGeometry.Shape(Direction.EAST, 8, 2, false, 0, 2, 2, 0);
