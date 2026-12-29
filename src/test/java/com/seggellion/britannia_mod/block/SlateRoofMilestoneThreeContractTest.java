@@ -47,8 +47,16 @@ class SlateRoofMilestoneThreeContractTest {
             }
         }
 
-        assertFalse(Files.exists(ASSETS.resolve(
-                "models/block/structure/slate_roof_flat_double.json")));
+        // Only the separate base block uses the legacy double-flat model.
+        JsonObject base = json(ASSETS.resolve("blockstates/slate_roof_base.json"))
+                .getAsJsonObject("variants");
+        assertEquals(1, base.size());
+        assertEquals("britannia_mod:block/structure/slate_roof_flat_double",
+                base.getAsJsonObject("").get("model").getAsString());
+        JsonObject baseModel = json(ASSETS.resolve("models/block/structure/slate_roof_flat_double.json"));
+        assertEquals("minecraft:block/cube_all", baseModel.get("parent").getAsString());
+        assertEquals("britannia_mod:block/roof/slate_roof_flat",
+                baseModel.getAsJsonObject("textures").get("all").getAsString());
     }
 
     @Test

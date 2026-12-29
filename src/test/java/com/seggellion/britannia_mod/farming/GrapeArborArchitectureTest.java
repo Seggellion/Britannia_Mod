@@ -92,7 +92,11 @@ class GrapeArborArchitectureTest {
         String blockstate = Files.readString(
             PROJECT.resolve("src/main/resources/assets/britannia_mod/blockstates/grape_arbor_block.json"),
             StandardCharsets.UTF_8);
-        assertFalse(blockstate.contains("model"), "the arbor occupancy blockstate must reference no model");
+        JsonObject variants = JsonParser.parseString(blockstate).getAsJsonObject().getAsJsonObject("variants");
+        assertEquals(1, variants.size());
+        assertEquals(1, variants.getAsJsonObject("").size());
+        assertEquals("minecraft:block/air", variants.getAsJsonObject("").get("model").getAsString(),
+                "the solid arbor occupancy block must use the invisible air model");
     }
 
     @Test

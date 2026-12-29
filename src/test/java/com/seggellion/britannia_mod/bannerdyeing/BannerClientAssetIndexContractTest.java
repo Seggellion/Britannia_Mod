@@ -83,7 +83,11 @@ class BannerClientAssetIndexContractTest {
     @Test
     void bannerDirectoryIsIncludedInTheMinecraftBlockAtlas() throws Exception {
         JsonObject atlas = JsonParser.parseString(Files.readString(BLOCK_ATLAS)).getAsJsonObject();
-        assertEquals(1, atlas.getAsJsonArray("sources").size());
+        assertEquals(2, atlas.getAsJsonArray("sources").size());
+        JsonObject placeholder = atlas.getAsJsonArray("sources").get(1).getAsJsonObject();
+        assertEquals(2, placeholder.size());
+        assertEquals("single", placeholder.get("type").getAsString());
+        assertEquals("britannia_mod:screens/sign_icons/placeholder", placeholder.get("resource").getAsString());
         JsonObject source = atlas.getAsJsonArray("sources").get(0).getAsJsonObject();
         assertEquals(3, source.size());
         assertEquals("directory", source.get("type").getAsString());
