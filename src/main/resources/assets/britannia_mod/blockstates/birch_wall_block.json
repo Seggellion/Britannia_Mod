@@ -1,6 +1,36 @@
 {
   "variants": {
     "variant=0,mirrored=false": { "model": "britannia_mod:block/structure/birch_wall/birch_wall" },
-    "variant=0,mirrored=true":  { "model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored" }
+    "variant=0,mirrored=true":  { "model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored" },
+    "variant=1,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=1,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=2,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=2,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=3,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=3,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=4,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=4,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=5,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=5,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=6,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=6,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=7,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=7,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=8,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=8,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=9,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=9,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=10,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=10,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=11,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=11,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=12,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=12,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=13,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=13,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=14,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=14,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"},
+    "variant=15,mirrored=true": {"model": "britannia_mod:block/structure/birch_wall/birch_wall_mirrored"},
+    "variant=15,mirrored=false": {"model": "britannia_mod:block/structure/birch_wall/birch_wall"}
   }
 }

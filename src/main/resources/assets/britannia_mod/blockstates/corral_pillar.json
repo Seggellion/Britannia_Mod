@@ -39,10 +39,10 @@
     "facing=west,style=2":  { "model": "britannia_mod:block/structure/corral_fence/corral_pillar_mirrored", "y": 270 },
     "facing=east,style=2":  { "model": "britannia_mod:block/structure/corral_fence/corral_pillar_mirrored", "y": 90 },
 
-	"facing=north,style=3": { "model": "britannia_mod:block/structure/corral_fence/corral_pillar_mirrored_shifted", "y": 0 },
-    "facing=south,style=3": { "model": "britannia_mod:block/structure/corral_fence/corral_pillar_mirrored_shifted", "y": 180 },
-    "facing=west,style=3":  { "model": "britannia_mod:block/structure/corral_fence/corral_pillar_mirrored_shifted", "y": 270 },
-    "facing=east,style=3":  { "model": "britannia_mod:block/structure/corral_fence/corral_pillar_mirrored_shifted", "y": 90 }
+	"facing=north,style=3": { "model": "britannia_mod:block/structure/corral_fence/corral_pillar_shifted_mirrored", "y": 0 },
+    "facing=south,style=3": { "model": "britannia_mod:block/structure/corral_fence/corral_pillar_shifted_mirrored", "y": 180 },
+    "facing=west,style=3":  { "model": "britannia_mod:block/structure/corral_fence/corral_pillar_shifted_mirrored", "y": 270 },
+    "facing=east,style=3":  { "model": "britannia_mod:block/structure/corral_fence/corral_pillar_shifted_mirrored", "y": 90 }
 
 
   }
