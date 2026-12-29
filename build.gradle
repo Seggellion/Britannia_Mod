@@ -451,6 +451,8 @@ tasks.named('jar', Jar) {
 }
 
 tasks.withType(Jar).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
     exclude 'data/britannia_palm_tier0/**'
     exclude 'data/britannia_palm_tier1/**'
     exclude 'data/britannia_cannon_c08/**'
@@ -586,6 +588,8 @@ tasks.register('generateBuildInfo') {
     def branch = gitBranchProvider
     def status = gitStatusProvider
     def version = mod_version
+    // Release builds can pin the timestamp to the clean commit's epoch.
+    def sourceEpoch = providers.environmentVariable('SOURCE_DATE_EPOCH')
     outputs.dir(outputDir)
     // Deliberately never up to date. The file is 6 lines, and a build timestamp
     // that silently belongs to an earlier build is worse than no timestamp: the
@@ -613,7 +617,9 @@ tasks.register('generateBuildInfo') {
                 "git.head=${read(head, 'unknown')}",
                 "git.branch=${read(branch, 'unknown')}",
                 "git.dirty=${dirty}",
-                "build.timestamp=${java.time.Instant.now()}",
+                "build.timestamp=${sourceEpoch.isPresent()
+                        ? java.time.Instant.ofEpochSecond(Long.parseLong(sourceEpoch.get()))
+                        : java.time.Instant.now()}",
                 ''
         ].join('\n')
     }
