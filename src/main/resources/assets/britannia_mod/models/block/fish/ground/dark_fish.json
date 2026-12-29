@@ -4,8 +4,8 @@
 	"render_type": "minecraft:cutout",
 	"texture_size": [32, 32],
 	"textures": {
-		"1": "britannia_mod:block/fish/mounted_turquoise_goldfish",
-		"particle": "britannia_mod:block/fish/mounted_turquoise_goldfish"
+		"1": "britannia_mod:block/fish/dark_fish",
+		"particle": "britannia_mod:block/fish/dark_fish"
 	},
 	"elements": [
 		{

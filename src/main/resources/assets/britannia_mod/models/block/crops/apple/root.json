@@ -4,7 +4,7 @@
 	"texture_size": [64, 64],
 	"textures": {
 		"0": "britannia_mod:block/crops/apple/root",
-		"1": "britannia_mod:block/crops/apple/orange_end",
+		"1": "britannia_mod:block/crops/apple/apple_end",
 		"particle": "britannia_mod:block/crops/apple/root"
 	},
 	"elements": [

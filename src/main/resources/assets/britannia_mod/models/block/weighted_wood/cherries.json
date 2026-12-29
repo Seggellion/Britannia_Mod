@@ -1,1 +1,1 @@
-{ "parent": "minecraft:block/cube_column", "textures": { "end": "britannia_mod:block/crops/cherries/wood", "side": "britannia_mod:block/crops/cherries/wood" } }
+{ "parent": "minecraft:block/cube_column", "textures": { "end": "britannia_mod:block/crops/cherry/wood", "side": "britannia_mod:block/crops/cherry/wood" } }

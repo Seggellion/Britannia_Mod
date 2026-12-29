@@ -3,9 +3,9 @@
 	"credit": "Seggellion from Ultimacraft",
 	"texture_size": [64, 64],
 	"textures": {
-		"0": "britannia_mod:block/crops/plum/orange_wood",
+		"0": "britannia_mod:block/crops/plum/trunk",
 		"1": "britannia_mod:block/crops/plum/wood",
-		"particle": "britannia_mod:block/crops/plum/orange_wood"
+		"particle": "britannia_mod:block/crops/plum/trunk"
 	},
 	"elements": [
 		{

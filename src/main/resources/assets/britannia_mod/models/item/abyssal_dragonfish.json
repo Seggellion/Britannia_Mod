@@ -1,0 +1,22 @@
+{
+  "parent": "britannia_mod:block/fish/ground/abyssal_dragonfish",
+  "display": {
+    "gui": {
+      "rotation": [
+        90,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.9,
+        0.9,
+        0.9
+      ]
+    }
+  }
+}

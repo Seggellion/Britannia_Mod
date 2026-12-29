@@ -3,9 +3,9 @@
 	"credit": "Seggellion from Ultimacraft",
 	"texture_size": [64, 64],
 	"textures": {
-		"0": "britannia_mod:block/crops/apple/apple_wood",
+		"0": "britannia_mod:block/crops/apple/trunk",
 		"1": "britannia_mod:block/crops/apple/apple_end",
-		"particle": "britannia_mod:block/crops/apple/apple_wood"
+		"particle": "britannia_mod:block/crops/apple/trunk"
 	},
 	"elements": [
 		{

@@ -1,1 +1,3 @@
-{ "parent": "britannia_mod:block/crops/lemon/log" }
+{
+  "parent": "britannia_mod:block/crops/lemon/lemon_log"
+}

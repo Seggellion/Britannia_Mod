@@ -3,7 +3,7 @@
 	"credit": "Seggellion from Ultimacraft",
 	"textures": {
 		"0": "britannia_mod:block/crops/mulberry/mulberry_age_7",
-		"1": "britannia_mod:block/crops/mulberry/mulberry_topDown",
+		"1": "britannia_mod:block/crops/mulberry/mulberry_top_down",
 		"particle": "britannia_mod:block/crops/mulberry/mulberry_age_7"
 	},
 	"elements": [
