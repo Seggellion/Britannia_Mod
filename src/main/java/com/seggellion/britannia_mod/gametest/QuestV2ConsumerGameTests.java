@@ -84,85 +84,85 @@ public final class QuestV2ConsumerGameTests {
 
     private QuestV2ConsumerGameTests() {}
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_gameplay_loopback", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_gameplay_loopback", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void actionRetryAndObservedDeliverShortfallThenLostResultUseExistingLedgers(GameTestHelper helper) {
         try { new GameplayScenario(helper).start(); }
         catch (Throwable failure) { throw new GameTestAssertException("gameplay setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_rewarded_removal_recovery", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_rewarded_removal_recovery", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void rewardedRunRecoversRemovedBeforeResultThenGainsSkillChoosesAndNotifiesClient(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.pauseRemoved = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("rewarded recovery setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_recovery_columns", timeoutTicks = 2400)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_recovery_columns", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void v2RecoveryUsesRemovalMarkersForBothColumnsAndKeepsStrandedProof(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.recoveryMatrix = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("recovery setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_refund_isolation", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_refund_isolation", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void concurrentHandinsRefundIntoFullPacksAndReplayOncePerPlayer(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.refundAndIsolation = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("refund setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_selection_carrots", timeoutTicks = 1200)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_selection_carrots", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void anySiblingCarrotsSelectableWithoutPreparingWheat(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.selection = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("selection setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_selection_identical", timeoutTicks = 1200)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_selection_identical", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void identicalItemsSecondObjectiveSelectableWithoutPreparingFirst(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.selection = true; scenario.identicalItems = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("selection setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_delayed_abandonment", timeoutTicks = 1200)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_delayed_abandonment", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void delayedUnknownDiscoveryCannotAbandonNewObservedRemoval(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.abandonmentRace = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("abandonment setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_selection_shortfall", timeoutTicks = 1200)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_selection_shortfall", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void shortfallOnFirstObjectiveDoesNotBlockSecond(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.selection = true; scenario.blockedFirst = "shortfall"; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("selection setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_selection_stranded", timeoutTicks = 1200)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_selection_stranded", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void strandedFirstObjectiveDoesNotBlockSecond(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.selection = true; scenario.blockedFirst = "stranded"; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("selection setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_selection_authority", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_selection_authority", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void selectionIsObservedScopedExpiresAndRecomputesAfterRefresh(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.selection = true; scenario.selectionAuthority = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("selection setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_discovery_respawn", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_discovery_respawn", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void actionRewardDiscoverySurvivesRealRespawnAndReplacementFetchFailure(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.respawnDiscovery = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("respawn setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_settlement_respawn", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_settlement_respawn", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void observedHandinSettlementDiscoverySurvivesRealRespawn(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.respawnDiscovery = true; scenario.respawnSettlement = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("respawn setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_stale_prepare", timeoutTicks = 1200)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_stale_prepare", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void heldPrepareCannotChangeANewerRemoval(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.stalePrepare = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("stale prepare setup: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_legacy_handin_compatibility", timeoutTicks = 1200)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_legacy_handin_compatibility", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void legacyCompatibilityRowPreventsASecondTransactionForTheSameActivation(GameTestHelper helper) {
         try { var scenario = new GameplayScenario(helper); scenario.legacyCompatibility = true; scenario.start(); }
         catch (Throwable failure) { throw new GameTestAssertException("legacy compatibility setup: " + failure.getMessage()); }
@@ -962,13 +962,17 @@ public final class QuestV2ConsumerGameTests {
                 recoveryCase++; matrix();
             }, 180);
         }
-        void await(Supplier<Boolean> ready, ThrowingRunnable next, int remaining) {
+        void await(Supplier<Boolean> ready, ThrowingRunnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, ThrowingRunnable next, long deadline) {
             try {
                 deliveryTime += 1_000;
                 QuestRewardDeliveryReconciler.tick(server);
                 if (ready.get()) next.run();
-                else if (remaining == 0) { cleanup(); helper.fail("gameplay loopback timed out"); }
-                else helper.runAfterDelay(1, () -> await(ready, next, remaining - 1));
+                else if (QuestGameTestTimeout.expired(deadline)) { cleanup(); helper.fail("gameplay loopback timed out"); }
+                else helper.runAfterDelay(1, () -> awaitUntil(ready, next, deadline));
             } catch (Throwable failure) { cleanup(); helper.fail("gameplay: " + failure.getMessage()); }
         }
         void cleanup() {
@@ -1008,7 +1012,7 @@ public final class QuestV2ConsumerGameTests {
         NetworkHandler.handleQuestV2Hello(player, new QuestV2HelloPayload(QuestV2HelloPayload.PROTOCOL));
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_loopback_matrix", timeoutTicks = 4000)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_loopback_matrix", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void releasedFixturesCoverStaleReplayRevocationTwoPlayersChoicesRequirementsAndTerminalRemoval(
             GameTestHelper helper) {
         try {
@@ -1020,7 +1024,7 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_structural_fallback", timeoutTicks = 600)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_structural_fallback", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void revisionThreeFormatOneStructuralFallbackReachesTheClient(GameTestHelper helper) {
         try {
             new StructuralFallbackScenario(helper).start();
@@ -1031,7 +1035,7 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_loopback_restart", timeoutTicks = 4000)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_loopback_restart", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void restartReusesTheDurableCommandIdentityAndBody(GameTestHelper helper) {
         try {
             new RestartScenario(helper).start();
@@ -1042,7 +1046,7 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_held_restart", timeoutTicks = 1200)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_held_restart", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void malformedWriteAnswerStaysHeldAcrossRestart(GameTestHelper helper) {
         try {
             new HeldRestartScenario(helper).start();
@@ -1053,13 +1057,13 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_production_entry", timeoutTicks = 300)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_production_entry", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void listedPlayerOffersAndAcceptsThroughProductionEntryPoints(GameTestHelper helper) {
         try { new OfferAcceptanceScenario(helper).start(); }
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 entry setup failed: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_giver_specific_offers", timeoutTicks = 500)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_giver_specific_offers", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void eachGiverOffersOnlyItsBoundQuestAndAnUnboundGiverOffersNothing(GameTestHelper helper) {
         try { new GiverSpecificOfferScenario(helper).start(); }
         catch (Throwable failure) {
@@ -1067,7 +1071,7 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_prerequisite", timeoutTicks = 600)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_prerequisite", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void prerequisiteCapabilityOmitsRefusesAndAcceptsWithoutClientClaims(GameTestHelper helper) {
         try { new PrerequisiteAcceptanceScenario(helper).start(); }
         catch (Throwable failure) {
@@ -1075,19 +1079,19 @@ public final class QuestV2ConsumerGameTests {
         }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_d0119_routing", timeoutTicks = 300)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_d0119_routing", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void legacyAndCompatibilityStatesRouteThroughProductionEntryPoints(GameTestHelper helper) {
         try { new CompatibilityRoutingScenario(helper).start(); }
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 routing setup failed: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_d0119_reconnect", timeoutTicks = 500)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_d0119_reconnect", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void heldCompletionsAndSupersededOffersCannotCrossLoginEpochs(GameTestHelper helper) {
         try { new ReconnectCompletionScenario(helper).start(); }
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 reconnect setup failed: " + failure.getMessage()); }
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_journal_epoch", timeoutTicks = 500)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_journal_epoch", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void reconnectCannotChooseUntilItsOwnJournalInstallsThroughProductionHandlers(GameTestHelper helper) {
         try { new JournalEpochScenario(helper).start(); }
         catch (Throwable failure) { throw new GameTestAssertException("quest v2 journal-epoch setup failed: " + failure.getMessage()); }
@@ -1490,11 +1494,15 @@ public final class QuestV2ConsumerGameTests {
             cleanup(); helper.succeed();
         }
 
-        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, ThrowingRunnable next, long deadline) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) next.run();
-                else if (attempts == 0) helper.fail("timed out waiting for D-0119 routing");
-                else await(ready, next, attempts - 1);
+                else if (QuestGameTestTimeout.expired(deadline)) helper.fail("timed out waiting for D-0119 routing");
+                else awaitUntil(ready, next, deadline);
             }));
         }
 
@@ -1626,11 +1634,15 @@ public final class QuestV2ConsumerGameTests {
             cleanup(); helper.succeed();
         }
 
-        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, ThrowingRunnable next, long deadline) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) next.run();
-                else if (attempts == 0) helper.fail("timed out waiting for reconnect completion");
-                else await(ready, next, attempts - 1);
+                else if (QuestGameTestTimeout.expired(deadline)) helper.fail("timed out waiting for reconnect completion");
+                else awaitUntil(ready, next, deadline);
             }));
         }
 
@@ -1722,11 +1734,15 @@ public final class QuestV2ConsumerGameTests {
             cleanup(); helper.succeed();
         }
 
-        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, ThrowingRunnable next, long deadline) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) next.run();
-                else if (attempts == 0) helper.fail("timed out waiting for journal epoch stage");
-                else await(ready, next, attempts - 1);
+                else if (QuestGameTestTimeout.expired(deadline)) helper.fail("timed out waiting for journal epoch stage");
+                else awaitUntil(ready, next, deadline);
             }));
         }
 
@@ -1847,12 +1863,16 @@ public final class QuestV2ConsumerGameTests {
             root.add("offers", offers); return root.toString();
         }
 
-        private void await(Supplier<Boolean> ready, Runnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, Runnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, Runnable next, long deadline) {
             helper.runAfterDelay(1, () -> {
                 try {
                     if (ready.get()) next.run();
-                    else if (attempts == 0) { cleanup(); helper.fail("timed out waiting for giver-specific offers"); }
-                    else await(ready, next, attempts - 1);
+                    else if (QuestGameTestTimeout.expired(deadline)) { cleanup(); helper.fail("timed out waiting for giver-specific offers"); }
+                    else awaitUntil(ready, next, deadline);
                 } catch (Throwable failure) { cleanup(); helper.fail(failure.getMessage()); }
             });
         }
@@ -1974,11 +1994,15 @@ public final class QuestV2ConsumerGameTests {
             cleanup(); helper.succeed();
         }
 
-        private void await(Supplier<Boolean> ready, Runnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, Runnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, Runnable next, long deadline) {
             helper.runAfterDelay(1, () -> {
                 if (ready.get()) next.run();
-                else if (attempts == 0) { cleanup(); helper.fail("timed out waiting for v2 production entry"); }
-                else await(ready, next, attempts - 1);
+                else if (QuestGameTestTimeout.expired(deadline)) { cleanup(); helper.fail("timed out waiting for v2 production entry"); }
+                else awaitUntil(ready, next, deadline);
             });
         }
 
@@ -2124,16 +2148,20 @@ public final class QuestV2ConsumerGameTests {
             helper.succeed();
         }
 
-        private void await(Supplier<Boolean> ready, Runnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, Runnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, Runnable next, long deadline) {
             helper.runAfterDelay(1, () -> {
                 if (ready.get()) next.run();
-                else if (attempts == 0) {
+                else if (QuestGameTestTimeout.expired(deadline)) {
                     cleanup();
                     helper.fail("timed out waiting for prerequisite scenario; offers="
                             + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS) + " acceptances="
                             + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_ACCEPTANCES)
                             + " messages=" + sink.messages);
-                } else await(ready, next, attempts - 1);
+                } else awaitUntil(ready, next, deadline);
             });
         }
 
@@ -2235,11 +2263,15 @@ public final class QuestV2ConsumerGameTests {
             helper.succeed();
         }
 
-        private void await(Supplier<Boolean> ready, Runnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, Runnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, Runnable next, long deadline) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) next.run();
-                else if (attempts == 0) helper.fail("timed out waiting for revision-3 format_1 journal");
-                else await(ready, next, attempts - 1);
+                else if (QuestGameTestTimeout.expired(deadline)) helper.fail("timed out waiting for revision-3 format_1 journal");
+                else awaitUntil(ready, next, deadline);
             }));
         }
 
@@ -2443,16 +2475,20 @@ public final class QuestV2ConsumerGameTests {
             cleanup(); helper.succeed();
         }
 
-        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, ThrowingRunnable next, long deadline) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) helper.runAfterDelay(1, () -> guarded(next));
-                else if (attempts == 0) helper.fail("timed out waiting for loopback Rails completion stage=" + stage
+                else if (QuestGameTestTimeout.expired(deadline)) helper.fail("timed out waiting for loopback Rails completion stage=" + stage
                         + " journal=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL)
                         + " requirements=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS)
                         + " commands=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS)
                         + " offers=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_OFFERS)
                         + " messages=" + sink.messages);
-                else await(ready, next, attempts - 1);
+                else awaitUntil(ready, next, deadline);
             }));
         }
 
@@ -2569,15 +2605,19 @@ public final class QuestV2ConsumerGameTests {
             cleanup(); helper.succeed();
         }
 
-        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, ThrowingRunnable next, long deadline) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) helper.runAfterDelay(1, () -> guarded(next));
-                else if (attempts == 0) helper.fail("timed out waiting for restart loopback completion stage=" + stage
+                else if (QuestGameTestTimeout.expired(deadline)) helper.fail("timed out waiting for restart loopback completion stage=" + stage
                         + " journal=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_JOURNAL)
                         + " requirements=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_REQUIREMENTS)
                         + " commands=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS)
                         + " queue=" + first.queue().all().size() + " messages=" + sink.messages);
-                else await(ready, next, attempts - 1);
+                else awaitUntil(ready, next, deadline);
             }));
         }
 
@@ -2668,13 +2708,17 @@ public final class QuestV2ConsumerGameTests {
             }));
         }
 
-        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, ThrowingRunnable next, long deadline) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) helper.runAfterDelay(1, () -> guarded(next));
-                else if (attempts == 0) helper.fail("timed out waiting for held restart stage=" + stage
+                else if (QuestGameTestTimeout.expired(deadline)) helper.fail("timed out waiting for held restart stage=" + stage
                         + " commands=" + rails.calls(RailsApiUrlResolver.Endpoint.QUEST_V2_COMMANDS)
                         + " queue=" + first.queue().all().size());
-                else await(ready, next, attempts - 1);
+                else awaitUntil(ready, next, deadline);
             }));
         }
 

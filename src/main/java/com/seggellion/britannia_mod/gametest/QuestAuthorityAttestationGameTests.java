@@ -45,6 +45,9 @@ public final class QuestAuthorityAttestationGameTests {
     private static final String TEMPLATE = "service_npc_spawn_test_empty";
     /** Async lifecycle work is bounded below by elapsed time; this is only the framework's stuck-test backstop. */
     private static final int WALL_CLOCK_SAFETY_TICKS = 1_000_000;
+    // The initial capture hashes the entire unpacked development mod and selected packs.
+    // A cold Windows checkout can take over a minute to open those files.
+    private static final Duration INITIAL_CAPTURE_WAIT = Duration.ofMinutes(3);
     private static final Duration ASYNC_WAIT = Duration.ofSeconds(20);
     private static final Duration RELOAD_WAIT = Duration.ofSeconds(60);
     private static final String LOCATION_PUBLIC_ID = "11111111-1111-4111-8111-111111111111";
@@ -96,7 +99,7 @@ public final class QuestAuthorityAttestationGameTests {
                 com.seggellion.britannia_mod.server.http.ServerHttpExecutor::submit,
                 com.seggellion.britannia_mod.server.http.CancellableHttpRequest::new);
         QuestAuthorityAttestationService.startForGameTesting(server, client);
-        poll(helper, endpoint, requests, serverKey, deadlineAfter(ASYNC_WAIT));
+        poll(helper, endpoint, requests, serverKey, deadlineAfter(INITIAL_CAPTURE_WAIT));
     }
 
     @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_unpublished",
@@ -142,7 +145,7 @@ public final class QuestAuthorityAttestationGameTests {
                 com.seggellion.britannia_mod.server.http.ServerHttpExecutor::submit,
                 com.seggellion.britannia_mod.server.http.CancellableHttpRequest::new);
         QuestAuthorityAttestationService.startForGameTesting(server, client);
-        pollUnpublished(helper, endpoint, requests, serverKey, deadlineAfter(ASYNC_WAIT));
+        pollUnpublished(helper, endpoint, requests, serverKey, deadlineAfter(INITIAL_CAPTURE_WAIT));
     }
 
     @GameTest(template = TEMPLATE, batch = "quest_authority_attestation_lifecycle",

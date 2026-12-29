@@ -82,7 +82,7 @@ public final class QuestJournalRefreshGameTests {
     }
 
     /** Case (a): an accept answer may seed X, but X cannot make that partial view authoritative. */
-    @GameTest(template = TEMPLATE, batch = "quest_journal_seeded_choose", timeoutTicks = 400)
+    @GameTest(template = TEMPLATE, batch = "quest_journal_seeded_choose", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void anInteractSeededJournalIsFetchedBeforeTheNextChoose(GameTestHelper helper) {
         runScenario(helper, scenario -> {
             scenario.fetchAnswers(Optional.empty(), Optional.of(scenario.fullJournal()));
@@ -113,7 +113,7 @@ public final class QuestJournalRefreshGameTests {
     }
 
     /** Case (b): Y is fetched and resumed rather than refused because only X was seeded. */
-    @GameTest(template = TEMPLATE, batch = "quest_journal_unseeded_choose", timeoutTicks = 400)
+    @GameTest(template = TEMPLATE, batch = "quest_journal_unseeded_choose", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void anUnseededQuestIsFetchedAndResumed(GameTestHelper helper) {
         runScenario(helper, scenario -> {
             scenario.fetchAnswers(Optional.empty(), Optional.of(scenario.fullJournal()));
@@ -136,7 +136,7 @@ public final class QuestJournalRefreshGameTests {
     }
 
     /** Case (c): a seeded partial journal still answers UNKNOWN for every unseeded quest. */
-    @GameTest(template = TEMPLATE, batch = "quest_journal_seeded_unknown", timeoutTicks = 400)
+    @GameTest(template = TEMPLATE, batch = "quest_journal_seeded_unknown", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void anInteractSeededJournalKeepsUnseededQuestStateUnknown(GameTestHelper helper) {
         runScenario(helper, scenario -> {
             scenario.fetchAnswers(Optional.empty());
@@ -159,7 +159,7 @@ public final class QuestJournalRefreshGameTests {
     }
 
     /** Case (d): INTERACT itself waits for a successful cold-journal refresh. */
-    @GameTest(template = TEMPLATE, batch = "quest_journal_first_interact", timeoutTicks = 400)
+    @GameTest(template = TEMPLATE, batch = "quest_journal_first_interact", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void aFirstInteractRequestsTheColdJournal(GameTestHelper helper) {
         runScenario(helper, scenario -> {
             scenario.fetchAnswers(Optional.of(scenario.fullJournal()));
@@ -181,7 +181,7 @@ public final class QuestJournalRefreshGameTests {
     }
 
     /** A saturated fallback accept that beats the fetch completion must survive that completion. */
-    @GameTest(template = TEMPLATE, batch = "quest_journal_saturated_interleaving", timeoutTicks = 400)
+    @GameTest(template = TEMPLATE, batch = "quest_journal_saturated_interleaving", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void aSaturatedInteractAcceptIsNotOverwrittenByTheInFlightRefresh(GameTestHelper helper) {
         runScenario(helper, scenario -> {
             scenario.blockFetch(Optional.of(List.of(otherJournalEntry())));
@@ -496,16 +496,16 @@ public final class QuestJournalRefreshGameTests {
         }
 
         void await(BooleanSupplier ready, Runnable assertion) {
-            await(ready, assertion, 300);
+            awaitUntil(ready, assertion, QuestGameTestTimeout.deadline(300));
         }
 
-        private void await(BooleanSupplier ready, Runnable assertion, int remaining) {
+        private void awaitUntil(BooleanSupplier ready, Runnable assertion, long deadline) {
             helper.runAfterDelay(1, () -> {
                 try {
                     capturePackets();
                     if (ready.getAsBoolean()) {
                         assertion.run();
-                    } else if (remaining == 0) {
+                    } else if (QuestGameTestTimeout.expired(deadline)) {
                         close();
                         helper.fail("cold-journal scenario timed out: fetches=" + fetches.get()
                             + " interact_calls=" + rails.interactCalls()
@@ -513,7 +513,7 @@ public final class QuestJournalRefreshGameTests {
                             + " journal_size=" + ServerQuestTable.journalSize(player.getUUID())
                             + " latest_sync=" + latestSyncCount);
                     } else {
-                        await(ready, assertion, remaining - 1);
+                        awaitUntil(ready, assertion, deadline);
                     }
                 } catch (Throwable failure) {
                     close();

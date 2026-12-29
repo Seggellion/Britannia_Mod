@@ -69,27 +69,27 @@ import static com.seggellion.britannia_mod.server.http.RailsApiUrlResolver.Endpo
 public final class QuestV2MatrixCoverageGameTests {
     private QuestV2MatrixCoverageGameTests() {}
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_matrix_c02_exactly", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_matrix_c02_exactly", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void exactlyActionClosesAtQuantityAndCannotOvershoot(GameTestHelper helper) {
         start(helper, Kind.EXACTLY);
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_matrix_c03_at_least", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_matrix_c03_at_least", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void atLeastDeliverConsumesOnlyQuantityAndRetriesSavedResult(GameTestHelper helper) {
         start(helper, Kind.DELIVER);
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_matrix_chain", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_matrix_chain", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void chainEntersTwoNonterminalNodesAndRewardsSuccessOnce(GameTestHelper helper) {
         start(helper, Kind.CHAIN);
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_matrix_failure", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_matrix_failure", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void failureChooseRelaysVerbatimNoticeOnceWithoutQuestReward(GameTestHelper helper) {
         start(helper, Kind.FAILURE);
     }
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_matrix_sequence", timeoutTicks = 1800)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_matrix_sequence", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void sequenceOpensChildrenInOrderAndUnlocksOnlyAfterLast(GameTestHelper helper) {
         start(helper, Kind.SEQUENCE);
     }
@@ -730,16 +730,19 @@ public final class QuestV2MatrixCoverageGameTests {
                 }
             };
         }
-        void await(Supplier<Boolean> condition, Step next) { await(condition, next, 400); }
-        void await(Supplier<Boolean> condition, Step next, int remaining) {
+        void await(Supplier<Boolean> condition, Step next) {
+            awaitUntil(condition, next, QuestGameTestTimeout.deadline(400));
+        }
+
+        private void awaitUntil(Supplier<Boolean> condition, Step next, long deadline) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 deliveryTime += 1_000;
                 QuestRewardDeliveryReconciler.tick(server);
                 if (condition.get()) next.run();
-                else if (remaining == 0) throw new GameTestAssertException("matrix timeout at " + stage
+                else if (QuestGameTestTimeout.expired(deadline)) throw new GameTestAssertException("matrix timeout at " + stage
                         + " observations=" + rails.calls(QUEST_V2_OBSERVATIONS) + " commands=" + rails.calls(QUEST_V2_COMMANDS)
                         + " requirements=" + rails.calls(QUEST_V2_REQUIREMENTS) + " messages=" + sink.messages);
-                else await(condition, next, remaining - 1);
+                else awaitUntil(condition, next, deadline);
             }));
         }
         void later(Step step) { helper.runAfterDelay(10, () -> guarded(step)); }
