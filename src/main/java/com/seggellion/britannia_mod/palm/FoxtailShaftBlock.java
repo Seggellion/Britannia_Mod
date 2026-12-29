@@ -3,6 +3,7 @@ package com.seggellion.britannia_mod.palm;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -29,6 +30,7 @@ final class FoxtailShaftBlock extends PalmVisualBlock {
         }
 
         private static VoxelShape selection(double[] profile) {
+            // Keep the exact strip union without re-boxing every partial shape during chunk lighting.
             VoxelShape result = Shapes.empty();
             for (int i = 0; i < profile.length - 2; i += 2) {
                 double bottom = profile[i];
@@ -38,21 +40,22 @@ final class FoxtailShaftBlock extends PalmVisualBlock {
                     double start = bottom + (top - bottom) * band / bands;
                     double end = bottom + (top - bottom) * (band + 1) / bands;
                     double radius = profile[i + 1] + (profile[i + 3] - profile[i + 1]) * (band + .5) / bands;
-                    result = Shapes.or(result, disc(radius, start, end));
+                    result = Shapes.joinUnoptimized(result, disc(radius, start, end), BooleanOp.OR);
                 }
             }
-            return result.optimize();
+            return result;
         }
 
         // Overlapping strips approximate the 16-sided disc with eightfold symmetry.
         private static VoxelShape disc(double radius, double bottom, double top) {
+            // Keep the exact strip union without re-boxing every partial shape during chunk lighting.
             VoxelShape result = Shapes.empty();
             for (int i = 1; i <= 8; i++) {
                 double z = radius * i / 8;
                 double sample = radius * (i - .5) / 8;
                 double x = Math.sqrt(radius * radius - sample * sample);
-                result = Shapes.or(result, Shapes.box(.5 - x, bottom, .5 - z, .5 + x, top, .5 + z),
-                        Shapes.box(.5 - z, bottom, .5 - x, .5 + z, top, .5 + x));
+                result = Shapes.joinUnoptimized(result, Shapes.box(.5 - x, bottom, .5 - z, .5 + x, top, .5 + z), BooleanOp.OR);
+                result = Shapes.joinUnoptimized(result, Shapes.box(.5 - z, bottom, .5 - x, .5 + z, top, .5 + x), BooleanOp.OR);
             }
             return result;
         }

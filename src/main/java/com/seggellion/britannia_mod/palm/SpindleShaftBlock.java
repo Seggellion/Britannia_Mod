@@ -3,6 +3,7 @@ package com.seggellion.britannia_mod.palm;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -68,10 +69,10 @@ final class SpindleShaftBlock extends PalmVisualBlock {
                 double z = Math.rint(256 * radius * strip / 4) / 256;
                 double middle = radius * (strip - .5) / 4;
                 double x = Math.rint(256 * Math.sqrt(radius * radius - middle * middle)) / 256;
-                slice = Shapes.or(slice, Shapes.box(.5-x, low, .5-z, .5+x, high, .5+z),
-                        Shapes.box(.5-z, low, .5-x, .5+z, high, .5+x));
+                slice = Shapes.joinUnoptimized(slice, Shapes.box(.5-x, low, .5-z, .5+x, high, .5+z), BooleanOp.OR);
+                slice = Shapes.joinUnoptimized(slice, Shapes.box(.5-z, low, .5-x, .5+z, high, .5+x), BooleanOp.OR);
             }
-            shape = Shapes.or(shape, slice);
+            shape = Shapes.joinUnoptimized(shape, slice, BooleanOp.OR);
         }
         return shape;
     }
