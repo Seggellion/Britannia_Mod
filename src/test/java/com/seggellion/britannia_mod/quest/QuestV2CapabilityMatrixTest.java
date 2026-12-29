@@ -205,7 +205,7 @@ class QuestV2CapabilityMatrixTest {
                 assertEquals(reference, requiredString(row, "gametest"));
                 assertFalse(row.has("blocking_decision"), "promoted row retains a blocker: " + key);
                 Pattern declaration = Pattern.compile("@GameTest\\(template = \\\"service_npc_spawn_test_empty\\\", batch = \\\""
-                        + Pattern.quote(batches.get(key)) + "\\\", timeoutTicks = 1800\\)\\s+public static void "
+                        + Pattern.quote(batches.get(key)) + "\\\", timeoutTicks = QuestGameTestTimeout\\.BACKSTOP_TICKS\\)\\s+public static void "
                         + Pattern.quote(methods.get(key)) + "\\(GameTestHelper helper\\)");
                 assertTrue(declaration.matcher(source).find(), "evidence must be a required test in its own batch: " + reference);
             }

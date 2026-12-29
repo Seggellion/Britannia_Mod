@@ -42,7 +42,7 @@ import java.util.function.Supplier;
 public final class QuestV2AbandonGameTests {
     private QuestV2AbandonGameTests() {}
 
-    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_abandon_r4", timeoutTicks = 600)
+    @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v2_abandon_r4", timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void confirmedAbandonPersistsBeforeSendAndRelaysAbandonedNotice(GameTestHelper helper) {
         Scenario scenario = new Scenario(helper);
         scenario.guarded(scenario::start);
@@ -135,11 +135,15 @@ public final class QuestV2AbandonGameTests {
             helper.succeed();
         }
 
-        private void await(Supplier<Boolean> ready, Step next, int attempts) {
+        private void await(Supplier<Boolean> ready, Step next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, Step next, long deadline) {
             helper.runAfterDelay(1, () -> guarded(() -> {
                 if (ready.get()) next.run();
-                else if (attempts == 0) throw new GameTestAssertException("timed out waiting for abandon stage");
-                else await(ready, next, attempts - 1);
+                else if (QuestGameTestTimeout.expired(deadline)) throw new GameTestAssertException("timed out waiting for abandon stage");
+                else awaitUntil(ready, next, deadline);
             }));
         }
 

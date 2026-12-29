@@ -530,7 +530,7 @@ public final class QuestV1RetirementGameTests {
     }
 
     @GameTest(template = "service_npc_spawn_test_empty", batch = "quest_v1_retirement_v2_effects",
-            timeoutTicks = 1200)
+            timeoutTicks = QuestGameTestTimeout.BACKSTOP_TICKS)
     public static void retiredModeProducesFarmingHandinAndQuestGiverEffectsWithoutLegacyLedgerAccess(
             GameTestHelper helper) {
         try {
@@ -713,7 +713,6 @@ public final class QuestV1RetirementGameTests {
             return handinPrepares.get() == 1 && handinResults.get() == 1 && handinInquiries.get() == 1
                     && rows.size() == 1 && rows.getFirst().localState() == QuestHandinLocalState.REFUNDED
                     && player.getInventory().countItem(Items.WHEAT) == 2
-                    && PlayerDataStore.handinRemovalRecorded(player, rows.getFirst().handinUuid())
                     && QuestV2RewardDeliveryLedger.find(server, refundDelivery).map(
                             row -> row.localState() == QuestRewardDeliveryLocalState.ACKNOWLEDGED).orElse(false)
                     && requirement(1).map(QuestV2Models.Requirement::complete).orElse(false);
@@ -880,6 +879,10 @@ public final class QuestV1RetirementGameTests {
             JsonObject request = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
             UUID handin = UUID.fromString(request.getAsJsonArray("handin_uuids").get(0).getAsString());
             QuestHandinLedgerEntry saved = QuestV2HandinLedger.find(server, handin).orElseThrow();
+            // A periodic recovery can reap this proof as soon as the refund is settled.
+            // Check it while the request still needs it, before returning the receipt.
+            check(PlayerDataStore.handinRemovalRecorded(player, handin),
+                    "retired V2 hand-in lacked its removal marker at reconciliation");
             JsonObject answer = QuestV2ConsumerGameTests.fixture("handin_envelopes.json")
                     .getAsJsonObject("cases").getAsJsonObject("reconcile")
                     .getAsJsonObject("response").deepCopy();
@@ -898,16 +901,20 @@ public final class QuestV1RetirementGameTests {
             return answer.toString();
         }
 
-        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int attempts) {
+        private void await(Supplier<Boolean> ready, ThrowingRunnable next, int normalTicks) {
+            awaitUntil(ready, next, QuestGameTestTimeout.deadline(normalTicks));
+        }
+
+        private void awaitUntil(Supplier<Boolean> ready, ThrowingRunnable next, long deadline) {
             helper.runAfterDelay(1, () -> {
                 try {
                     deliveryTime += 1_000L;
                     if (ready.get()) next.run();
-                    else if (attempts == 0) {
+                    else if (QuestGameTestTimeout.expired(deadline)) {
                         cleanup();
                         helper.fail("timed out waiting for " + stage);
                     } else {
-                        await(ready, next, attempts - 1);
+                        awaitUntil(ready, next, deadline);
                     }
                 } catch (Throwable failure) {
                     cleanup();

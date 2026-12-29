@@ -638,7 +638,16 @@ public final class QuestV2ConsumerGameTests {
                 answer.addProperty("run_public_id", row.v2().run().toString()); answer.addProperty("objective_public_id", row.v2().objective().toString());
                 return answer.toString();
             });
-            rails.answer(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE, 200, body -> inquiry(body, "consumed"));
+            // A periodic sweep can inquire about the first hand-in before the selected one.
+            // Only the selected activation has a consumed receipt.
+            rails.answerRepeatedly(RailsApiUrlResolver.Endpoint.QUEST_V2_HANDIN_RECONCILE, 200, body -> {
+                var request = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+                UUID target = UUID.fromString(request.getAsJsonArray("handin_uuids").get(0).getAsString());
+                var row = QuestV2HandinLedger.find(server, target).orElseThrow();
+                if (row.v2().activation().equals(secondActivation)) return inquiry(body, "consumed");
+                check(blockedFirst != null, "unexpected inquiry for an unselected objective");
+                return inquiry(body, blockedFirst.equals("stranded") ? "unknown" : "pending");
+            });
             followup();
             player.setShiftKeyDown(true); clickRecipient(player); player.setShiftKeyDown(false);
             await(() -> QuestV2HandinLedger.store(server).entriesFor(player.getUUID()).stream().anyMatch(r -> r.localState() == QuestHandinLocalState.CONSUMED), () -> {
