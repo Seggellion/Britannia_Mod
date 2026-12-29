@@ -1,7 +1,7 @@
 {
   "parent": "block/block",
   "textures": {
-    "all": "britannia_mod:block/world/cave_floor5"
+    "all": "britannia_mod:block/world/cave_floor_4"
   },
   "elements": [
     {

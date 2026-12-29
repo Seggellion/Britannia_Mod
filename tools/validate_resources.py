@@ -11,7 +11,7 @@ Checks
   2. every blockstate variant references a model that exists, case-sensitively
   3. every model's parent and textures resolve, case-sensitively
   4. every declared blockstate property combination has a variant (no missing-model states)
-  5. no element declares a zero-thickness box with faces on both sides of it (guaranteed z-fight)
+  5. zero-thickness sheets may have two opposing faces, but need a nonzero area
   6. no two elements in a model declare identical coplanar overlapping faces
   7. elements stay inside Minecraft's legal -16..32 model range
 
@@ -27,6 +27,7 @@ trying to get the whole tree to zero in one go.
 import argparse
 import itertools
 import json
+import math
 import os
 import sys
 from collections import defaultdict
@@ -106,7 +107,7 @@ def texture_path(ref):
 
 def load_json(path, report):
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             return json.load(fh)
     except ValueError as exc:
         report.error(rel(path), "does not parse: %s" % exc)
@@ -254,7 +255,9 @@ def check_geometry(path, data, report):
         try:
             lo = [float(v) for v in element["from"]]
             hi = [float(v) for v in element["to"]]
-        except (KeyError, TypeError, ValueError):
+            if len(lo) != 3 or len(hi) != 3 or not all(math.isfinite(v) for v in lo + hi):
+                raise ValueError("expected three finite coordinates per corner")
+        except (KeyError, TypeError, ValueError, OverflowError):
             report.error(rel(path), "element %d has a malformed from/to" % index)
             continue
 
@@ -268,17 +271,17 @@ def check_geometry(path, data, report):
 
         faces = element.get("faces") or {}
 
-        # A zero-thickness element with faces on both sides of the flat axis renders two quads in
-        # exactly the same plane, which always z-fights.
-        for axis, pair in ((0, ("west", "east")), (1, ("down", "up")), (2, ("north", "south"))):
-            if abs(hi[axis] - lo[axis]) < 1e-9 and pair[0] in faces and pair[1] in faces:
-                report.error(rel(path),
-                             "element %d is flat on axis %d but declares both '%s' and '%s' "
-                             "- those quads are coplanar and will z-fight" % (index, axis, *pair))
+        # Opposing faces have opposite winding. Minecraft culls the back face
+        # on normal cutout/solid models, so a thin leaf can be visible from
+        # either side without a depth conflict. Same-facing overlaps are
+        # checked separately below. A collapsed line or point has no area.
+        flat_axes = sum(abs(a - b) < 1e-9 for a, b in zip(lo, hi))
+        if flat_axes > 1:
+            report.error(rel(path), "element %d has no surface area" % index)
 
         for face, spec in faces.items():
             uv = spec.get("uv")
-            if uv is not None and len(uv) != 4:
+            if uv is not None and (not isinstance(uv, list) or len(uv) != 4):
                 report.error(rel(path), "element %d face '%s' has a malformed uv" % (index, face))
             key = quad_key(face, lo, hi)
             if key is not None:
@@ -321,9 +324,13 @@ def check_coplanar_overlaps(path, elements, report):
                 try:
                     plane_a = float(first[side][axis])
                     plane_b = float(second[side][axis])
-                except (KeyError, TypeError, ValueError):
+                except (IndexError, KeyError, TypeError, ValueError, OverflowError):
                     continue
-                if abs(plane_a - plane_b) < 1e-6 and overlaps(span(first, axis), span(second, axis)):
+                try:
+                    coincident = abs(plane_a - plane_b) < 1e-6 and overlaps(span(first, axis), span(second, axis))
+                except (IndexError, KeyError, TypeError, ValueError):
+                    continue
+                if coincident:
                     report.warn(rel(path),
                                 "elements %d and %d both declare a '%s' face at %g with "
                                 "overlapping footprints - these will z-fight"

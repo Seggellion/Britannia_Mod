@@ -1,7 +1,7 @@
 {
     "parent": "block/block",
     "textures": {
-      "all": "britannia_mod:block/shade_spawn_block"
+      "all": "britannia_mod:item/shade_spawn_block"
     }
   }
   

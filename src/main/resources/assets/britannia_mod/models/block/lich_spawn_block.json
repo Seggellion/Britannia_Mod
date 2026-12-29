@@ -1,7 +1,7 @@
 {
     "parent": "block/block",
     "textures": {
-      "all": "britannia_mod:block/lich_spawn_block"
+      "all": "britannia_mod:item/lich_spawn_block"
     }
   }
   

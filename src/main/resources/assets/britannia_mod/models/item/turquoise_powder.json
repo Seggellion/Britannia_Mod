@@ -1,4 +1,6 @@
 {
-    "parent": "britannia_mod:block/turquoise_powder"
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "britannia_mod:item/turquoise_powder"
   }
-  
+}

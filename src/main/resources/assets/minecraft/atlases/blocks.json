@@ -4,6 +4,10 @@
       "type": "directory",
       "source": "banner",
       "prefix": "banner/"
+    },
+    {
+      "type": "single",
+      "resource": "britannia_mod:screens/sign_icons/placeholder"
     }
   ]
 }

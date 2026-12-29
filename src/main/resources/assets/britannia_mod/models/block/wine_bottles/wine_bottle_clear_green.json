@@ -1,0 +1,6 @@
+{
+  "parent": "britannia_mod:block/wine_bottles/wine_bottle_clear_label",
+  "textures": {
+    "label": "britannia_mod:block/wine_bottles/wine_bottle_blue_green"
+  }
+}
