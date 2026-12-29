@@ -35,8 +35,8 @@ WALLS = [
 MIRRORABLE = ["plaster_wall_large_window", "ornate_wall_large_window",
                       "plaster_wall_and_support_blank"]
 
-# BannisterBlock: facing x shape x branch_right
-FLOORS = ["bannister", "plaster_wall_and_support_blank_half",
+# Other floor pieces have no wall_branch property.
+FLOORS = ["plaster_wall_and_support_blank_half",
           "plaster_wall_support_diagonal_east_half", "plaster_wall_support_diagonal_south_half"]
 
 # PlasterWallBlankHalfBlock: the half-wall state, plus its isolated far-edge return model selector
@@ -69,6 +69,12 @@ def main():
             ["facing=" + f, "shape=" + s, "branch_right=" + b, "mirrored=" + m, "half=" + h]
             for f, s, b, m, h in itertools.product(DIRECTIONS, SHAPES, BOOLEANS, BOOLEANS, HALVES)
         ]
+
+    # BannisterBlock also selects a separate branch where a wall joins it.
+    states["bannister"] = [
+        ["facing=" + f, "shape=" + s, "branch_right=" + b, "wall_branch=" + w]
+        for f, s, b, w in itertools.product(DIRECTIONS, SHAPES, BOOLEANS, BOOLEANS)
+    ]
 
     for name in FLOORS:
         states[name] = [
