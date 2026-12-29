@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import com.seggellion.britannia_mod.network.payload.ClientboundQuestV2Payload;
+import com.seggellion.britannia_mod.skill.SkillKeys;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 
@@ -30,6 +31,10 @@ import java.util.function.BooleanSupplier;
 public final class QuestV2Loader {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int MAX_JOURNAL_PAGES = 64;
+    /** Wait for Rails' asynchronous skill-signal sweep before reading the journal again. */
+    public static final long SKILL_GAIN_REFRESH_DELAY_MILLIS = 2_000L;
+    /** Total journal reads allowed for one persisted gain/objective pair. */
+    public static final int SKILL_GAIN_REFRESH_MAX_ATTEMPTS = 3;
     private static final String HELD_MESSAGE =
             "A quest request could not be confirmed and is waiting for review.";
     public interface ClientSink {
@@ -73,15 +78,22 @@ public final class QuestV2Loader {
     private final QuestV2FollowupStore followups;
     private final QuestV2NoticeStore notices;
     private final QuestV2ModeStore modes;
+    private final QuestV2RowanAcceptanceStore rowanAcceptances;
+    private final QuestV2KillOutbox killOutbox;
+    private final QuestV2Kills kills;
+    private final QuestV2EscortStore escortStore;
+    private final QuestV2Escorts escorts;
     private final ClientSink sink;
     private final QueueRemovalLogger removalLogger;
     private final AcceptanceDropLogger acceptanceDropLogger;
     private final Clock clock;
     private final boolean sessionBound;
     private final Set<UUID> listedPlayers;
+    private final boolean allPlayersV2;
     private final QuestV2Feature.ServerState serverState;
     private final Map<UUID, JournalSnapshot> journals = new HashMap<>();
     private final Map<UUID, Map<UUID, QuestV2Models.Requirements>> requirements = new HashMap<>();
+    private final Map<UUID, Set<UUID>> rowanObservedRuns = new HashMap<>();
     private final Map<UUID, List<Offer>> offers = new HashMap<>();
     private final Map<UUID, Long> offerGenerations = new HashMap<>();
     private final Map<UUID, Long> successfulOfferGenerations = new HashMap<>();
@@ -92,16 +104,36 @@ public final class QuestV2Loader {
     private final Set<UUID> dispatchBlocked = ConcurrentHashMap.newKeySet();
     private final Map<UUID, LocalRecovery> localRecoveries = new ConcurrentHashMap<>();
     private final Map<UUID, RefreshAttempt> journalRefreshInFlight = new HashMap<>();
-    private final Set<UUID> journalRefreshRequested = new HashSet<>();
+    private final Map<UUID, RefreshRequest> journalRefreshRequested = new HashMap<>();
     private final Map<UUID, Long> journalRefreshDue = new HashMap<>();
+    private final Map<UUID, Long> skillGainRefreshDue = new HashMap<>();
+    private final Map<UUID, Map<SkillObjectiveKey, SkillGainRefresh>> skillGainRefreshes = new HashMap<>();
     private final Map<UUID, Map<UUID, Long>> requirementRefreshDue = new HashMap<>();
     private final Set<RequirementKey> requirementReadsInFlight = ConcurrentHashMap.newKeySet();
     private final Set<RequirementKey> requirementReadRequested = new HashSet<>();
 
     private record RequirementKey(UUID playerUuid, UUID runPublicId) {}
     private record NoticeKey(UUID playerUuid, UUID runPublicId) {}
+    private record SkillObjectiveKey(UUID runPublicId, UUID objectivePublicId) {}
+    private record SkillGainRefresh(UUID epoch, int attempts, long nextAttemptMillis) {}
+    private record SkillRefreshCompletion(boolean attempted, Long nextAttemptMillis) {}
     private record JournalSnapshot(UUID epoch, List<QuestV2Models.Projection> projections) {}
-    private record RefreshAttempt(UUID epoch) {}
+    private record AcceptedRowanProjection(QuestV2Models.Projection projection,
+                                           QuestV2RowanAcceptanceStore.Pending acceptance) {}
+    private record RefreshRequest(boolean general, boolean ordinaryRecovery, boolean skillGain) {
+        private static final RefreshRequest GENERAL = new RefreshRequest(true, false, false);
+
+        private RefreshRequest merge(RefreshRequest other) {
+            if (other == null) return this;
+            return new RefreshRequest(general || other.general,
+                    ordinaryRecovery || other.ordinaryRecovery, skillGain || other.skillGain);
+        }
+
+        private boolean scheduled() {
+            return ordinaryRecovery || skillGain;
+        }
+    }
+    private record RefreshAttempt(UUID epoch, long startedAtMillis, RefreshRequest request) {}
     private enum RecoveryKind { RETRY_SCHEDULE, TERMINAL, HOLD }
     private record LocalRecovery(RecoveryKind kind, QuestV2QueueStore.Pending pending,
                                  long retryFailureAt, int responseStatus,
@@ -118,6 +150,7 @@ public final class QuestV2Loader {
     private static final class OfferSession {
         private final UUID token;
         private final UUID giverPublicId;
+        private final QuestV2QueueStore.RowanGiver rowanGiver;
         private final BooleanSupplier giverValid;
         private final List<Offer> offers;
         private final UUID epoch;
@@ -125,10 +158,12 @@ public final class QuestV2Loader {
         private final long expiresAt;
         private final Map<Integer, QuestV2QueueStore.Pending> retainedAcceptances = new HashMap<>();
 
-        private OfferSession(UUID token, UUID giverPublicId, BooleanSupplier giverValid, List<Offer> offers,
-                             UUID epoch, long generation, long expiresAt) {
+        private OfferSession(UUID token, UUID giverPublicId, QuestV2QueueStore.RowanGiver rowanGiver,
+                             BooleanSupplier giverValid, List<Offer> offers, UUID epoch,
+                             long generation, long expiresAt) {
             this.token = token;
             this.giverPublicId = giverPublicId;
+            this.rowanGiver = rowanGiver;
             this.giverValid = giverValid;
             this.offers = offers;
             this.epoch = epoch;
@@ -154,6 +189,25 @@ public final class QuestV2Loader {
                 listedPlayers, serverState);
     }
 
+    /** GameTest seam for the production legacy-retired cohort. */
+    public static QuestV2Loader forGameTesting(Path durableDirectory, QuestV2Client client, ClientSink sink,
+                                               QueueRemovalLogger removalLogger, Set<UUID> listedPlayers,
+                                               QuestV2Feature.ServerState serverState,
+                                               boolean allPlayersV2) throws IOException {
+        return forGameTesting(durableDirectory, client, sink, removalLogger, listedPlayers,
+                serverState, allPlayersV2, Clock.systemUTC());
+    }
+
+    /** GameTest seam with a controllable clock for durable retry boundaries. */
+    public static QuestV2Loader forGameTesting(Path durableDirectory, QuestV2Client client, ClientSink sink,
+                                               QueueRemovalLogger removalLogger, Set<UUID> listedPlayers,
+                                               QuestV2Feature.ServerState serverState,
+                                               boolean allPlayersV2, Clock clock) throws IOException {
+        return new QuestV2Loader(durableDirectory, client, sink, clock, removalLogger,
+                true, listedPlayers, serverState, allPlayersV2, null, null,
+                QuestV2Loader::logDroppedAcceptance, QuestV2DurablePaths.realOperations());
+    }
+
     QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock) throws IOException {
         this(durableDirectory, client, sink, clock, QuestV2Loader::logRemoval);
     }
@@ -161,7 +215,7 @@ public final class QuestV2Loader {
     private QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
                           QueueRemovalLogger removalLogger) throws IOException {
         this(durableDirectory, client, sink, clock, removalLogger, false, Set.of(),
-                QuestV2Feature.ServerState.ENABLED, null, null, QuestV2Loader::logDroppedAcceptance,
+                QuestV2Feature.ServerState.ENABLED, false, null, null, QuestV2Loader::logDroppedAcceptance,
                 QuestV2DurablePaths.realOperations());
     }
 
@@ -176,7 +230,7 @@ public final class QuestV2Loader {
                   QuestV2Feature.ServerState serverState, QuestV2AtomicFile.Operations modeOperations,
                   QuestV2AtomicFile.Operations noticeOperations) throws IOException {
         this(durableDirectory, client, sink, clock, removalLogger, true, listedPlayers, serverState,
-                modeOperations, noticeOperations, QuestV2Loader::logDroppedAcceptance,
+                false, modeOperations, noticeOperations, QuestV2Loader::logDroppedAcceptance,
                 QuestV2DurablePaths.realOperations());
     }
 
@@ -184,14 +238,14 @@ public final class QuestV2Loader {
                   QueueRemovalLogger removalLogger, Set<UUID> listedPlayers,
                   QuestV2Feature.ServerState serverState, AcceptanceDropLogger acceptanceDropLogger) throws IOException {
         this(durableDirectory, client, sink, clock, removalLogger, true, listedPlayers, serverState,
-                null, null, acceptanceDropLogger, QuestV2DurablePaths.realOperations());
+                false, null, null, acceptanceDropLogger, QuestV2DurablePaths.realOperations());
     }
 
     private QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
                           QueueRemovalLogger removalLogger, boolean sessionBound, Set<UUID> listedPlayers,
                           QuestV2Feature.ServerState serverState) throws IOException {
         this(durableDirectory, client, sink, clock, removalLogger, sessionBound, listedPlayers, serverState,
-                null, null, QuestV2Loader::logDroppedAcceptance, QuestV2DurablePaths.realOperations());
+                false, null, null, QuestV2Loader::logDroppedAcceptance, QuestV2DurablePaths.realOperations());
     }
 
     QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
@@ -199,12 +253,21 @@ public final class QuestV2Loader {
                   QuestV2Feature.ServerState serverState,
                   QuestV2DurablePaths.Operations pathOperations) throws IOException {
         this(durableDirectory, client, sink, clock, removalLogger, true, listedPlayers, serverState,
-                null, null, QuestV2Loader::logDroppedAcceptance, pathOperations);
+                false, null, null, QuestV2Loader::logDroppedAcceptance, pathOperations);
+    }
+
+    QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
+                  QueueRemovalLogger removalLogger, Set<UUID> listedPlayers,
+                  QuestV2Feature.ServerState serverState, boolean allPlayersV2,
+                  QuestV2DurablePaths.Operations pathOperations) throws IOException {
+        this(durableDirectory, client, sink, clock, removalLogger, true, listedPlayers, serverState,
+                allPlayersV2, null, null, QuestV2Loader::logDroppedAcceptance, pathOperations);
     }
 
     private QuestV2Loader(Path durableDirectory, QuestV2Client client, ClientSink sink, Clock clock,
                           QueueRemovalLogger removalLogger, boolean sessionBound, Set<UUID> listedPlayers,
-                          QuestV2Feature.ServerState serverState, QuestV2AtomicFile.Operations modeOperations,
+                          QuestV2Feature.ServerState serverState, boolean allPlayersV2,
+                          QuestV2AtomicFile.Operations modeOperations,
                           QuestV2AtomicFile.Operations noticeOperations,
                            AcceptanceDropLogger acceptanceDropLogger,
                            QuestV2DurablePaths.Operations pathOperations) throws IOException {
@@ -212,6 +275,7 @@ public final class QuestV2Loader {
         this.clock = Objects.requireNonNull(clock); this.removalLogger = Objects.requireNonNull(removalLogger);
         this.acceptanceDropLogger = Objects.requireNonNull(acceptanceDropLogger);
         this.sessionBound = sessionBound; this.listedPlayers = Set.copyOf(listedPlayers);
+        this.allPlayersV2 = allPlayersV2;
         this.serverState = Objects.requireNonNull(serverState);
         boolean writable = !sessionBound || serverState == QuestV2Feature.ServerState.ENABLED;
         this.queue = new QuestV2QueueStore(durableDirectory.resolve("queue"), writable, pathOperations);
@@ -220,6 +284,30 @@ public final class QuestV2Loader {
                 noticeOperations, pathOperations);
         this.modes = new QuestV2ModeStore(durableDirectory.resolve("modes"), writable,
                 modeOperations, pathOperations);
+        this.rowanAcceptances = new QuestV2RowanAcceptanceStore(
+                durableDirectory.resolve("rowan-acceptances"), writable, pathOperations);
+        this.killOutbox = new QuestV2KillOutbox(durableDirectory.resolve("kills"), writable, pathOperations);
+        this.kills = new QuestV2Kills(killOutbox, this.client, this.clock, new QuestV2Kills.Host() {
+            @Override public void answered(MinecraftServer server, UUID playerUuid, UUID runPublicId)
+                    throws IOException {
+                gameplayAnswered(server, playerUuid, runPublicId);
+            }
+            @Override public void message(UUID playerUuid, String message) {
+                QuestV2Loader.this.sink.message(playerUuid, message);
+            }
+            @Override public Executor executor(MinecraftServer server) { return completionExecutor(server); }
+        });
+        this.escortStore = new QuestV2EscortStore(durableDirectory.resolve("escorts"), writable, pathOperations);
+        this.escorts = new QuestV2Escorts(escortStore, this.client, this.clock, new QuestV2Escorts.Host() {
+            @Override public void answered(MinecraftServer server, UUID playerUuid, UUID runPublicId)
+                    throws IOException {
+                gameplayAnswered(server, playerUuid, runPublicId);
+            }
+            @Override public void message(UUID playerUuid, String message) {
+                QuestV2Loader.this.sink.message(playerUuid, message);
+            }
+            @Override public Executor executor(MinecraftServer server) { return completionExecutor(server); }
+        });
     }
 
     public synchronized List<QuestV2Models.Projection> journal(UUID playerUuid) {
@@ -243,6 +331,53 @@ public final class QuestV2Loader {
                 .filter(r -> open.contains(r.runPublicId()) && r.status().equals("active")).toList();
     }
 
+    /**
+     * Schedules a delayed journal read after Rails accepted a skill gain, but only when the
+     * currently installed, session-bound requirements contain an open objective that the new
+     * value can satisfy. The caller captures {@code expectedEpoch} before the HTTP write so a
+     * response from an old connection can never schedule work in a replacement connection.
+     */
+    public synchronized boolean skillGainPersisted(UUID playerUuid, String skillName, float newValue,
+                                                    UUID expectedEpoch) {
+        UUID currentEpoch = compatibleEpoch(playerUuid);
+        if (!Float.isFinite(newValue) || newValue < 0.0f
+                || !gameplayEnabled(playerUuid) || !Objects.equals(currentEpoch, expectedEpoch)) {
+            return false;
+        }
+        String canonicalSkill = SkillKeys.canonical(skillName);
+        Map<SkillObjectiveKey, SkillGainRefresh> targets = null;
+        long due = clock.millis() + SKILL_GAIN_REFRESH_DELAY_MILLIS;
+        for (QuestV2Models.Requirements run : activeRequirements(playerUuid)) {
+            for (QuestV2Models.Requirement objective : run.objectives()) {
+                if (objective.complete() || !objective.objectiveType().equals("skill_attainment")
+                        || !objective.comparator().equals("at_least")
+                        || !SkillKeys.canonical(objective.referenceKey()).equals(canonicalSkill)
+                        || newValue < objective.quantity()) {
+                    continue;
+                }
+                if (targets == null) {
+                    targets = skillGainRefreshes.computeIfAbsent(playerUuid, ignored -> new HashMap<>());
+                }
+                SkillObjectiveKey key = new SkillObjectiveKey(run.runPublicId(), objective.publicId());
+                targets.put(key, new SkillGainRefresh(currentEpoch, 0, due));
+            }
+        }
+        if (targets == null) return false;
+        skillGainRefreshDue.put(playerUuid, targets.values().stream()
+                .mapToLong(SkillGainRefresh::nextAttemptMillis).min().orElseThrow());
+        return true;
+    }
+
+    /** Test seam: number of skill objectives still consuming their bounded refresh budget. */
+    synchronized int pendingSkillGainRefreshes(UUID playerUuid) {
+        return skillGainRefreshes.getOrDefault(playerUuid, Map.of()).size();
+    }
+
+    /** Test seam: the ordinary UNKNOWN recovery deadline, independent of skill refreshes. */
+    synchronized Long pendingJournalRecoveryAt(UUID playerUuid) {
+        return journalRefreshDue.get(playerUuid);
+    }
+
     public synchronized boolean gameplayEnabled(UUID playerUuid) {
         return serverState == QuestV2Feature.ServerState.ENABLED && isV2Player(playerUuid)
                 && (!sessionBound || compatibleEpoch(playerUuid) != null);
@@ -260,19 +395,69 @@ public final class QuestV2Loader {
         }, completionExecutor(server));
     }
 
+    /**
+     * A final, server-attributed death. Matched only against the requirements installed before it.
+     * Returns true when a durable kill observation was recorded.
+     */
+    public boolean playerKilled(MinecraftServer server, UUID playerUuid, UUID victimUuid, String entityTypeId) {
+        return kills.capture(server, playerUuid, activeRequirements(playerUuid), victimUuid, entityTypeId)
+                == QuestV2Kills.Capture.RECORDED;
+    }
+
+    /** Number of kill observations still awaiting a terminal Rails answer. */
+    public int pendingKills(UUID playerUuid) { return killOutbox.forPlayer(playerUuid).size(); }
+
+    public int pendingEscortFacts(UUID playerUuid) { return escorts.pending(playerUuid); }
+
+    QuestV2Escorts escortsForGameTesting() { return escorts; }
+
+    QuestV2EscortStore escortStoreForGameTesting() { return escortStore; }
+
+    public boolean escortFollows(com.seggellion.britannia_mod.entity.QuestGiverEntity entity) {
+        return serverState == QuestV2Feature.ServerState.ENABLED && escorts.follows(entity);
+    }
+
+    public void escortTick(com.seggellion.britannia_mod.entity.QuestGiverEntity entity) {
+        if (serverState == QuestV2Feature.ServerState.ENABLED && entity != null && entity.getServer() != null) {
+            escorts.tick(entity.getServer(), entity);
+        }
+    }
+
+    public void escortDied(MinecraftServer server,
+                           com.seggellion.britannia_mod.entity.QuestGiverEntity entity) {
+        if (serverState == QuestV2Feature.ServerState.ENABLED && entity != null) escorts.died(server, entity);
+    }
+
+    public void escortJoined(MinecraftServer server,
+                             com.seggellion.britannia_mod.entity.QuestGiverEntity entity) {
+        if (serverState == QuestV2Feature.ServerState.ENABLED && entity != null) escorts.joined(server, entity);
+    }
+
+    /** Includes offline owners; the store itself supplies the bounded player set. */
+    public void maintainEscorts(MinecraftServer server) {
+        if (serverState == QuestV2Feature.ServerState.ENABLED) escorts.maintain(server);
+    }
+
+    /** ServerStoppedEvent runs only after Minecraft has finished the clean world save. */
+    public void escortWorldSaved() { escorts.worldSaved(); }
+
     public QuestV2QueueStore queue() { return queue; }
 
-    public boolean isV2Player(UUID playerUuid) { return modes.contains(playerUuid); }
+    public boolean isV2Player(UUID playerUuid) { return allPlayersV2 || modes.contains(playerUuid); }
 
     Set<UUID> durablePlayers() {
         Set<UUID> players = new HashSet<>(modes.players());
         players.addAll(queue.players());
         players.addAll(followups.players());
         players.addAll(notices.players());
+        players.addAll(rowanAcceptances.players());
+        players.addAll(killOutbox.players());
+        players.addAll(escorts.players());
         return Set.copyOf(players);
     }
 
     public QuestV2Feature.Cohort cohort(UUID playerUuid) {
+        if (allPlayersV2) return QuestV2Feature.Cohort.RETIRED;
         if (listedPlayers.contains(playerUuid)) return QuestV2Feature.Cohort.LISTED;
         return durablePlayers().contains(playerUuid) ? QuestV2Feature.Cohort.RETAINED : QuestV2Feature.Cohort.LEGACY;
     }
@@ -280,7 +465,9 @@ public final class QuestV2Loader {
     public synchronized boolean hasLoginSession(UUID playerUuid) { return loginSessions.containsKey(playerUuid); }
 
     public boolean hasPendingRequests(UUID playerUuid) {
-        return queue.hasPending(playerUuid) || followups.hasPending(playerUuid);
+        return queue.hasPending(playerUuid) || followups.hasPending(playerUuid)
+                || rowanAcceptances.hasPending(playerUuid) || killOutbox.hasPending(playerUuid)
+                || escorts.hasPending(playerUuid);
     }
 
     /** Announces the durable cohort before any fallible refresh, then resumes all durable work. */
@@ -290,7 +477,7 @@ public final class QuestV2Loader {
             return;
         }
         retryDue(server, playerUuid);
-        if (!modes.contains(playerUuid)) return;
+        if (!isV2Player(playerUuid)) return;
         sink.v2Mode(playerUuid);
         retryRequirements(server, playerUuid);
         refresh(server, playerUuid);
@@ -329,9 +516,15 @@ public final class QuestV2Loader {
             sink.message(playerUuid, "V2 quests are suspended on this server.");
             return;
         }
+        kills.login(playerUuid);
+        escorts.login(playerUuid);
         retryDue(server, playerUuid);
         retryRequirements(server, playerUuid);
         refresh(server, playerUuid);
+        if (server != null) {
+            net.minecraft.server.level.ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
+            if (player != null) com.seggellion.britannia_mod.quest.handin.QuestV2Handins.recover(player);
+        }
     }
 
     public void checkHelloTimeout(UUID playerUuid) {
@@ -353,6 +546,13 @@ public final class QuestV2Loader {
 
     /** Production giver entry. Returns true whenever the player belongs to the v2 cohort. */
     public boolean interact(MinecraftServer server, UUID playerUuid, UUID giverPublicId, BooleanSupplier giverValid) {
+        return interact(server, playerUuid, giverPublicId, null, giverValid);
+    }
+
+    /** Production giver entry retaining the entity that originated a successful acceptance. */
+    public boolean interact(MinecraftServer server, UUID playerUuid, UUID giverPublicId,
+                            UUID giverEntityUuid, BooleanSupplier giverValid) {
+        QuestV2QueueStore.RowanGiver rowanGiver = rowanGiver(server, giverEntityUuid);
         QuestV2Feature.Cohort cohort = cohort(playerUuid);
         if (cohort == QuestV2Feature.Cohort.LEGACY) return false;
         if (cohort == QuestV2Feature.Cohort.RETAINED) {
@@ -385,8 +585,8 @@ public final class QuestV2Loader {
                         || successfulOfferGenerations.getOrDefault(playerUuid, 0L) != generation) return;
                 if (result == null) result = List.of();
                 UUID token = UUID.randomUUID();
-                offerSessions.put(playerUuid, new OfferSession(token, giverPublicId, giverValid, List.copyOf(result),
-                        epoch, generation, clock.millis() + 300_000L));
+                offerSessions.put(playerUuid, new OfferSession(token, giverPublicId, rowanGiver,
+                        giverValid, List.copyOf(result), epoch, generation, clock.millis() + 300_000L));
                 sink.offers(playerUuid, token, result);
             }
         }, completionExecutor(server));
@@ -415,7 +615,16 @@ public final class QuestV2Loader {
             QuestV2QueueStore.Pending retained = session.retainedAcceptances.get(index);
             if (retained == null) {
                 dropRetainedAcceptances(playerUuid, session, "a different offer was selected");
-                retained = acceptancePending(playerUuid, session.offers.get(index).questDefinitionPublicId());
+                boolean rowanStage = com.seggellion.britannia_mod.quest.RowanQuestlineHooks
+                        .stageKeyFromV2Title(session.offers.get(index).questTitle()) != null;
+                if (rowanStage && session.rowanGiver == null) {
+                    offerSessions.remove(playerUuid);
+                    sink.message(playerUuid, "That quest offer is no longer available.");
+                    return false;
+                }
+                QuestV2QueueStore.RowanGiver rowanGiver = rowanStage ? session.rowanGiver : null;
+                retained = acceptancePending(playerUuid,
+                        session.offers.get(index).questDefinitionPublicId(), rowanGiver);
                 session.retainedAcceptances.put(index, retained);
             }
             pending = retained;
@@ -493,8 +702,11 @@ public final class QuestV2Loader {
         loginSessions.remove(playerUuid);
         journals.remove(playerUuid);
         requirements.remove(playerUuid);
+        rowanObservedRuns.remove(playerUuid);
         journalRefreshInFlight.remove(playerUuid);
         journalRefreshRequested.remove(playerUuid);
+        skillGainRefreshes.remove(playerUuid);
+        skillGainRefreshDue.remove(playerUuid);
         offerGenerations.merge(playerUuid, 1L, Long::sum);
         offers.remove(playerUuid);
         successfulOfferGenerations.remove(playerUuid);
@@ -538,12 +750,20 @@ public final class QuestV2Loader {
     }
 
     private QuestV2QueueStore.Pending acceptancePending(UUID playerUuid, UUID questDefinitionPublicId) {
+        return acceptancePending(playerUuid, questDefinitionPublicId, null);
+    }
+
+    private QuestV2QueueStore.Pending acceptancePending(UUID playerUuid, UUID questDefinitionPublicId,
+                                                         QuestV2QueueStore.RowanGiver rowanGiver) {
         UUID identity = UUID.randomUUID();
         JsonObject body = new JsonObject(); body.addProperty("contract_version", 2);
         body.addProperty("player_uuid", playerUuid.toString());
         body.addProperty("quest_definition_public_id", questDefinitionPublicId.toString());
         body.addProperty("acceptance_replay_identity", identity.toString());
-        return pending(playerUuid, QuestV2QueueStore.Kind.ACCEPTANCE, identity, body);
+        QuestV2QueueStore.Pending pending = pending(playerUuid, QuestV2QueueStore.Kind.ACCEPTANCE, identity, body);
+        return rowanGiver == null ? pending : new QuestV2QueueStore.Pending(
+                pending.localId(), pending.playerUuid(), pending.kind(), pending.replayIdentity(), pending.body(),
+                pending.attempts(), pending.nextAttemptEpochMillis(), rowanGiver);
     }
 
     /** Returns false without enqueueing when the key is absent or locked in the installed journal. */
@@ -632,6 +852,8 @@ public final class QuestV2Loader {
             if (dispatchBlocked.contains(pending.localId())) continue;
             send(server, pending, epoch);
         }
+        kills.drain(server, playerUuid);
+        escorts.drain(server, playerUuid);
     }
 
     /** Runs from the server tick: durable writes and failed/UNKNOWN journal reads both make progress. */
@@ -642,12 +864,22 @@ public final class QuestV2Loader {
         retryDue(server, playerUuid);
         if (sessionBound && compatibleEpoch(playerUuid) == null) return;
         retryRequirements(server, playerUuid);
-        Long due;
-        synchronized (this) { due = journalRefreshDue.get(playerUuid); }
-        if (due != null && due <= clock.millis()) refresh(server, playerUuid);
+        RefreshRequest request;
+        synchronized (this) {
+            long now = clock.millis();
+            Long ordinaryDue = journalRefreshDue.get(playerUuid);
+            Long skillDue = skillGainRefreshDue.get(playerUuid);
+            request = new RefreshRequest(false, ordinaryDue != null && ordinaryDue <= now,
+                    skillDue != null && skillDue <= now);
+        }
+        if (request.scheduled()) refresh(server, playerUuid, request);
     }
 
     public CompletableFuture<Boolean> refresh(MinecraftServer server, UUID playerUuid) {
+        return refresh(server, playerUuid, RefreshRequest.GENERAL);
+    }
+
+    private CompletableFuture<Boolean> refresh(MinecraftServer server, UUID playerUuid, RefreshRequest request) {
         UUID epoch = compatibleEpoch(playerUuid);
         if (sessionBound && (serverState != QuestV2Feature.ServerState.ENABLED || epoch == null)) {
             return CompletableFuture.completedFuture(false);
@@ -655,17 +887,21 @@ public final class QuestV2Loader {
         discoverDeliveries(server, playerUuid);
         if (hasUncommittedSuccessfulTerminal(playerUuid)) {
             scheduleJournalRetry(playerUuid);
+            if (request.skillGain()) scheduleBlockedSkillRefresh(playerUuid);
             return CompletableFuture.completedFuture(false);
         }
-        RefreshAttempt refreshAttempt = new RefreshAttempt(epoch);
+        RefreshAttempt refreshAttempt;
         synchronized (this) {
             RefreshAttempt active = journalRefreshInFlight.get(playerUuid);
             if (active != null && Objects.equals(active.epoch(), epoch)) {
-                journalRefreshRequested.add(playerUuid);
+                journalRefreshRequested.merge(playerUuid, request, RefreshRequest::merge);
+                consumeScheduledRequest(playerUuid, request);
                 return CompletableFuture.completedFuture(false);
             }
+            RefreshRequest combined = request.merge(journalRefreshRequested.remove(playerUuid));
+            refreshAttempt = new RefreshAttempt(epoch, clock.millis(), combined);
             journalRefreshInFlight.put(playerUuid, refreshAttempt);
-            journalRefreshRequested.remove(playerUuid);
+            consumeScheduledRequest(playerUuid, combined);
         }
         List<QuestV2Models.Projection> assembled = new ArrayList<>();
         CompletableFuture<Boolean> attempt = readPage(server, playerUuid, null, assembled, epoch,
@@ -681,6 +917,14 @@ public final class QuestV2Loader {
                 byte[] clientJournal = QuestV2Protocol.clientJournal(visible);
                 if (!fitsClientFraming(clientJournal)) {
                     LOGGER.warn("Quest v2 journal rejected player={} reason=response_too_large", playerUuid);
+                    return CompletableFuture.completedFuture(false);
+                }
+                boolean awaitingRowanAcceptance = visible.stream().anyMatch(projection ->
+                        rowanAcceptances.find(playerUuid, projection.runPublicId()) == null
+                                && queue.hasPendingRowanAcceptance(
+                                        playerUuid, projection.questDefinitionPublicId()));
+                if (awaitingRowanAcceptance) {
+                    scheduleJournalRetry(playerUuid);
                     return CompletableFuture.completedFuture(false);
                 }
                 if (hasUncommittedSuccessfulTerminal(playerUuid)) {
@@ -699,28 +943,152 @@ public final class QuestV2Loader {
                     scheduleJournalRetry(playerUuid);
                     return CompletableFuture.completedFuture(false);
                 }
+                List<AcceptedRowanProjection> acceptedRowan = new ArrayList<>();
+                List<QuestV2Models.Projection> refreshedRowan = new ArrayList<>();
                 synchronized (this) {
                     if (!sessionApplies(playerUuid, epoch)) return CompletableFuture.completedFuture(false);
                     if (sessionBound || modes.contains(playerUuid)) {
+                        Set<UUID> observed = rowanObservedRuns.computeIfAbsent(playerUuid,
+                                ignored -> new HashSet<>());
+                        Set<UUID> visibleRuns = visible.stream().map(QuestV2Models.Projection::runPublicId)
+                                .collect(java.util.stream.Collectors.toSet());
+                        observed.retainAll(visibleRuns);
+                        for (QuestV2Models.Projection projection : visible) {
+                            if (com.seggellion.britannia_mod.quest.RowanQuestlineHooks
+                                    .stageKeyFromV2Projection(projection) == null) continue;
+                            observed.add(projection.runPublicId());
+                            QuestV2RowanAcceptanceStore.Pending acceptance =
+                                    rowanAcceptances.find(playerUuid, projection.runPublicId());
+                            if (acceptance != null) {
+                                acceptedRowan.add(new AcceptedRowanProjection(projection, acceptance));
+                            } else {
+                                refreshedRowan.add(projection);
+                            }
+                        }
                         sink.journal(playerUuid, clientJournal);
                         journals.put(playerUuid, new JournalSnapshot(epoch, visible));
                         com.seggellion.britannia_mod.quest.handin.QuestV2Handins.requirementsChanged(server, playerUuid);
                     }
                 }
+                net.minecraft.server.level.ServerPlayer player = server == null
+                        ? null : server.getPlayerList().getPlayer(playerUuid);
+                if (player != null) {
+                    try {
+                        for (AcceptedRowanProjection accepted : acceptedRowan) {
+                            QuestV2QueueStore.RowanGiver giver = accepted.acceptance().giver();
+                            if (!com.seggellion.britannia_mod.quest.RowanQuestlineHooks.onV2StageAccepted(
+                                    player, accepted.projection(), giver.dimension(), giver.x(), giver.y(), giver.z())) {
+                                scheduleJournalRetry(playerUuid);
+                                return CompletableFuture.completedFuture(false);
+                            }
+                            rowanAcceptances.complete(playerUuid, accepted.projection().runPublicId());
+                        }
+                    } catch (IOException durableFailure) {
+                        return CompletableFuture.failedFuture(durableFailure);
+                    }
+                    refreshedRowan.forEach(projection -> com.seggellion.britannia_mod.quest.RowanQuestlineHooks
+                            .onV2StageRefreshed(player, projection));
+                } else if (!acceptedRowan.isEmpty()) {
+                    scheduleJournalRetry(playerUuid);
+                    return CompletableFuture.completedFuture(false);
+                }
                 return CompletableFuture.completedFuture(true);
             }, completionExecutor(server));
         }, completionExecutor(server));
         return attempt.whenCompleteAsync((complete, failure) -> {
-            boolean refreshAgain;
+            RefreshRequest refreshAgain;
             synchronized (this) {
                 if (journalRefreshInFlight.get(playerUuid) != refreshAttempt) return;
                 journalRefreshInFlight.remove(playerUuid);
                 refreshAgain = journalRefreshRequested.remove(playerUuid);
-                if (failure == null && Boolean.TRUE.equals(complete)) journalRefreshDue.remove(playerUuid);
-                else journalRefreshDue.put(playerUuid, clock.millis() + 10_000);
+                boolean succeeded = failure == null && Boolean.TRUE.equals(complete);
+                if (refreshAttempt.request().general() || refreshAttempt.request().ordinaryRecovery()) {
+                    if (succeeded) journalRefreshDue.remove(playerUuid);
+                    else journalRefreshDue.put(playerUuid, clock.millis() + 10_000L);
+                }
+                if (refreshAttempt.request().skillGain()) {
+                    SkillRefreshCompletion skill = completeSkillGainRefresh(playerUuid, refreshAttempt, succeeded);
+                    if (skill.nextAttemptMillis() == null) skillGainRefreshDue.remove(playerUuid);
+                    else skillGainRefreshDue.put(playerUuid, skill.nextAttemptMillis());
+                }
             }
-            if (refreshAgain) refresh(server, playerUuid);
+            if (refreshAgain != null) refresh(server, playerUuid, refreshAgain);
         }, completionExecutor(server));
+    }
+
+    /** Caller holds this. Consumes only the schedules represented by this attempt/request. */
+    private void consumeScheduledRequest(UUID playerUuid, RefreshRequest request) {
+        if (request.ordinaryRecovery()) journalRefreshDue.remove(playerUuid);
+        if (request.skillGain()) skillGainRefreshDue.remove(playerUuid);
+    }
+
+    private synchronized void scheduleBlockedSkillRefresh(UUID playerUuid) {
+        if (skillGainRefreshes.containsKey(playerUuid)) {
+            skillGainRefreshDue.put(playerUuid, clock.millis() + SKILL_GAIN_REFRESH_DELAY_MILLIS);
+        }
+    }
+
+    /** Updates only targets whose delay had elapsed when this refresh began. Caller holds this. */
+    private SkillRefreshCompletion completeSkillGainRefresh(UUID playerUuid, RefreshAttempt attempt,
+                                                             boolean refreshSucceeded) {
+        Map<SkillObjectiveKey, SkillGainRefresh> targets = skillGainRefreshes.get(playerUuid);
+        if (targets == null || targets.isEmpty()) return new SkillRefreshCompletion(false, null);
+        if (!sessionApplies(playerUuid, attempt.epoch())) {
+            skillGainRefreshes.remove(playerUuid);
+            return new SkillRefreshCompletion(false, null);
+        }
+
+        boolean attempted = false;
+        int exhausted = 0;
+        var iterator = targets.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<SkillObjectiveKey, SkillGainRefresh> entry = iterator.next();
+            SkillGainRefresh target = entry.getValue();
+            if (!Objects.equals(target.epoch(), attempt.epoch())) {
+                iterator.remove();
+                continue;
+            }
+            // A different gameplay path may have refreshed the same objective before this
+            // delayed attempt became due. A successful read can retire it without spending the
+            // skill retry budget or leaving a redundant later request behind.
+            if (refreshSucceeded && !skillObjectiveStillIncomplete(playerUuid, entry.getKey())) {
+                iterator.remove();
+                continue;
+            }
+            if (target.nextAttemptMillis() > attempt.startedAtMillis()) continue;
+            attempted = true;
+            int attempts = target.attempts() + 1;
+            if (attempts >= SKILL_GAIN_REFRESH_MAX_ATTEMPTS) {
+                iterator.remove();
+                exhausted++;
+            } else {
+                entry.setValue(new SkillGainRefresh(target.epoch(), attempts,
+                        clock.millis() + SKILL_GAIN_REFRESH_DELAY_MILLIS));
+            }
+        }
+        if (exhausted > 0) {
+            LOGGER.warn("Quest v2 skill-gain journal refresh exhausted player={} objectives={} attempts={}",
+                    playerUuid, exhausted, SKILL_GAIN_REFRESH_MAX_ATTEMPTS);
+        }
+        if (targets.isEmpty()) {
+            skillGainRefreshes.remove(playerUuid);
+            return new SkillRefreshCompletion(attempted, null);
+        }
+        long next = targets.values().stream().mapToLong(SkillGainRefresh::nextAttemptMillis).min().orElseThrow();
+        return new SkillRefreshCompletion(attempted, next);
+    }
+
+    private boolean skillObjectiveStillIncomplete(UUID playerUuid, SkillObjectiveKey key) {
+        JournalSnapshot journal = journals.get(playerUuid);
+        if (journal == null) return false;
+        return journal.projections().stream()
+                .filter(run -> run.runPublicId().equals(key.runPublicId()))
+                .flatMap(run -> java.util.stream.Stream.concat(
+                        run.currentPosition().objectiveGroups().stream()
+                                .flatMap(group -> group.objectives().stream()),
+                        run.currentPosition().objectives().stream()))
+                .anyMatch(objective -> objective.publicId().equals(key.objectivePublicId())
+                        && !objective.complete());
     }
 
     private synchronized List<QuestV2Models.Projection> withoutTerminalRuns(
@@ -818,6 +1186,8 @@ public final class QuestV2Loader {
                     return false;
                 }
                 synchronized (this) { requirements.computeIfAbsent(playerUuid, ignored -> new HashMap<>()).put(runPublicId, parsed); }
+                kills.requirementsRead(playerUuid, parsed);
+                escorts.requirementsRead(server, playerUuid, parsed);
                 com.seggellion.britannia_mod.quest.handin.QuestV2Handins.requirementsChanged(server, playerUuid);
                 if (hasUncommittedSuccessfulTerminal(playerUuid, runPublicId)) {
                     scheduleRequirementRetry(playerUuid, runPublicId);
@@ -947,6 +1317,9 @@ public final class QuestV2Loader {
         QuestV2Protocol.TerminalAnswer answer = recovery.answer();
         if (answer.success() && pending.kind() == QuestV2QueueStore.Kind.ACCEPTANCE) {
             modes.activate(pending.playerUuid());
+            if (pending.rowanGiver() != null) {
+                rowanAcceptances.add(pending.playerUuid(), answer.runPublicId(), pending.rowanGiver());
+            }
         }
         if (answer.success()) followups.add(pending.playerUuid(), answer.runPublicId());
         boolean removed = queue.retire(pending.localId());
@@ -1092,7 +1465,7 @@ public final class QuestV2Loader {
     }
 
     private synchronized void scheduleJournalRetry(UUID playerUuid) {
-        journalRefreshDue.put(playerUuid, clock.millis() + 10_000L);
+        journalRefreshDue.merge(playerUuid, clock.millis() + 10_000L, Math::min);
     }
 
     private boolean hasUncommittedSuccessfulTerminal(UUID playerUuid) {
@@ -1186,6 +1559,18 @@ public final class QuestV2Loader {
         if (server == null) return;
         var player = server.getPlayerList().getPlayer(playerUuid);
         if (player != null) com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryReconciler.discoverPending(player);
+    }
+
+    private static QuestV2QueueStore.RowanGiver rowanGiver(MinecraftServer server, UUID giverEntityUuid) {
+        if (server == null || giverEntityUuid == null) return null;
+        for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
+            net.minecraft.world.entity.Entity giver = level.getEntity(giverEntityUuid);
+            if (giver == null) continue;
+            net.minecraft.core.BlockPos position = giver.blockPosition();
+            return new QuestV2QueueStore.RowanGiver(level.dimension().location().toString(),
+                    position.getX(), position.getY(), position.getZ());
+        }
+        return null;
     }
 
     private static void logRemoval(QuestV2QueueStore.Pending pending, int status, String reason) {

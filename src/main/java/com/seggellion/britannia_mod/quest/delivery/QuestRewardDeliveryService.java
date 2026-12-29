@@ -58,6 +58,8 @@ import java.util.function.LongSupplier;
 public final class QuestRewardDeliveryService {
     private static final Logger LOGGER = LogUtils.getLogger();
 
+    private enum Ledger { LEGACY, V2 }
+
     /** Where a delivery came from, for the log line only. */
     public enum Source { TRANSITION, REPLAYED_TRANSITION, BOOTSTRAP, PENDING_LISTING, LEDGER }
 
@@ -76,10 +78,12 @@ public final class QuestRewardDeliveryService {
 
     private static final QuestRewardDeliveryClient CLIENT = new QuestRewardDeliveryClient();
     private static final Acknowledger DEFAULT_ACKNOWLEDGER = CLIENT::acknowledge;
+    private static final Acknowledger DEFAULT_V2_ACKNOWLEDGER = CLIENT::acknowledgeV2;
     private static final PlayerSaver DEFAULT_PLAYER_SAVER = player -> player.server.getPlayerList().saveAll();
     private static final LongSupplier DEFAULT_CLOCK = System::currentTimeMillis;
 
     private static volatile Acknowledger acknowledger = DEFAULT_ACKNOWLEDGER;
+    private static volatile Acknowledger v2Acknowledger = DEFAULT_V2_ACKNOWLEDGER;
     private static volatile PlayerSaver playerSaver = DEFAULT_PLAYER_SAVER;
     private static volatile LongSupplier clock = DEFAULT_CLOCK;
 
@@ -97,12 +101,17 @@ public final class QuestRewardDeliveryService {
                                                    String requestUuid, @Nullable QuestModels.QuestResponse response,
                                                    @Nullable JsonObject rawResponse) {
         return apply(player, delivery, replayed ? Source.REPLAYED_TRANSITION : Source.TRANSITION,
-            requestUuid, response, rawResponse, false);
+            requestUuid, response, rawResponse, false, Ledger.LEGACY);
     }
 
     /** A delivery from the bootstrap or the v2 pending listing: no transition response exists. */
     public static ApplyOutcome apply(ServerPlayer player, QuestRewardDelivery delivery, Source source) {
-        return apply(player, delivery, source, "", null, null, false);
+        return apply(player, delivery, source, "", null, null, false, Ledger.LEGACY);
+    }
+
+    /** A V2 listing delivery, persisted without opening the retired QuestV1 ledger. */
+    public static ApplyOutcome applyV2(ServerPlayer player, QuestRewardDelivery delivery, Source source) {
+        return apply(player, delivery, source, "", null, null, false, Ledger.V2);
     }
 
     /**
@@ -110,22 +119,32 @@ public final class QuestRewardDeliveryService {
      * false for login, journal refresh and an explicit reconciliation, which attempt at once.
      */
     public static ApplyOutcome reconcile(ServerPlayer player, QuestRewardDeliveryLedgerEntry entry, boolean respectSchedule) {
+        return reconcile(player, entry, respectSchedule, Ledger.LEGACY);
+    }
+
+    public static ApplyOutcome reconcileV2(ServerPlayer player, QuestRewardDeliveryLedgerEntry entry,
+                                           boolean respectSchedule) {
+        return reconcile(player, entry, respectSchedule, Ledger.V2);
+    }
+
+    private static ApplyOutcome reconcile(ServerPlayer player, QuestRewardDeliveryLedgerEntry entry,
+                                          boolean respectSchedule, Ledger ledger) {
         if (player == null || entry == null) return ApplyOutcome.REJECTED;
         if (respectSchedule && !entry.itemsOwed() && !acknowledgementDue(entry.deliveryUuid(), now())) {
             return ApplyOutcome.ALREADY_APPLIED;
         }
-        return apply(player, deliveryOf(entry), Source.LEDGER, "", null, null, respectSchedule);
+        return apply(player, deliveryOf(entry), Source.LEDGER, "", null, null, respectSchedule, ledger);
     }
 
     private static ApplyOutcome apply(ServerPlayer player, QuestRewardDelivery delivery, Source source,
                                       String requestUuid, @Nullable QuestModels.QuestResponse response,
-                                      @Nullable JsonObject rawResponse, boolean respectAckSchedule) {
+                                      @Nullable JsonObject rawResponse, boolean respectAckSchedule, Ledger ledger) {
         if (player == null || delivery == null || player.server == null) return ApplyOutcome.REJECTED;
         MinecraftServer server = player.server;
         UUID uuid = delivery.deliveryUuid();
         String rid = requestUuid == null ? "" : requestUuid;
 
-        QuestRewardDeliveryLedgerStore store = QuestRewardDeliveryLedger.store(server);
+        QuestRewardDeliveryLedgerStore store = store(server, ledger);
         if (store.isReadOnlyFutureSchema()) {
             rejected(player, delivery, source, rid, "ledger_read_only", "");
             return ApplyOutcome.UNAVAILABLE;
@@ -156,7 +175,7 @@ public final class QuestRewardDeliveryService {
                     return ApplyOutcome.REJECTED;
                 }
                 QuestRewardDeliveryLedgerEntry entry = QuestRewardDeliveryLedgerEntry.pendingLocal(delivery, player.getUUID(), now);
-                QuestRewardDeliveryLedgerStore.RecordOutcome recorded = QuestRewardDeliveryLedger.record(server, entry);
+                QuestRewardDeliveryLedgerStore.RecordOutcome recorded = record(server, entry, ledger);
                 if (recorded == QuestRewardDeliveryLedgerStore.RecordOutcome.READ_ONLY_SCHEMA) {
                     rejected(player, delivery, source, rid, "ledger_read_only", "");
                     return ApplyOutcome.UNAVAILABLE;
@@ -168,7 +187,7 @@ public final class QuestRewardDeliveryService {
                         + "transition_key={} outcome=recorded local_state={} request_uuid={} source={}",
                     uuid, player.getStringUUID(), entry.questStateId(), entry.transitionKey(),
                     entry.localState().wireName(), rid, source);
-                return insert(player, entry, stacks, source, rid, respectAckSchedule);
+                return insert(player, entry, stacks, source, rid, respectAckSchedule, ledger);
             }
             case INSERT -> {
                 QuestRewardDeliveryLedgerEntry entry = existing.orElseThrow();
@@ -177,7 +196,7 @@ public final class QuestRewardDeliveryService {
                     rejected(player, delivery, source, rid, "unresolvable_item", entry.localState().wireName());
                     return ApplyOutcome.REJECTED;
                 }
-                return insert(player, entry, stacks, source, rid, respectAckSchedule);
+                return insert(player, entry, stacks, source, rid, respectAckSchedule, ledger);
             }
             case REPAIR_APPLIED_THEN_ACKNOWLEDGE -> {
                 QuestRewardDeliveryLedgerEntry before = existing.orElseThrow();
@@ -187,10 +206,10 @@ public final class QuestRewardDeliveryService {
                 // applied, and do not insert again: the items are already in the inventory, and
                 // inserting here is exactly the duplicate grant D-0102 exists to refuse.
                 if (!persistPlayer(player, uuid, rid, source, before.localState())) return ApplyOutcome.UNAVAILABLE;
-                QuestRewardDeliveryLedger.transition(server, uuid, entry -> entry.withApplied(now));
+                transition(server, uuid, entry -> entry.withApplied(now), ledger);
                 reconciled(player, delivery, source, rid, "repaired_applied_from_marker",
                     before.localState().wireName() + "->" + QuestRewardDeliveryLocalState.APPLIED.wireName());
-                acknowledge(server, uuid, respectAckSchedule);
+                acknowledge(server, uuid, respectAckSchedule, ledger);
                 return ApplyOutcome.ALREADY_APPLIED;
             }
             case RECORD_APPLIED_THEN_ACKNOWLEDGE -> {
@@ -200,15 +219,15 @@ public final class QuestRewardDeliveryService {
                 if (!persistPlayer(player, uuid, rid, source, null)) return ApplyOutcome.UNAVAILABLE;
                 QuestRewardDeliveryLedgerEntry entry = QuestRewardDeliveryLedgerEntry.pendingLocal(delivery, player.getUUID(), now)
                     .withApplied(now);
-                QuestRewardDeliveryLedger.record(server, entry);
+                record(server, entry, ledger);
                 reconciled(player, delivery, source, rid, "recorded_applied_from_marker",
                     QuestRewardDeliveryLocalState.APPLIED.wireName());
-                acknowledge(server, uuid, respectAckSchedule);
+                acknowledge(server, uuid, respectAckSchedule, ledger);
                 return ApplyOutcome.ALREADY_APPLIED;
             }
             case ACKNOWLEDGE_ONLY -> {
                 reconciled(player, delivery, source, rid, "already_applied", existing.orElseThrow().localState().wireName());
-                acknowledge(server, uuid, respectAckSchedule);
+                acknowledge(server, uuid, respectAckSchedule, ledger);
                 return ApplyOutcome.ALREADY_APPLIED;
             }
             case NOTHING -> {
@@ -224,7 +243,7 @@ public final class QuestRewardDeliveryService {
 
     /** Steps 3 to 6. {@code stacks} is the complete, already-stamped grant. */
     private static ApplyOutcome insert(ServerPlayer player, QuestRewardDeliveryLedgerEntry entry, List<ItemStack> stacks,
-                                       Source source, String requestUuid, boolean respectAckSchedule) {
+                                       Source source, String requestUuid, boolean respectAckSchedule, Ledger ledger) {
         MinecraftServer server = player.server;
         UUID uuid = entry.deliveryUuid();
         long now = now();
@@ -241,22 +260,22 @@ public final class QuestRewardDeliveryService {
         // removed item always comes back, and dying is not an unusual thing to do while one is in
         // flight.
         if (player.isRemoved() || player.isDeadOrDying()) {
-            Optional<QuestRewardDeliveryLedgerEntry> held = QuestRewardDeliveryLedger.transition(server, uuid,
-                current -> current.localState() == QuestRewardDeliveryLocalState.QUEUED ? current : current.withQueued(now));
+            Optional<QuestRewardDeliveryLedgerEntry> held = transition(server, uuid,
+                current -> current.localState() == QuestRewardDeliveryLocalState.QUEUED ? current : current.withQueued(now), ledger);
             if (held.isPresent()) {
                 LOGGER.info("event=quest_delivery_queued delivery_uuid={} player_uuid={} quest_state_id={} "
                         + "transition_key={} outcome=queued local_state={} request_uuid={} source={} reason=player_not_alive",
                     uuid, player.getStringUUID(), entry.questStateId(), entry.transitionKey(),
                     QuestRewardDeliveryLocalState.QUEUED.wireName(), requestUuid, source);
             }
-            QuestRewardDeliveryReconciler.noteQueued(player);
-            acknowledge(server, uuid, respectAckSchedule);
+            noteQueued(player, ledger);
+            acknowledge(server, uuid, respectAckSchedule, ledger);
             return ApplyOutcome.QUEUED;
         }
 
         if (!QuestRewardDeliveryInventoryInsertion.insertAll(player.getInventory(), stacks)) {
-            Optional<QuestRewardDeliveryLedgerEntry> queued = QuestRewardDeliveryLedger.transition(server, uuid,
-                current -> current.localState() == QuestRewardDeliveryLocalState.QUEUED ? current : current.withQueued(now));
+            Optional<QuestRewardDeliveryLedgerEntry> queued = transition(server, uuid,
+                current -> current.localState() == QuestRewardDeliveryLocalState.QUEUED ? current : current.withQueued(now), ledger);
             if (queued.isPresent()) {
                 LOGGER.info("event=quest_delivery_queued delivery_uuid={} player_uuid={} quest_state_id={} "
                         + "transition_key={} outcome=queued local_state={} request_uuid={} source={}",
@@ -264,8 +283,8 @@ public final class QuestRewardDeliveryService {
                     QuestRewardDeliveryLocalState.QUEUED.wireName(), requestUuid, source);
                 QuestRewardDeliveryNotices.queued(player);
             }
-            QuestRewardDeliveryReconciler.noteQueued(player);
-            acknowledge(server, uuid, respectAckSchedule);
+            noteQueued(player, ledger);
+            acknowledge(server, uuid, respectAckSchedule, ledger);
             return ApplyOutcome.QUEUED;
         }
         player.inventoryMenu.broadcastChanges();
@@ -287,7 +306,7 @@ public final class QuestRewardDeliveryService {
         }
 
         // Step 5.
-        QuestRewardDeliveryLedger.transition(server, uuid, current -> current.withApplied(now));
+        transition(server, uuid, current -> current.withApplied(now), ledger);
         LOGGER.info("event=quest_delivery_applied delivery_uuid={} player_uuid={} quest_state_id={} "
                 + "transition_key={} outcome=applied local_state={} request_uuid={} source={} was_queued={}",
             uuid, player.getStringUUID(), entry.questStateId(), entry.transitionKey(),
@@ -296,7 +315,7 @@ public final class QuestRewardDeliveryService {
         else QuestRewardDeliveryNotices.received(player);
 
         // Step 6.
-        acknowledge(server, uuid, respectAckSchedule);
+        acknowledge(server, uuid, respectAckSchedule, ledger);
         return ApplyOutcome.APPLIED;
     }
 
@@ -305,7 +324,16 @@ public final class QuestRewardDeliveryService {
      * flight, the schedule says not yet, or this boot already learned the endpoint is missing.
      */
     static void acknowledge(MinecraftServer server, UUID deliveryUuid, boolean respectSchedule) {
-        Optional<QuestRewardDeliveryLedgerEntry> found = QuestRewardDeliveryLedger.find(server, deliveryUuid);
+        acknowledge(server, deliveryUuid, respectSchedule, Ledger.LEGACY);
+    }
+
+    static void acknowledgeV2(MinecraftServer server, UUID deliveryUuid, boolean respectSchedule) {
+        acknowledge(server, deliveryUuid, respectSchedule, Ledger.V2);
+    }
+
+    private static void acknowledge(MinecraftServer server, UUID deliveryUuid, boolean respectSchedule,
+                                    Ledger ledger) {
+        Optional<QuestRewardDeliveryLedgerEntry> found = find(server, deliveryUuid, ledger);
         if (found.isEmpty() || !found.get().acknowledgementOutstanding()) return;
         if (RESULT_ENDPOINT_UNSUPPORTED.contains(server)) return;
         long now = now();
@@ -320,31 +348,32 @@ public final class QuestRewardDeliveryService {
 
         CompletableFuture<QuestRewardDeliveryClient.AcknowledgeResult> future;
         try {
-            future = acknowledger.acknowledge(server, request);
+            future = (ledger == Ledger.V2 ? v2Acknowledger : acknowledger).acknowledge(server, request);
         } catch (RuntimeException failure) {
             future = CompletableFuture.failedFuture(failure);
         }
         if (future == null) future = CompletableFuture.completedFuture(new QuestRewardDeliveryClient.Failure("no_response"));
         future.whenComplete((result, failure) ->
-            server.execute(() -> completeAcknowledgement(server, request, result, failure)));
+            server.execute(() -> completeAcknowledgement(server, request, result, failure, ledger)));
     }
 
     private static void completeAcknowledgement(MinecraftServer server,
                                                 QuestRewardDeliveryProtocol.AcknowledgementRequest request,
-                                                QuestRewardDeliveryClient.AcknowledgeResult result, Throwable failure) {
+                                                QuestRewardDeliveryClient.AcknowledgeResult result, Throwable failure,
+                                                Ledger ledger) {
         UUID uuid = request.deliveryUuid();
         ACK_IN_FLIGHT.remove(uuid);
         long now = now();
         QuestRewardDeliveryClient.AcknowledgeResult outcome = failure == null && result != null
             ? result : new QuestRewardDeliveryClient.Failure(failureCode(failure));
-        Optional<QuestRewardDeliveryLedgerEntry> found = QuestRewardDeliveryLedger.find(server, uuid);
+        Optional<QuestRewardDeliveryLedgerEntry> found = find(server, uuid, ledger);
         if (found.isEmpty()) return;
         QuestRewardDeliveryLedgerEntry before = found.get();
 
         switch (outcome) {
             case QuestRewardDeliveryClient.Acknowledged accepted -> {
-                Optional<QuestRewardDeliveryLedgerEntry> after = QuestRewardDeliveryLedger.transition(server, uuid,
-                    entry -> entry.withAcknowledged(request.outcome(), now));
+                Optional<QuestRewardDeliveryLedgerEntry> after = transition(server, uuid,
+                    entry -> entry.withAcknowledged(request.outcome(), now), ledger);
                 NEXT_ACK_ATTEMPT_AT.remove(uuid);
                 ACK_FAILURES.remove(uuid);
                 LOGGER.info("event=quest_delivery_acknowledged delivery_uuid={} player_uuid={} quest_state_id={} "
@@ -354,7 +383,7 @@ public final class QuestRewardDeliveryService {
                     accepted.response().duplicate(), after.orElse(before).localState().wireName(), request.requestUuid());
             }
             case QuestRewardDeliveryClient.TerminalRejection terminal -> {
-                QuestRewardDeliveryLedger.transition(server, uuid, entry -> entry.withTerminalError(terminal.code(), now));
+                transition(server, uuid, entry -> entry.withTerminalError(terminal.code(), now), ledger);
                 NEXT_ACK_ATTEMPT_AT.remove(uuid);
                 ACK_FAILURES.remove(uuid);
                 LOGGER.warn("event=quest_delivery_rejected delivery_uuid={} player_uuid={} quest_state_id={} "
@@ -374,7 +403,7 @@ public final class QuestRewardDeliveryService {
                 int failures = ACK_FAILURES.merge(uuid, 1, Integer::sum);
                 long delay = QuestRewardDeliveryBackoff.delayMillis(failures);
                 NEXT_ACK_ATTEMPT_AT.put(uuid, now + delay);
-                QuestRewardDeliveryLedger.note(server, uuid, QuestRewardDeliveryLedgerEntry::withAttempt);
+                note(server, uuid, QuestRewardDeliveryLedgerEntry::withAttempt, ledger);
                 LOGGER.warn("event=quest_delivery_acknowledgement_failed delivery_uuid={} player_uuid={} quest_state_id={} "
                         + "transition_key={} outcome={} local_state={} error={} failures={} retry_in_ms={} request_uuid={}",
                     uuid, before.playerUuid(), before.questStateId(), before.transitionKey(),
@@ -410,6 +439,46 @@ public final class QuestRewardDeliveryService {
 
     static long now() {
         return clock.getAsLong();
+    }
+
+    private static QuestRewardDeliveryLedgerStore store(MinecraftServer server, Ledger ledger) {
+        return ledger == Ledger.V2
+            ? QuestV2RewardDeliveryLedger.store(server) : QuestRewardDeliveryLedger.store(server);
+    }
+
+    private static Optional<QuestRewardDeliveryLedgerEntry> find(
+            MinecraftServer server, UUID deliveryUuid, Ledger ledger) {
+        return ledger == Ledger.V2
+            ? QuestV2RewardDeliveryLedger.find(server, deliveryUuid)
+            : QuestRewardDeliveryLedger.find(server, deliveryUuid);
+    }
+
+    private static QuestRewardDeliveryLedgerStore.RecordOutcome record(
+            MinecraftServer server, QuestRewardDeliveryLedgerEntry entry, Ledger ledger) {
+        return ledger == Ledger.V2
+            ? QuestV2RewardDeliveryLedger.record(server, entry)
+            : QuestRewardDeliveryLedger.record(server, entry);
+    }
+
+    private static Optional<QuestRewardDeliveryLedgerEntry> transition(
+            MinecraftServer server, UUID deliveryUuid,
+            java.util.function.UnaryOperator<QuestRewardDeliveryLedgerEntry> change, Ledger ledger) {
+        return ledger == Ledger.V2
+            ? QuestV2RewardDeliveryLedger.transition(server, deliveryUuid, change)
+            : QuestRewardDeliveryLedger.transition(server, deliveryUuid, change);
+    }
+
+    private static Optional<QuestRewardDeliveryLedgerEntry> note(
+            MinecraftServer server, UUID deliveryUuid,
+            java.util.function.UnaryOperator<QuestRewardDeliveryLedgerEntry> change, Ledger ledger) {
+        return ledger == Ledger.V2
+            ? QuestV2RewardDeliveryLedger.note(server, deliveryUuid, change)
+            : QuestRewardDeliveryLedger.note(server, deliveryUuid, change);
+    }
+
+    private static void noteQueued(ServerPlayer player, Ledger ledger) {
+        if (ledger == Ledger.V2) QuestRewardDeliveryReconciler.noteV2Queued(player);
+        else QuestRewardDeliveryReconciler.noteQueued(player);
     }
 
     /**
@@ -504,10 +573,12 @@ public final class QuestRewardDeliveryService {
     /** Installs a stand-in transport. Tests only; always restore with {@link #resetAcknowledger()}. */
     public static void installAcknowledger(Acknowledger replacement) {
         acknowledger = replacement == null ? DEFAULT_ACKNOWLEDGER : replacement;
+        v2Acknowledger = replacement == null ? DEFAULT_V2_ACKNOWLEDGER : replacement;
     }
 
     public static void resetAcknowledger() {
         acknowledger = DEFAULT_ACKNOWLEDGER;
+        v2Acknowledger = DEFAULT_V2_ACKNOWLEDGER;
     }
 
     public static void installPlayerSaver(PlayerSaver replacement) {

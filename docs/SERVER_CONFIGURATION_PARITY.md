@@ -58,7 +58,7 @@ config/britannia_mod-server.properties
 ```
 
 Same filename and format as Fabric, with the same first six keys. NeoForge additionally accepts
-the two v2 rollout keys shown below. The file is resolved relative to the game directory.
+the three quest migration keys shown below. The file is resolved relative to the game directory.
 
 ```properties
 shard_name=Britannia
@@ -69,18 +69,23 @@ allow_integrated_server=false
 rails_update_listener_enabled=false
 quest_v2_enabled=false
 quest_v2_players=
+quest_v1_retired=false
 ```
 
-Exactly eight keys are accepted. An unknown key, a duplicate key, a malformed line or a file over
+Exactly nine keys are accepted. An unknown key, a duplicate key, a malformed line or a file over
 64 KiB is a hard boot failure — silence would be worse, because a typo'd credential key would
 otherwise look like a working configuration. The loader warns if the file is group- or
 world-readable (POSIX), and warns that it cannot check on Windows.
 
 `allow_integrated_server` and `rails_update_listener_enabled` are **file-only on both mods** and
-default to `false`. `quest_v2_enabled` and `quest_v2_players` are NeoForge-only, file-only, and
-default to `false` and empty. The comma-separated player list accepts only canonical UUIDs; it
-selects the v2 cohort but never grants Rails admission. An integrated server is refused a trusted
-session unless the flag is set *and* the origin is loopback.
+default to `false`. The three quest migration keys are NeoForge-only and file-only.
+`quest_v2_enabled` defaults to `false`, and `quest_v2_players` defaults to empty. The
+comma-separated player list accepts only canonical UUIDs; it selects the mixed-mode v2 cohort but
+never grants Rails admission. `quest_v1_retired` defaults to `false`. When it is `true`, every
+player belongs to the v2 cohort without appearing in `quest_v2_players`; QuestV1 observers,
+requests, replay and cleanup are disabled. It still requires `minecraft_server_key` for an enabled
+v2 transport. See [QuestV1 retirement](quest-v2/QUEST_V1_RETIREMENT.md) before changing it. An
+integrated server is refused a trusted session unless the flag is set *and* the origin is loopback.
 
 ---
 

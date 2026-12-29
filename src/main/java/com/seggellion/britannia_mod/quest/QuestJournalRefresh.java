@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryReconciler;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import com.seggellion.britannia_mod.server.auth.RailsRequestAuthenticator;
 import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.http.BoundedHttp;
@@ -73,6 +74,7 @@ public final class QuestJournalRefresh {
      */
     public static Request refresh(ServerPlayer player, Runnable whenLoaded) {
         if (player == null) return Request.REFUSED_COOLDOWN;
+        if (!QuestV2Runtime.legacyGameplayAllowed(player)) return Request.REFUSED_COOLDOWN;
         UUID playerId = player.getUUID();
 
         Long cooldownUntil = COOLDOWN_UNTIL.get(playerId);
@@ -169,6 +171,7 @@ public final class QuestJournalRefresh {
     }
 
     private static Optional<List<ClientQuestEntry>> fetchFromRails(MinecraftServer server, ServerPlayer player) {
+        if (!QuestV2Runtime.legacyGameplayAllowed(player)) return Optional.empty();
         try {
             var requestUri = ServerAuthRegistry.credentials(server).orElseThrow().apiUrls()
                 .resolvePath(Endpoint.QUEST_JOURNAL, Map.of("player_uuid", player.getStringUUID()));

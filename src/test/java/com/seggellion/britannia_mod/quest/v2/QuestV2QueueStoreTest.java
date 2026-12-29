@@ -45,6 +45,29 @@ class QuestV2QueueStoreTest {
     }
 
     @Test
+    void rowanGiverDimensionAndPositionSurviveRetryAndRestart() throws Exception {
+        QuestV2QueueStore store = new QuestV2QueueStore(temp);
+        UUID player = UUID.randomUUID();
+        UUID replay = UUID.randomUUID();
+        UUID definition = UUID.randomUUID();
+        QuestV2QueueStore.RowanGiver giver =
+                new QuestV2QueueStore.RowanGiver("minecraft:the_nether", -413, 71, 902);
+        QuestV2QueueStore.Pending acceptance = new QuestV2QueueStore.Pending(UUID.randomUUID(), player,
+                QuestV2QueueStore.Kind.ACCEPTANCE, replay, acceptanceBody(player, replay, definition), 0, 0, giver);
+
+        assertTrue(store.enqueue(acceptance));
+        store.retryLater(acceptance.localId(), 1_000);
+
+        QuestV2QueueStore.Pending reloaded = new QuestV2QueueStore(temp).all().getFirst();
+        assertEquals(giver, reloaded.rowanGiver());
+        assertEquals(replay, reloaded.replayIdentity());
+        assertArrayEquals(acceptance.body(), reloaded.body());
+        assertTrue(new QuestV2QueueStore(temp).hasPendingRowanAcceptance(player, definition));
+        assertFalse(new QuestV2QueueStore(temp).hasPendingRowanAcceptance(player, UUID.randomUUID()));
+        assertFalse(new QuestV2QueueStore(temp).hasPendingRowanAcceptance(UUID.randomUUID(), definition));
+    }
+
+    @Test
     void retryScheduleStartsImmediatelyThenBacksOffAndCapsAtFiveMinutes() throws Exception {
         QuestV2QueueStore store = new QuestV2QueueStore(temp);
         UUID replay = UUID.randomUUID();
@@ -108,6 +131,15 @@ class QuestV2QueueStoreTest {
         command.addProperty("kind", "choose");
         command.addProperty("choice_key", choice);
         body.add("command", command);
+        return body.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] acceptanceBody(UUID player, UUID replay, UUID definition) {
+        JsonObject body = new JsonObject();
+        body.addProperty("contract_version", 2);
+        body.addProperty("player_uuid", player.toString());
+        body.addProperty("quest_definition_public_id", definition.toString());
+        body.addProperty("acceptance_replay_identity", replay.toString());
         return body.toString().getBytes(StandardCharsets.UTF_8);
     }
 }

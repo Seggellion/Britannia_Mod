@@ -1,0 +1,49 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "release1_capability_delta",
+  "decision": "D-0332",
+  "proposed_tokens": [
+    "authority:entity_snapshot:1",
+    "escort:binding:1",
+    "objective:destroy:2",
+    "objective:escort:2",
+    "objective:slay:1",
+    "observation:destroy:1",
+    "observation:escort_arrived:1",
+    "observation:escort_died:1",
+    "observation:escort_spawned:1",
+    "observation:kill:1",
+    "outcome:escort:1",
+    "presentation:quest_prose:1",
+    "reference:entity:1",
+    "region:box:1",
+    "reward:achievement:1",
+    "reward:fame:1",
+    "reward:item:2",
+    "reward:karma:1"
+  ],
+  "advertised_by_this_revision": [],
+  "publishable_by_this_revision": [],
+  "restrictions": {
+    "kill": "one exact entity target; positive event_count at_least quantity; lethal player or projectile owner only",
+    "escort": "one escort objective; quantity one; exactly arrived-success and died-failure automatic edges; no choices",
+    "reputation": "positive fixed success-only integer amount from 1 through 1000000",
+    "destroy": "one run-granted item; one immutable inclusive inline box; lava; quantity one",
+    "bound_item": "one nonstacking run-bound item for the destroy objective; reward:item:1 unchanged",
+    "achievement": "one reviewed key, title, advancement and criterion mapping; success only",
+    "prose": "bounded plain UTF-8 offer, active-node, terminal and decline text; no scripts, predicates or branching"
+  },
+  "still_refused": {
+    "legacy_objective_combinations": 22,
+    "capabilities": [
+      "pickup",
+      "possession",
+      "generic_location",
+      "server_side_fan_out",
+      "assists_or_party_credit",
+      "player_directed_branching",
+      "authority:location_manifest:1"
+    ],
+    "deferred_milestone": "M20"
+  }
+}

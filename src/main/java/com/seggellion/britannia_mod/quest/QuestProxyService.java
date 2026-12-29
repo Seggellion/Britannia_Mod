@@ -171,6 +171,12 @@ public final class QuestProxyService {
     private static void dispatch(ServerPlayer player, QuestActionC2SPayload request,
                                  ResolvedIntent intent, int attempt) {
         MinecraftServer server = player.server;
+        if (!com.seggellion.britannia_mod.quest.v2.QuestV2Runtime
+                .legacyRequestAllowed(server, player.getUUID())) {
+            send(player, request.requestId(), 409,
+                    "{\"success\":false,\"error\":\"quest_v2_player\"}");
+            return;
+        }
         String playerUuid = player.getStringUUID();
         UUID connectedPlayerId = player.getUUID();
         try {

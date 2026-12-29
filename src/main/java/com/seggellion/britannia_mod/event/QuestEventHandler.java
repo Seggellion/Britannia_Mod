@@ -3,6 +3,7 @@ package com.seggellion.britannia_mod.event;
 // Notice: We ONLY import QuestServerAPI. QuestClient is completely removed.
 import com.seggellion.britannia_mod.quest.ServerQuestTable;
 import com.seggellion.britannia_mod.quest.network.QuestServerAPI;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -58,7 +59,9 @@ public class QuestEventHandler {
                 UUID playerUuid = UUID.fromString(playerUuidStr);
                 ServerPlayer player = deceased.level().getServer().getPlayerList().getPlayer(playerUuid);
 
-                if (player != null && ServerQuestTable.hasActiveQuestState(player, questStateId)) {
+                if (player != null && QuestV2Runtime.executor(player,
+                        QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL) == QuestV2Runtime.Executor.LEGACY
+                        && ServerQuestTable.hasActiveQuestState(player, questStateId)) {
                     player.sendSystemMessage(Component.literal("§cYour ward has fallen in battle! You have failed to protect them."));
                     player.connection.send(new ClientboundCustomPayloadPacket(new CloseScreenS2CPayload()));
                     
@@ -82,6 +85,8 @@ public class QuestEventHandler {
         // 2. COMBAT QUEST LOGIC (Did a player kill a mob?)
         // ==========================================
         if (event.getSource().getEntity() instanceof ServerPlayer player) {
+            if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.KILL)
+                    != QuestV2Runtime.Executor.LEGACY) return;
             
             // Extract the mob's registry name (e.g., "mongbat", "zombie")
             String mobType = BuiltInRegistries.ENTITY_TYPE.getKey(deceased.getType()).getPath();

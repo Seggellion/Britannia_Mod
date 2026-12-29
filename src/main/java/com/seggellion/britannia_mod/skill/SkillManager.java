@@ -12,6 +12,8 @@ import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.http.BoundedHttp;
 import com.seggellion.britannia_mod.server.http.RailsApiUrlResolver.Endpoint;
 import com.seggellion.britannia_mod.server.http.ServerHttpExecutor;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Loader;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
@@ -636,6 +638,8 @@ private static void fetchPlayerSkills(ServerPlayer sp) {
 
 // 5) Harden networking (timeouts on POST too)
 private static void postGain(ServerPlayer sp, String skillName, float newVal) {
+    QuestV2Loader questLoader = QuestV2Runtime.find(sp.server);
+    UUID questEpoch = questLoader == null ? null : questLoader.loginEpoch(sp.getUUID());
     ServerHttpExecutor.run(sp.server, () -> {
         try {
             var requestUri = ServerAuthRegistry.credentials(sp.server).orElseThrow().apiUrls()
@@ -661,11 +665,26 @@ private static void postGain(ServerPlayer sp, String skillName, float newVal) {
             try (OutputStream os = c.getOutputStream()) {
                 os.write(bodyBytes);
             }
-            BoundedHttp.readUtf8(c.getInputStream(), 64 * 1024);
+            consumeGainPostResponse(c, () -> {
+                if (questLoader != null) {
+                    sp.server.execute(() -> {
+                        if (QuestV2Runtime.find(sp.server) == questLoader) {
+                            questLoader.skillGainPersisted(sp.getUUID(), skillName, newVal, questEpoch);
+                        }
+                    });
+                }
+            });
         } catch (Exception e) {
             LOGGER.warn("Failed to POST skill gain to Rails", e);
         }
     });
+}
+
+/** Consumes the bounded response before a successful skill POST can notify Quest v2. */
+static void consumeGainPostResponse(HttpURLConnection connection, Runnable onSuccess) throws IOException {
+    int status = connection.getResponseCode();
+    BoundedHttp.readUtf8(connection.getInputStream(), 64 * 1024);
+    if (status >= 200 && status < 300) onSuccess.run();
 }
 
 

@@ -1,0 +1,47 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "reward_item_2_bound_grant",
+  "valid_delivery": {
+    "contract_version": 2,
+    "delivery_uuid": "16000000-0000-4000-8000-000000000101",
+    "occurrence_kind": "activation",
+    "occurrence_public_id": "a0000000-0000-4000-8000-000000000103",
+    "effect_key": "17000000-0000-4000-8000-000000000101",
+    "effect_digest": "7225005a77931fc363659265b04d3377b170020daf7b27c4594d5920d596f06f",
+    "effect_digest_version": 1,
+    "request_uuid": "80000000-0000-4000-8000-000000000601",
+    "effect": {
+      "kind": "reward_items",
+      "items": [
+        { "id": "britannia_mod:one_ring", "count": 1 }
+      ]
+    },
+    "grant_binding": {
+      "grant_uuid": "c0000000-0000-4000-8000-000000000101",
+      "run_public_id": "40000000-0000-4000-8000-000000000101",
+      "objective_public_id": "70000000-0000-4000-8000-000000000103",
+      "activation_public_id": "a0000000-0000-4000-8000-000000000103",
+      "owner_player_uuid": "14000000-0000-4000-8000-000000000101",
+      "item_id": "britannia_mod:one_ring",
+      "count": 1
+    }
+  },
+  "exact_replay": {
+    "identity": "16000000-0000-4000-8000-000000000101",
+    "result": "same_delivery_and_grant_binding"
+  },
+  "unknown_key_refusal": {
+    "path": "grant_binding.item_stamp",
+    "consumer_result": "refused",
+    "reason": "invalid_response"
+  },
+  "changed_reuse_refusal": {
+    "path": "grant_binding.grant_uuid",
+    "http_status": 409,
+    "reason": "conflict"
+  },
+  "version_one_item_delivery": {
+    "grant_binding": "absent",
+    "changed": false
+  }
+}

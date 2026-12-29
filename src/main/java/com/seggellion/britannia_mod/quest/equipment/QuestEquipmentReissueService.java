@@ -10,6 +10,7 @@ import com.seggellion.britannia_mod.quest.ServerQuestTable;
 import com.seggellion.britannia_mod.quest.delivery.QuestRewardDelivery;
 import com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryParser;
 import com.seggellion.britannia_mod.quest.delivery.QuestRewardDeliveryService;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import com.seggellion.britannia_mod.server.auth.RailsRequestAuthenticator;
 import com.seggellion.britannia_mod.server.auth.ServerAuthRegistry;
 import com.seggellion.britannia_mod.server.auth.ServerCredentials;
@@ -90,7 +91,7 @@ public final class QuestEquipmentReissueService {
      * reading chat.
      */
     public static QuestEquipmentReissuePolicy.Outcome offerRecovery(ServerPlayer player) {
-        if (player == null) {
+        if (player == null || !QuestV2Runtime.legacyGameplayAllowed(player)) {
             return QuestEquipmentReissuePolicy.Outcome.NOTHING_MISSING;
         }
         String questKey = activeQuestlineKey(player);
@@ -111,6 +112,9 @@ public final class QuestEquipmentReissueService {
      */
     public static QuestEquipmentReissuePolicy.Outcome request(ServerPlayer player, String questKey,
                                                              String itemId) {
+        if (player == null || !QuestV2Runtime.legacyGameplayAllowed(player)) {
+            return QuestEquipmentReissuePolicy.Outcome.UNAVAILABLE;
+        }
         if (!QuestEquipmentReissuePolicy.reissuable(itemId)) {
             return announce(player, QuestEquipmentReissuePolicy.Outcome.UNAVAILABLE, itemId);
         }
@@ -200,6 +204,7 @@ public final class QuestEquipmentReissueService {
 
     private static Answer post(String playerUuid, String questKey, String itemId,
                                boolean carried, UUID requestUuid, ServerCredentials credentials) {
+        if (credentials.questV1Retired()) return Answer.unavailable("quest_v1_retired");
         try {
             var serverKey = credentials.minecraftServerKey();
             if (serverKey.isEmpty()) {

@@ -18,6 +18,7 @@ public final class QuestV2Protocol {
     public static final int MAX_BODY_BYTES = 64 * 1024;
     private static final Pattern CANONICAL_UUID = Pattern.compile(
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+    private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
     private QuestV2Protocol() {}
 
@@ -51,7 +52,16 @@ public final class QuestV2Protocol {
             boolean deliver = objectiveType.equals("deliver");
             java.util.HashSet<String> expected = new java.util.HashSet<>(base);
             if (deliver) expected.add("recipient_key");
+            // v2-r7: an open slay or escort row adds its detector; a closed one arms none.
+            boolean detector = Set.of("slay", "escort").contains(objectiveType) && item.has("activation_public_id")
+                    && !item.get("activation_public_id").isJsonNull();
+            if (detector) expected.add("observation_requirement");
             exact(item, expected, "requirement objective");
+            UUID activationPublicId = nullableUuid(item, "activation_public_id");
+            boolean complete = bool(item, "complete");
+            if (Set.of("slay", "escort").contains(objectiveType) && detector == complete) {
+                throw new IllegalArgumentException(objectiveType + " activation state");
+            }
             int quantity = integer(item, "quantity");
             if (deliver && (quantity < 1 || quantity > 1024)) {
                 throw new IllegalArgumentException("deliver requirement quantity");
@@ -65,6 +75,10 @@ public final class QuestV2Protocol {
                         && Set.of("at_least", "exactly").contains(comparator);
                 case "skill_attainment" -> progressPolicy.equals("current_possession")
                         && comparator.equals("at_least");
+                case "slay" -> progressPolicy.equals("event_count") && comparator.equals("at_least")
+                        && quantity > 0 && string(item, "reference_type").equals("entity");
+                case "escort" -> progressPolicy.equals("event_count") && comparator.equals("at_least")
+                        && quantity == 1 && string(item, "reference_type").equals("npc");
                 default -> false;
             };
             if (!validDomain) {
@@ -76,8 +90,13 @@ public final class QuestV2Protocol {
                     objectiveType, string(item, "reference_type"),
                     string(item, "reference_key"), quantity,
                     comparator, progressPolicy,
-                    nullableUuid(item, "activation_public_id"), bool(item, "complete"),
-                    deliver ? uuid(item, "recipient_key").toString() : null));
+                    activationPublicId, complete,
+                    deliver ? uuid(item, "recipient_key").toString() : null,
+                    detector && objectiveType.equals("slay") ? killRequirement(item) : null,
+                    detector && objectiveType.equals("escort") ? escortRequirement(item) : null));
+        }
+        if (requirements.stream().filter(value -> value.objectiveType().equals("escort")).count() > 1) {
+            throw new IllegalArgumentException("several escort objectives");
         }
         UUID runPublicId = uuid(root, "run_public_id");
         long revision = longValue(root, "run_revision");
@@ -105,6 +124,86 @@ public final class QuestV2Protocol {
         }
         return new QuestV2Models.Requirements(runPublicId, revision, status, outcome,
                 uuid(root, "node_public_id"), requirements, notice);
+    }
+
+    /** The closed v2-r7 {@code kill:1} union member; any unknown or disagreeing field refuses the read. */
+    private static QuestV2Models.KillRequirement killRequirement(JsonObject objective) {
+        JsonObject requirement = member(objective, "observation_requirement");
+        exact(requirement, Set.of("schema", "activation_public_id", "entity_type_id", "authority_selector"),
+                "kill requirement");
+        String entityTypeId = string(requirement, "entity_type_id");
+        if (!string(requirement, "schema").equals("kill:1")
+                || !uuid(requirement, "activation_public_id").equals(uuid(objective, "activation_public_id"))
+                || !entityTypeId.equals(string(objective, "reference_key"))) {
+            throw new IllegalArgumentException("kill requirement binding");
+        }
+        JsonObject selector = member(requirement, "authority_selector");
+        exact(selector, Set.of("kind", "public_id", "revision", "sha256", "applicability"), "authority selector");
+        JsonObject applicability = member(selector, "applicability");
+        exact(applicability, Set.of("shard_public_id", "loader", "build_fingerprint", "content_fingerprint"),
+                "authority applicability");
+        String sha256 = string(selector, "sha256");
+        int revision = integer(selector, "revision");
+        if (!string(selector, "kind").equals("entity_snapshot") || revision < 1 || !SHA256.matcher(sha256).matches()) {
+            throw new IllegalArgumentException("authority selector");
+        }
+        return new QuestV2Models.KillRequirement(entityTypeId, new QuestV2Models.AuthoritySelector(
+                uuid(selector, "public_id"), revision, sha256, uuid(applicability, "shard_public_id"),
+                nonEmpty(applicability, "loader"), nonEmpty(applicability, "build_fingerprint"),
+                nonEmpty(applicability, "content_fingerprint")));
+    }
+
+    /** The closed v2-r7 {@code escort:1} member, including its pinned WorldNpc and destination. */
+    private static QuestV2Models.EscortRequirement escortRequirement(JsonObject objective) {
+        JsonObject requirement = member(objective, "observation_requirement");
+        exact(requirement, Set.of("schema", "activation_public_id", "escort_assignment"),
+                "escort requirement");
+        if (!string(requirement, "schema").equals("escort:1")
+                || !uuid(requirement, "activation_public_id").equals(uuid(objective, "activation_public_id"))) {
+            throw new IllegalArgumentException("escort requirement binding");
+        }
+        JsonObject assignment = member(requirement, "escort_assignment");
+        exact(assignment, Set.of("binding_uuid", "activation_public_id", "state", "entity_uuid",
+                "giver_public_id", "destination_key", "destination_binding"), "escort assignment");
+        UUID activation = uuid(assignment, "activation_public_id");
+        UUID giver = uuid(assignment, "giver_public_id");
+        if (!activation.equals(uuid(objective, "activation_public_id"))
+                || !giver.toString().equals(string(objective, "reference_key"))) {
+            throw new IllegalArgumentException("escort assignment objective binding");
+        }
+        JsonObject destination = member(assignment, "destination_binding");
+        exact(destination, Set.of("dimension_key", "block_positions", "player_radius", "escort_radius"),
+                "escort destination binding");
+        JsonArray positions = array(destination, "block_positions");
+        if (positions.size() == 0 || positions.size() > QuestV2Models.DestinationBinding.MAX_BLOCK_POSITIONS) {
+            throw new IllegalArgumentException("escort destination positions");
+        }
+        List<QuestV2Models.DestinationBlock> blocks = new ArrayList<>();
+        for (JsonElement value : positions) {
+            if (!value.isJsonObject()) throw new IllegalArgumentException("escort destination block");
+            JsonObject block = value.getAsJsonObject();
+            exact(block, Set.of("x", "y", "z"), "escort destination block");
+            blocks.add(new QuestV2Models.DestinationBlock(integer(block, "x"), integer(block, "y"),
+                    integer(block, "z")));
+        }
+        String state = string(assignment, "state");
+        UUID entity = assignment.get("entity_uuid").isJsonNull() ? null : uuid(assignment, "entity_uuid");
+        return new QuestV2Models.EscortRequirement(new QuestV2Models.EscortAssignment(
+                uuid(assignment, "binding_uuid"), activation, state, entity, giver,
+                nonEmpty(assignment, "destination_key"), new QuestV2Models.DestinationBinding(
+                nonEmpty(destination, "dimension_key"), blocks,
+                finiteNumber(destination, "player_radius"), finiteNumber(destination, "escort_radius"))));
+    }
+
+    private static JsonObject member(JsonObject object, String key) {
+        if (!object.has(key) || !object.get(key).isJsonObject()) throw new IllegalArgumentException(key);
+        return object.getAsJsonObject(key);
+    }
+
+    private static String nonEmpty(JsonObject object, String key) {
+        String value = string(object, key);
+        if (value.isEmpty()) throw new IllegalArgumentException(key);
+        return value;
     }
 
     public static JsonObject parseEnvelope(byte[] body) {
@@ -201,50 +300,118 @@ public final class QuestV2Protocol {
             return new TerminalAnswer(true, "", run);
         }
 
-        Set<String> fields = response.keySet();
-        if (!fields.equals(Set.of("contract_version", "request_uuid", "result", "reason"))
-                && !fields.equals(Set.of("contract_version", "run_public_id", "request_uuid", "result",
-                        "reason", "run_revision"))) {
-            throw new IllegalArgumentException("command refusal field set " + fields);
-        }
-        version(response);
-        if (!"refused".equals(string(response, "result"))
-                || !requestUuid.equals(uuid(response, "request_uuid"))) {
-            throw new IllegalArgumentException("command refusal correlation");
-        }
-        if (response.has("run_public_id") && (!run.equals(uuid(response, "run_public_id"))
-                || longValue(response, "run_revision") < 0)) {
-            throw new IllegalArgumentException("command refusal run correlation");
-        }
-        String reason = string(response, "reason");
+        String reason = refusalEnvelope(run, requestUuid, response, "command refusal");
         if (!commandRefusalMatches(status, reason)) {
             throw new IllegalArgumentException("command refusal status");
         }
-        return new TerminalAnswer(false, reason, response.has("run_public_id") ? run : null);
+        return new TerminalAnswer(false, reason, run);
+    }
+
+    /**
+     * The contract 3.4 refusal envelope of commands and observations, correlated to the request. Returns
+     * its reason. Rails omits {@code run_revision} when it could not identify the run, yet still echoes
+     * {@code run_public_id}; a revision without its run is never valid. {@code request_uuid} stays
+     * required: Rails omits it only when it could not read the request, and ours is always readable.
+     */
+    private static String refusalEnvelope(UUID run, UUID request, JsonObject response, String name) {
+        Set<String> fields = new java.util.HashSet<>(Set.of("contract_version", "run_public_id", "request_uuid",
+                "result", "reason"));
+        if (response.has("run_revision")) fields.add("run_revision");
+        exact(response, fields, name);
+        version(response);
+        if (!"refused".equals(string(response, "result")) || !request.equals(uuid(response, "request_uuid"))) {
+            throw new IllegalArgumentException(name + " correlation");
+        }
+        if (!run.equals(uuid(response, "run_public_id"))
+                || response.has("run_revision") && longValue(response, "run_revision") < 0) {
+            throw new IllegalArgumentException(name + " run correlation");
+        }
+        return string(response, "reason");
     }
 
     /** D-0109 observations share the closed refusal/authentication envelope, never routing errors. */
     public static void observationRefusal(UUID run, UUID request, int status, byte[] body) {
+        observationRefusal(run, request, status, body, Set.of("unsupported_capability"));
+    }
+
+    /** Returns the refusal reason. {@code unprocessable} is the closed 422 set for the observation kind. */
+    private static String observationRefusal(UUID run, UUID request, int status, byte[] body,
+                                             Set<String> unprocessable) {
         JsonObject response = object(body, "observation refusal");
-        if (authenticationAnswer(status, response) != null) return;
-        Set<String> fields = response.keySet();
-        if (!fields.equals(Set.of("contract_version", "request_uuid", "result", "reason"))
-                && !fields.equals(Set.of("contract_version", "run_public_id", "request_uuid", "result", "reason", "run_revision")))
-            throw new IllegalArgumentException("observation refusal fields");
-        version(response);
-        if (!"refused".equals(string(response, "result")) || !request.equals(uuid(response, "request_uuid")))
-            throw new IllegalArgumentException("observation refusal correlation");
-        if (response.has("run_public_id") && (!run.equals(uuid(response, "run_public_id")) || longValue(response, "run_revision") < 0))
-            throw new IllegalArgumentException("observation refusal run correlation");
-        String reason = string(response, "reason");
+        TerminalAnswer authentication = authenticationAnswer(status, response);
+        if (authentication != null) return authentication.reason();
+        String reason = refusalEnvelope(run, request, response, "observation refusal");
         boolean supported = switch (status) {
             case 400 -> Set.of("invalid_request", "unsupported_version", "invalid_identity").contains(reason);
             case 404 -> reason.equals("not_found");
             case 409 -> reason.equals("conflict");
-            case 422 -> reason.equals("unsupported_capability");
+            case 422 -> unprocessable.contains(reason);
             default -> false;
         };
         if (!supported) throw new IllegalArgumentException("observation refusal status");
+        return reason;
+    }
+
+    /** The closed kill receipt, correlated to the durable request. Returns its result. */
+    private static String killReceipt(UUID run, UUID event, UUID request, byte[] body) {
+        JsonObject root = parseEnvelope(body);
+        Set<String> fields = new java.util.HashSet<>(Set.of("contract_version", "run_public_id", "event_uuid",
+                "request_uuid", "result", "run_revision", "replayed"));
+        if (bool(root, "replayed")) {
+            fields.add("original_request_uuid");
+            uuid(root, "original_request_uuid");
+        }
+        exact(root, fields, "observation receipt");
+        String result = string(root, "result");
+        if (longValue(root, "run_revision") < 0 || !event.toString().equals(string(root, "event_uuid"))
+                || !request.toString().equals(string(root, "request_uuid"))
+                || !run.toString().equals(string(root, "run_public_id"))
+                || !Set.of("applied", "stale", "irrelevant").contains(result)) {
+            throw new IllegalArgumentException("observation receipt correlation");
+        }
+        return result;
+    }
+
+    /** v2-r7 extends 422 with evidence_rejected for kill and escort observations. */
+    static String killAnswer(QuestV2KillOutbox.Kill kill, int status, byte[] body) {
+        if (status == 401 && invalidSignature(object(body, "authentication refusal"))) return "invalid_signature";
+        return status == 200
+                ? killReceipt(kill.runPublicId(), kill.eventUuid(), kill.requestUuid(), body)
+                : observationRefusal(kill.runPublicId(), kill.requestUuid(), status, body,
+                        Set.of("unsupported_capability", "evidence_rejected"));
+    }
+
+    /** Closed v2-r7 escort answer, including the causal spawn-before-terminal refusal. */
+    static String escortAnswer(QuestV2EscortStore.Fact fact, int status, byte[] body) {
+        if (status == 401 && invalidSignature(object(body, "authentication refusal"))) return "invalid_signature";
+        if (status == 200) {
+            return killReceipt(fact.runPublicId(), fact.eventUuid(), fact.requestUuid(), body);
+        }
+        JsonObject response = object(body, "escort observation refusal");
+        TerminalAnswer authentication = authenticationAnswer(status, response);
+        if (authentication != null) return authentication.reason();
+        String reason = refusalEnvelope(fact.runPublicId(), fact.requestUuid(), response,
+                "escort observation refusal");
+        boolean supported = switch (status) {
+            case 400 -> Set.of("invalid_request", "unsupported_version", "invalid_identity").contains(reason);
+            case 404 -> reason.equals("not_found");
+            case 409 -> Set.of("conflict", "escort_not_bound").contains(reason)
+                    || reason.equals("already_escorting") && fact.kind().equals("escort_spawned");
+            case 422 -> Set.of("unsupported_capability", "evidence_rejected").contains(reason);
+            default -> false;
+        };
+        if (!supported) throw new IllegalArgumentException("escort observation refusal status");
+        return reason;
+    }
+
+    /**
+     * Rails' shared signature check answers with its own envelope, not {@code {"error":"unauthorized"}}.
+     * Kill and escort queues both read it and retain the durable row after authentication refusal.
+     */
+    private static boolean invalidSignature(JsonObject response) {
+        if (!response.keySet().equals(Set.of("success", "error", "message"))) return false;
+        string(response, "message");
+        return !bool(response, "success") && string(response, "error").equals("invalid_signature");
     }
 
     private static TerminalAnswer authenticationAnswer(int status, JsonObject response) {
@@ -543,6 +710,13 @@ public final class QuestV2Protocol {
         } catch (ArithmeticException | NumberFormatException malformed) {
             throw new IllegalArgumentException(k, malformed);
         }
+    }
+    private static double finiteNumber(JsonObject object, String key) {
+        JsonPrimitive primitive = primitive(object, key);
+        if (!primitive.isNumber()) throw new IllegalArgumentException(key);
+        double value = primitive.getAsDouble();
+        if (!Double.isFinite(value)) throw new IllegalArgumentException(key);
+        return value;
     }
     private static boolean bool(JsonObject o, String k) { JsonPrimitive p=primitive(o,k); if(!p.isBoolean()) throw new IllegalArgumentException(k); return p.getAsBoolean(); }
     private static JsonPrimitive primitive(JsonObject o,String k){if(!o.has(k)||!o.get(k).isJsonPrimitive())throw new IllegalArgumentException(k);return o.getAsJsonPrimitive(k);}

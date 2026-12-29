@@ -23,8 +23,9 @@ import java.util.UUID;
 import java.util.function.UnaryOperator;
 
 /**
- * The durable hand-in ledger: {@code SavedData} {@value #DATA_NAME} on the overworld storage,
- * modelled on {@code QuestRewardDeliveryLedgerStore} and, through it, on
+ * The durable hand-in row codec, stored under the legacy {@code SavedData} identity
+ * {@value #DATA_NAME} or the independent V2 identity {@value #V2_DATA_NAME} on the overworld.
+ * It is modelled on {@code QuestRewardDeliveryLedgerStore} and, through it, on
  * {@code BlessedDeliveryReceiptStore} -- an explicit {@code SchemaVersion}, per-entry quarantine of
  * a corrupt row with its raw tag preserved and re-saved verbatim, a read-only fallback for a schema
  * from the future, and an overworld anchor so a hand-in made in any dimension is found by the same
@@ -46,6 +47,7 @@ import java.util.function.UnaryOperator;
 public final class QuestHandinLedgerStore extends SavedData {
 
     public static final String DATA_NAME = "britannia_quest_item_handins";
+    public static final String V2_DATA_NAME = "britannia_quest_v2_item_handins";
     public static final int SCHEMA_VERSION = 1;
 
     /**
@@ -60,6 +62,8 @@ public final class QuestHandinLedgerStore extends SavedData {
     private static final String KEY_SCHEMA_VERSION = "SchemaVersion";
     private static final String KEY_ENTRIES = "Entries";
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static volatile Runnable legacyAccessObserverForTesting;
+    private static volatile Runnable v2AccessObserverForTesting;
 
     public enum RecordOutcome {
         CREATED,
@@ -84,14 +88,46 @@ public final class QuestHandinLedgerStore extends SavedData {
     private CompoundTag futureRoot;
 
     public static QuestHandinLedgerStore get(MinecraftServer server) {
-        return get(server.overworld());
+        return get(server.overworld(), DATA_NAME);
     }
 
     public static QuestHandinLedgerStore get(ServerLevel level) {
+        return get(level, DATA_NAME);
+    }
+
+    /** V2 hand-ins are physically separate so retirement never opens the QuestV1 ledger. */
+    public static QuestHandinLedgerStore getV2(MinecraftServer server) {
+        return get(server.overworld(), V2_DATA_NAME);
+    }
+
+    private static QuestHandinLedgerStore get(ServerLevel level, String dataName) {
         ServerLevel overworld = level.getServer().overworld();
+        if (DATA_NAME.equals(dataName)) {
+            Runnable observer = legacyAccessObserverForTesting;
+            if (observer != null) observer.run();
+        } else if (V2_DATA_NAME.equals(dataName)) {
+            Runnable observer = v2AccessObserverForTesting;
+            if (observer != null) observer.run();
+        }
         return overworld.getDataStorage().computeIfAbsent(
                 new SavedData.Factory<>(QuestHandinLedgerStore::new, QuestHandinLedgerStore::load),
-                DATA_NAME);
+                dataName);
+    }
+
+    public static void installLegacyAccessObserverForTesting(Runnable observer) {
+        legacyAccessObserverForTesting = observer;
+    }
+
+    public static void resetLegacyAccessObserverForTesting() {
+        legacyAccessObserverForTesting = null;
+    }
+
+    public static void installV2AccessObserverForTesting(Runnable observer) {
+        v2AccessObserverForTesting = observer;
+    }
+
+    public static void resetV2AccessObserverForTesting() {
+        v2AccessObserverForTesting = null;
     }
 
     public static QuestHandinLedgerStore load(CompoundTag tag, HolderLookup.Provider provider) {

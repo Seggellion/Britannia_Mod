@@ -11,6 +11,7 @@ import com.seggellion.britannia_mod.quest.achievement.QuestAchievementAward;
 import com.seggellion.britannia_mod.quest.network.QuestClientPayload;
 import com.seggellion.britannia_mod.quest.network.QuestModels;
 import com.seggellion.britannia_mod.quest.network.QuestServerAPI;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Runtime;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -62,6 +63,11 @@ public final class QuestObjectiveWatcher {
     /** Called every server player tick; does its work on a fixed cadence. */
     public static void onPlayerTick(ServerPlayer player) {
         if (player == null || player.tickCount % CHECK_INTERVAL_TICKS != 0) return;
+        // The released V2 requirements contract has no location objective/subscription. Merely
+        // sampling a V2 player's position is therefore not an event and must not poll their full
+        // journal. The V2 observation taxonomy is owned by the deferred capability task.
+        if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.LOCATION)
+                != QuestV2Runtime.Executor.LEGACY) return;
 
         BlockPos position = player.blockPosition();
         for (ClientQuestEntry entry : ServerQuestTable.snapshot(player)) {
@@ -77,6 +83,8 @@ public final class QuestObjectiveWatcher {
      */
     public static void onItemPickedUp(ServerPlayer player, ItemStack stack) {
         if (player == null || stack == null || stack.isEmpty()) return;
+        if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.PICKUP)
+                != QuestV2Runtime.Executor.LEGACY) return;
 
         for (ClientQuestEntry entry : ServerQuestTable.snapshot(player)) {
             QuestObjectiveTriggers.Pickup pickup = entry.triggers().pickup();
@@ -92,6 +100,8 @@ public final class QuestObjectiveWatcher {
      */
     public static void onQuestItemDestroyed(ServerPlayer player, ItemStack stack, BlockPos where) {
         if (player == null || stack == null || stack.isEmpty()) return;
+        if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.DESTROY)
+                != QuestV2Runtime.Executor.LEGACY) return;
 
         for (ClientQuestEntry entry : ServerQuestTable.snapshot(player)) {
             QuestObjectiveTriggers.Destroy destroy = entry.triggers().destroy();
@@ -124,6 +134,8 @@ public final class QuestObjectiveWatcher {
     public static void fireDirect(ServerPlayer player, long questId, String questStateId,
                                   String triggerKey, String source) {
         if (player == null || questId <= 0 || triggerKey == null || triggerKey.isBlank()) return;
+        if (QuestV2Runtime.executor(player, QuestV2Runtime.GameplayEvent.ESCORT_ARRIVAL)
+                != QuestV2Runtime.Executor.LEGACY) return;
         send(player, questId, questStateId == null ? "" : questStateId, triggerKey, source);
     }
 

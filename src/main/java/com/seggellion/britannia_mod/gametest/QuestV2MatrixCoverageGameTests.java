@@ -295,10 +295,11 @@ public final class QuestV2MatrixCoverageGameTests {
             check(ids.size() == 1, "matching watcher action must enqueue exactly one observation");
             UUID event = ids.getFirst();
             check(!events.contains(event), "watcher reused an event UUID"); events.add(event);
-            var row = QuestActionOutbox.find(server, event).orElseThrow();
+            var row = QuestV2ObservationOutbox.find(server, event).orElseThrow();
             check(row.v2().run().equals(RUN) && row.v2().objective().equals(second ? OBJECTIVE_B : OBJECTIVE_A)
                     && row.v2().activation().equals(second ? ACTIVATION_B : ACTIVATION_A), "outbox target binding");
-            Path file = server.getWorldPath(LevelResource.ROOT).resolve("data/" + QuestActionOutboxStore.DATA_NAME + ".dat");
+            Path file = server.getWorldPath(LevelResource.ROOT)
+                    .resolve("data/" + QuestActionOutboxStore.V2_DATA_NAME + ".dat");
             var saved = QuestActionOutboxStore.load(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()).getCompound("data"),
                     server.registryAccess());
             check(saved.find(event).isPresent() && Arrays.equals(QuestV2Observations.encode(row),
@@ -307,7 +308,8 @@ public final class QuestV2MatrixCoverageGameTests {
                 check(Arrays.equals(rails.bodies(QUEST_V2_OBSERVATIONS).getLast(), QuestV2Observations.encode(row)),
                         "HTTP observation differs from durable outbox");
                 rails.release(QUEST_V2_OBSERVATIONS, 200, response(bytes -> appliedObservation(bytes, second)));
-                await(() -> QuestActionOutbox.find(server, event).isEmpty() && currentRequirements() != null
+                await(() -> QuestV2ObservationOutbox.find(server, event).isEmpty()
+                        && currentRequirements() != null
                         && currentRequirements().revision() == before + 1 && clientRevision() == before + 1, next);
             });
         }
@@ -439,7 +441,7 @@ public final class QuestV2MatrixCoverageGameTests {
             await(() -> rails.calls(QUEST_V2_HANDINS) == 1, () -> {
                 JsonObject request = parse(rails.bodies(QUEST_V2_HANDINS).getFirst());
                 handin = UUID.fromString(request.get("handin_uuid").getAsString());
-                var row = QuestHandinLedger.find(server, handin).orElseThrow();
+                var row = QuestV2HandinLedger.find(server, handin).orElseThrow();
                 check(row.v2().required().equals(List.of(QuestHandinRemoval.literal(0, "minecraft:wheat", 3))), "prepare count must be exactly N, not N+k");
                 check(request.get("recipient_key").getAsString().equals(RECIPIENT.toString())
                         && request.get("objective_public_id").getAsString().equals(DELIVER.toString()), "observed recipient/objective binding");
@@ -450,7 +452,7 @@ public final class QuestV2MatrixCoverageGameTests {
                     answer.addProperty("run_revision", revision);
                     return answer.toString();
                 }));
-                await(() -> QuestHandinLedger.find(server, handin).orElseThrow().localState() == QuestHandinLocalState.REMOVED_LOCAL,
+                await(() -> QuestV2HandinLedger.find(server, handin).orElseThrow().localState() == QuestHandinLocalState.REMOVED_LOCAL,
                         this::removalBeforeResult);
             });
         }
@@ -459,7 +461,7 @@ public final class QuestV2MatrixCoverageGameTests {
             stage = "durable removal before result";
             check(rails.calls(QUEST_V2_HANDIN_RESULT) == 0 && player.getInventory().countItem(Items.WHEAT) == 2,
                     "hand-in result preceded removal boundary or removed more than N");
-            var row = QuestHandinLedger.find(server, handin).orElseThrow();
+            var row = QuestV2HandinLedger.find(server, handin).orElseThrow();
             check(PlayerDataStore.handinRemoval(player, handin).orElseThrow().proof().equals(row.proof()), "removal proof differs");
             Path playerFile = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(player.getStringUUID() + ".dat");
             var saved = NbtIo.readCompressed(playerFile, NbtAccounter.unlimitedHeap());
@@ -486,9 +488,9 @@ public final class QuestV2MatrixCoverageGameTests {
                 check(player.getInventory().countItem(Items.WHEAT) == 2, "recovery removed items a second time");
                 // A retryable transport answer leaves the saved evidence owed; the next result is retried byte-for-byte.
                 rails.release(QUEST_V2_HANDIN_RESULT, 500, response(ignored -> handinFixture("result_consumed").toString()));
-                await(() -> QuestHandinLedger.find(server, handin).orElseThrow().lastError().equals("result_uncertain"), () -> {
+                await(() -> QuestV2HandinLedger.find(server, handin).orElseThrow().lastError().equals("result_uncertain"), () -> {
                     QuestV2Handins.logout(player); QuestV2Handins.recover(player);
-                    await(() -> QuestHandinLedger.find(server, handin).orElseThrow().localState() == QuestHandinLocalState.CONSUMED
+                    await(() -> QuestV2HandinLedger.find(server, handin).orElseThrow().localState() == QuestHandinLocalState.CONSUMED
                             && currentRequirements() != null && currentRequirements().objectives().getFirst().complete(), this::handinFinished);
                 });
             });
@@ -765,8 +767,8 @@ public final class QuestV2MatrixCoverageGameTests {
             QuestRewardDeliveryLedger.store(server).removeForTesting(nodeReward); QuestRewardDeliveryLedger.store(server).removeForTesting(questReward);
             if (player != null) {
                 QuestV2Handins.logout(player);
-                for (var row : QuestHandinLedger.store(server).entriesFor(player.getUUID())) {
-                    QuestHandinLedger.store(server).removeForTesting(row.handinUuid());
+                for (var row : QuestV2HandinLedger.store(server).entriesFor(player.getUUID())) {
+                    QuestV2HandinLedger.store(server).removeForTesting(row.handinUuid());
                     PlayerDataStore.forgetHandinRemoval(player, row.handinUuid());
                     QuestItemHandinReconciler.release(server, row.handinUuid());
                 }

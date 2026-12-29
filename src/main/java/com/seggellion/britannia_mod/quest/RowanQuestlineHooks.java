@@ -1,8 +1,11 @@
 package com.seggellion.britannia_mod.quest;
 
 import com.mojang.logging.LogUtils;
+import com.seggellion.britannia_mod.block.entity.QuestGiverSpawnBlockEntity;
 import com.seggellion.britannia_mod.client.gui.QuestScreenText;
+import com.seggellion.britannia_mod.entity.QuestGiverEntity;
 import com.seggellion.britannia_mod.quest.handin.QuestHandinInventory;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Models;
 import com.seggellion.britannia_mod.wildresource.WildResourceQuestScheduling;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -12,6 +15,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
@@ -20,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The per-quest side effects of accepting a stage of "From Soil to Supper" (M9 item 5).
@@ -55,6 +61,14 @@ public final class RowanQuestlineHooks {
     public static final String MIX_QUEST_KEY = QUESTLINE_KEY_PREFIX + "4";
     public static final String HARVEST_QUEST_KEY = QUESTLINE_KEY_PREFIX + "5";
 
+    /**
+     * QuestV2's client-safe projection deliberately does not expose an authoring key. The recreated
+     * line retains its authored, player-visible title, so the loader recognizes only its exact
+     * five-part title prefix and derives the same stable stage key the legacy hooks use.
+     */
+    private static final Pattern V2_STAGE_TITLE = Pattern.compile(
+            "^From Soil to Supper \\(([1-5]) of 5\\):(?:\\s.*)?$");
+
     /** How often one stage will repeat its material guidance, however many times it is opened. */
     static final long GUIDANCE_INTERVAL_MILLIS = 5L * 60L * 1000L;
 
@@ -88,7 +102,56 @@ public final class RowanQuestlineHooks {
         if (player == null || accepted == null) {
             return;
         }
-        String questKey = accepted.questKey();
+        onStageAccepted(player, accepted.questKey(), questGiverUuid);
+    }
+
+    /**
+     * Applies Rowan's loader-only acceptance behavior to one newly installed QuestV2 run.
+     * Nothing here invokes a quest endpoint: the run and its text have already been validated by
+     * the v2 loader, while dung scheduling and guidance are local game behavior.
+     */
+    public static boolean onV2StageAccepted(ServerPlayer player, QuestV2Models.Projection projection,
+                                            String giverDimension, int giverX, int giverY, int giverZ) {
+        String questKey = stageKeyFromV2Projection(projection);
+        if (player == null || questKey == null) return true;
+        if (expeditesDung(questKey)) {
+            ServerLevel giverLevel = level(player, giverDimension);
+            if (giverLevel == null) {
+                LOGGER.warn("event=rowan_dung_schedule_deferred player_uuid={} quest_key={} dimension={}",
+                        player.getStringUUID(), questKey, giverDimension);
+                return false;
+            }
+            int expedited = WildResourceQuestScheduling.expediteDungNear(
+                    giverLevel, new BlockPos(giverX, giverY, giverZ));
+            LOGGER.info("event=rowan_dung_schedule_expedited player_uuid={} quest_key={} chunks={}",
+                    player.getStringUUID(), questKey, expedited);
+        }
+        sendMaterialGuidance(player, questKey);
+        return true;
+    }
+
+    /** Repeats only the legacy journal-refresh guidance for an already-active v2 stage. */
+    public static void onV2StageRefreshed(ServerPlayer player, QuestV2Models.Projection projection) {
+        sendMaterialGuidance(player, stageKeyFromV2Projection(projection));
+    }
+
+    /** The recreated Rowan stage key represented by this projection, or {@code null}. */
+    @Nullable
+    public static String stageKeyFromV2Projection(@Nullable QuestV2Models.Projection projection) {
+        return projection == null ? null : stageKeyFromV2Title(projection.questTitle());
+    }
+
+    /** Pure title adapter kept public for contract-focused tests. */
+    @Nullable
+    public static String stageKeyFromV2Title(@Nullable String title) {
+        if (title == null) return null;
+        Matcher match = V2_STAGE_TITLE.matcher(title);
+        return match.matches() ? QUESTLINE_KEY_PREFIX + match.group(1) : null;
+    }
+
+    private static void onStageAccepted(ServerPlayer player, @Nullable String questKey,
+                                        @Nullable UUID questGiverUuid) {
+        if (player == null || questKey == null) return;
         if (!(player.level() instanceof ServerLevel level)) {
             return;
         }
@@ -175,6 +238,24 @@ public final class RowanQuestlineHooks {
                 return giver.blockPosition();
             }
         }
+        QuestGiverEntity rowan = level.getEntitiesOfClass(QuestGiverEntity.class,
+                        new AABB(player.blockPosition()).inflate(8.0D),
+                        giver -> QuestGiverSpawnBlockEntity.ROWAN_ARCHETYPE
+                                .equals(giver.resolveQuestGiverApiId()))
+                .stream()
+                .min(java.util.Comparator.comparingDouble(player::distanceToSqr))
+                .orElse(null);
+        if (rowan != null) return rowan.blockPosition();
         return player.blockPosition();
+    }
+
+    @Nullable
+    private static ServerLevel level(ServerPlayer player, String dimension) {
+        ResourceLocation dimensionId = ResourceLocation.tryParse(dimension);
+        if (dimensionId == null || player.getServer() == null) return null;
+        for (ServerLevel level : player.getServer().getAllLevels()) {
+            if (dimensionId.equals(level.dimension().location())) return level;
+        }
+        return null;
     }
 }

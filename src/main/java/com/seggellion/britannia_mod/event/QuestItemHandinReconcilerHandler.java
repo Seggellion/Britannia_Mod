@@ -4,6 +4,8 @@ import com.seggellion.britannia_mod.BritanniaMod;
 import com.seggellion.britannia_mod.quest.QuestProxyService;
 import com.seggellion.britannia_mod.quest.handin.QuestHandinLedgerEntry;
 import com.seggellion.britannia_mod.quest.handin.QuestItemHandinReconciler;
+import com.seggellion.britannia_mod.quest.handin.QuestV2Handins;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Feature;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -37,6 +39,7 @@ public final class QuestItemHandinReconcilerHandler {
 
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
+        if (QuestV2Feature.legacyRetired(event.getServer())) return;
         // Installed once, so a completion recovered after a restart runs the same journal, reward
         // and achievement path an ordinary choice runs.
         QuestItemHandinReconciler.useCompletionApplier(QuestProxyService.handinCompletionApplier());
@@ -53,19 +56,28 @@ public final class QuestItemHandinReconcilerHandler {
     @SubscribeEvent
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            QuestItemHandinReconciler.onLogin(player);
+            if (QuestV2Feature.legacyRetired(player.server)) QuestV2Handins.recover(player);
+            else QuestItemHandinReconciler.onLogin(player);
         }
     }
 
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
-        QuestItemHandinReconciler.tick(event.getServer());
+        if (!QuestV2Feature.legacyRetired(event.getServer())) {
+            QuestItemHandinReconciler.tick(event.getServer());
+        } else if (event.getServer().getTickCount() % QuestItemHandinReconciler.TICK_INTERVAL == 0) {
+            for (ServerPlayer player : List.copyOf(event.getServer().getPlayerList().getPlayers())) {
+                QuestV2Handins.recover(player);
+            }
+        }
     }
 
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            QuestItemHandinReconciler.forgetPlayer(player.server, player.getUUID());
+            if (!QuestV2Feature.legacyRetired(player.server)) {
+                QuestItemHandinReconciler.forgetPlayer(player.server, player.getUUID());
+            }
             com.seggellion.britannia_mod.quest.RowanQuestlineHooks.forgetPlayer(player.getUUID());
         }
     }

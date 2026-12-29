@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import net.minecraft.resources.ResourceLocation;
 
 import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
@@ -28,6 +29,11 @@ public final class QuestV2QueueStore {
             "replay_identity", "body", "attempts", "next_attempt_at");
     private static final Set<String> HELD_ENTRY_FIELDS = Set.of("local_id", "player_uuid", "kind",
             "replay_identity", "body", "attempts", "next_attempt_at", "held");
+    private static final Set<String> ROWAN_ENTRY_FIELDS = Set.of("local_id", "player_uuid", "kind",
+            "replay_identity", "body", "attempts", "next_attempt_at", "rowan_giver");
+    private static final Set<String> HELD_ROWAN_ENTRY_FIELDS = Set.of("local_id", "player_uuid", "kind",
+            "replay_identity", "body", "attempts", "next_attempt_at", "held", "rowan_giver");
+    private static final Set<String> ROWAN_GIVER_FIELDS = Set.of("dimension", "x", "y", "z");
     private static final Set<String> ACCEPTANCE_FIELDS = Set.of("contract_version", "player_uuid",
             "quest_definition_public_id", "acceptance_replay_identity");
     private static final Set<String> COMMAND_FIELDS = Set.of("contract_version", "run_public_id",
@@ -36,26 +42,48 @@ public final class QuestV2QueueStore {
     private static final Set<String> ABANDON_FIELDS = Set.of("kind");
 
     public enum Kind { ACCEPTANCE, COMMAND }
+    public record RowanGiver(String dimension, int x, int y, int z) {
+        public RowanGiver {
+            Objects.requireNonNull(dimension, "dimension");
+            ResourceLocation parsed = ResourceLocation.tryParse(dimension);
+            if (dimension.isEmpty() || dimension.length() > 256
+                    || parsed == null || !parsed.toString().equals(dimension)) {
+                throw new IllegalArgumentException("invalid Rowan giver dimension");
+            }
+        }
+    }
     public record Pending(UUID localId, UUID playerUuid, Kind kind, UUID replayIdentity,
-                          byte[] body, int attempts, long nextAttemptEpochMillis, boolean held) {
+                          byte[] body, int attempts, long nextAttemptEpochMillis, boolean held,
+                          RowanGiver rowanGiver) {
         public Pending(UUID localId, UUID playerUuid, Kind kind, UUID replayIdentity,
                        byte[] body, int attempts, long nextAttemptEpochMillis) {
-            this(localId, playerUuid, kind, replayIdentity, body, attempts, nextAttemptEpochMillis, false);
+            this(localId, playerUuid, kind, replayIdentity, body, attempts, nextAttemptEpochMillis, false, null);
+        }
+        public Pending(UUID localId, UUID playerUuid, Kind kind, UUID replayIdentity,
+                       byte[] body, int attempts, long nextAttemptEpochMillis, boolean held) {
+            this(localId, playerUuid, kind, replayIdentity, body, attempts, nextAttemptEpochMillis, held, null);
+        }
+        public Pending(UUID localId, UUID playerUuid, Kind kind, UUID replayIdentity,
+                       byte[] body, int attempts, long nextAttemptEpochMillis, RowanGiver rowanGiver) {
+            this(localId, playerUuid, kind, replayIdentity, body, attempts, nextAttemptEpochMillis, false, rowanGiver);
         }
         public Pending {
             Objects.requireNonNull(localId); Objects.requireNonNull(playerUuid); Objects.requireNonNull(kind);
             Objects.requireNonNull(replayIdentity); body = body.clone();
+            if (rowanGiver != null && kind != Kind.ACCEPTANCE) {
+                throw new IllegalArgumentException("Rowan giver belongs only to an acceptance");
+            }
         }
         @Override public byte[] body() { return body.clone(); }
         Pending afterFailure(long now) {
             int next = attempts == Integer.MAX_VALUE ? Integer.MAX_VALUE : attempts + 1;
             long[] delays = {0, 10_000, 30_000, 60_000, 120_000, 300_000};
             long delay = delays[Math.min(attempts, delays.length - 1)];
-            return new Pending(localId, playerUuid, kind, replayIdentity, body, next, now + delay, held);
+            return new Pending(localId, playerUuid, kind, replayIdentity, body, next, now + delay, held, rowanGiver);
         }
         Pending heldEntry() {
             return held ? this : new Pending(localId, playerUuid, kind, replayIdentity, body,
-                    attempts, nextAttemptEpochMillis, true);
+                    attempts, nextAttemptEpochMillis, true, rowanGiver);
         }
     }
 
@@ -108,6 +136,22 @@ public final class QuestV2QueueStore {
 
     public synchronized boolean hasPending(UUID player) {
         return pending.stream().anyMatch(item -> item.playerUuid().equals(player));
+    }
+
+    public synchronized boolean hasPendingRowanAcceptance(UUID player, UUID questDefinitionPublicId) {
+        for (Pending item : pending) {
+            if (!item.playerUuid().equals(player) || item.kind() != Kind.ACCEPTANCE
+                    || item.rowanGiver() == null) continue;
+            try {
+                JsonObject body = QuestV2StrictJson.read(item.body()).getAsJsonObject();
+                if (QuestV2StrictJson.canonicalUuid(body.get("quest_definition_public_id").getAsString())
+                        .equals(questDefinitionPublicId)) return true;
+            } catch (RuntimeException malformed) {
+                // A Rowan acceptance that cannot be correlated must fail closed until queue recovery handles it.
+                return true;
+            }
+        }
+        return false;
     }
 
     public synchronized void retryLater(UUID localId, long now) throws IOException {
@@ -170,7 +214,9 @@ public final class QuestV2QueueStore {
     }
 
     private static Pending parseEntry(JsonObject item) throws IOException {
-        if (!item.keySet().equals(ENTRY_FIELDS) && !item.keySet().equals(HELD_ENTRY_FIELDS)) {
+        if (!item.keySet().equals(ENTRY_FIELDS) && !item.keySet().equals(HELD_ENTRY_FIELDS)
+                && !item.keySet().equals(ROWAN_ENTRY_FIELDS)
+                && !item.keySet().equals(HELD_ROWAN_ENTRY_FIELDS)) {
             throw malformed("entry field set");
         }
         UUID localId = canonicalUuid(item, "local_id");
@@ -186,10 +232,26 @@ public final class QuestV2QueueStore {
         int attempts = exactInt(item, "attempts");
         long nextAttempt = exactLong(item, "next_attempt_at");
         boolean held = optionalBoolean(item, "held");
+        RowanGiver rowanGiver = item.has("rowan_giver") ? rowanGiver(item.get("rowan_giver")) : null;
         if (attempts < 0) throw malformed("negative attempts");
         if (nextAttempt < 0) throw malformed("negative next_attempt_at");
+        if (rowanGiver != null && kind != Kind.ACCEPTANCE) {
+            throw malformed("Rowan giver belongs only to an acceptance");
+        }
         validateBody(kind, body, playerUuid, replayIdentity);
-        return new Pending(localId, playerUuid, kind, replayIdentity, body, attempts, nextAttempt, held);
+        return new Pending(localId, playerUuid, kind, replayIdentity, body, attempts, nextAttempt, held, rowanGiver);
+    }
+
+    private static RowanGiver rowanGiver(JsonElement value) throws IOException {
+        if (value == null || !value.isJsonObject()) throw malformed("rowan_giver is not an object");
+        JsonObject giver = value.getAsJsonObject();
+        exact(giver, ROWAN_GIVER_FIELDS, "rowan_giver");
+        try {
+            return new RowanGiver(string(giver, "dimension"), exactInt(giver, "x"),
+                    exactInt(giver, "y"), exactInt(giver, "z"));
+        } catch (IllegalArgumentException invalid) {
+            throw malformed("invalid rowan_giver", invalid);
+        }
     }
 
     private static byte[] body(JsonObject item) throws IOException {
@@ -340,6 +402,14 @@ public final class QuestV2QueueStore {
             item.addProperty("body", Base64.getEncoder().encodeToString(entry.body())); item.addProperty("attempts", entry.attempts());
             item.addProperty("next_attempt_at", entry.nextAttemptEpochMillis());
             if (entry.held()) item.addProperty("held", true);
+            if (entry.rowanGiver() != null) {
+                JsonObject giver = new JsonObject();
+                giver.addProperty("dimension", entry.rowanGiver().dimension());
+                giver.addProperty("x", entry.rowanGiver().x());
+                giver.addProperty("y", entry.rowanGiver().y());
+                giver.addProperty("z", entry.rowanGiver().z());
+                item.add("rowan_giver", giver);
+            }
             root.add(item);
         }
         byte[] bytes = root.toString().getBytes(StandardCharsets.UTF_8);

@@ -142,13 +142,14 @@ class CanonicalHostEnvironmentContractTest {
 
     /** Every key the file accepts, and proof nothing else is. */
     @Test
-    void theFileAcceptsExactlyTheEightDocumentedKeys() throws Exception {
+    void theFileAcceptsExactlyTheNineDocumentedKeys() throws Exception {
         writeServerFile("shard_name=Britannia\nshard_secret=test-secret\n"
                 + "api_base_url=http://127.0.0.1:3000\n"
                 + "minecraft_server_key=00000000-0000-0000-0000-000000000001\n"
                 + "allow_integrated_server=true\nrails_update_listener_enabled=true\n"
                 + "quest_v2_enabled=true\n"
-                + "quest_v2_players=00000000-0000-0000-0000-000000000002\n");
+                + "quest_v2_players=00000000-0000-0000-0000-000000000002\n"
+                + "quest_v1_retired=true\n");
         ServerCredentials credentials =
                 ServerCredentialSource.load(gameDirectory, Map.of()).orElseThrow();
         assertTrue(credentials.integratedServerAllowed());
@@ -156,6 +157,7 @@ class CanonicalHostEnvironmentContractTest {
         assertTrue(credentials.questV2Enabled());
         assertEquals(Set.of(UUID.fromString("00000000-0000-0000-0000-000000000002")),
                 credentials.questV2Players());
+        assertTrue(credentials.questV1Retired());
 
         writeServerFile("shard_name=Britannia\nshard_secret=test-secret\n"
                 + "api_base_url=http://127.0.0.1:3000\napi_token=not-a-real-key\n");
@@ -179,6 +181,7 @@ class CanonicalHostEnvironmentContractTest {
         assertFalse(credentials.railsUpdateListenerEnabled());
         assertFalse(credentials.questV2Enabled());
         assertTrue(credentials.questV2Players().isEmpty());
+        assertFalse(credentials.questV1Retired());
         assertTrue(credentials.minecraftServerKey().isEmpty(),
                 "an absent server key is absent, not a default");
     }
@@ -187,6 +190,14 @@ class CanonicalHostEnvironmentContractTest {
     void malformedQuestV2PlayerListFailsClosed() throws Exception {
         writeServerFile("shard_name=Britannia\nshard_secret=test-secret\n"
                 + "api_base_url=http://127.0.0.1:3000\nquest_v2_players=not-a-uuid\n");
+        assertThrows(CredentialConfigurationException.class,
+                () -> ServerCredentialSource.load(gameDirectory, Map.of()));
+    }
+
+    @Test
+    void malformedQuestV1RetiredFlagFailsClosed() throws Exception {
+        writeServerFile("shard_name=Britannia\nshard_secret=test-secret\n"
+                + "api_base_url=http://127.0.0.1:3000\nquest_v1_retired=yes\n");
         assertThrows(CredentialConfigurationException.class,
                 () -> ServerCredentialSource.load(gameDirectory, Map.of()));
     }

@@ -3,6 +3,7 @@ package com.seggellion.britannia_mod.quest;
 import com.mojang.logging.LogUtils;
 import com.seggellion.britannia_mod.block.entity.QuestGiverSpawnBlockEntity;
 import com.seggellion.britannia_mod.entity.QuestGiverEntity;
+import com.seggellion.britannia_mod.quest.v2.QuestV2Feature;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
@@ -40,7 +41,7 @@ public final class QuestCleanupService {
     private QuestCleanupService() {}
 
     public static void cleanupAfterQuestQuit(ServerPlayer player, ClientQuestEntry quest) {
-        if (player == null || quest == null) return;
+        if (player == null || quest == null || QuestV2Feature.legacyRetired(player.server)) return;
 
         ServerLevel level = player.serverLevel();
         int removedEscorts = cleanupEscortNpc(player, level, quest);
@@ -55,7 +56,7 @@ public final class QuestCleanupService {
     }
 
     public static void cleanupStaleLocalQuestState(ServerPlayer player, Collection<ClientQuestEntry> activeQuests) {
-        if (player == null) return;
+        if (player == null || QuestV2Feature.legacyRetired(player.server)) return;
 
         ActiveQuestIds active = ActiveQuestIds.from(activeQuests);
         int removedEscorts = cleanupStaleEscorts(player, active);

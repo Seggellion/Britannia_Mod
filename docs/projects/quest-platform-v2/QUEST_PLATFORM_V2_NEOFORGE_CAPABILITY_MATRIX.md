@@ -8,6 +8,10 @@ The adjacent machine record binds the owner-selected staging acceptance baseline
 
 Rails `release/public` `474218b8` confirms that an absent capability cannot reach NeoForge through a supported publication setup. Policy refuses tokens outside `Policy::ENABLED`; `PublishCommand` refuses enabled tokens absent from the named effective evidence row; Offers walks activated publications only. The released `v2-r2/capability_matrix.json` fixture demonstrates the first boundary with `group:optional:1`, `publication_eligible: false`, HTTP 422, and `unsupported_capability`. X3 plus Slay, Possession, and Escort are therefore publication refusals, while Craft refuses earlier because `craft` is not in `QuestDraftObjective::OBJECTIVE_TYPES`; none is runtime rejection or family-support evidence. U1-U5 in the runbook and JSON name the resulting unreachable runtime scenarios; every one remains `unrun, blocking`. Only X4a/X4b use D-0104 revocation to make a post-publication runtime refusal reachable, and all revocations run after every other procedure on the shard.
 
+D-0305 corrects the Slay boundary using the 2026-12-08 rerun on Rails `release/public` `c1be0c1e`: `QuestPublishing::PublishCommand` refuses the `slay` representative with `unresolved_authority` while resolving its entity reference `minecraft:zombie` (`reference_type: entity`, `semantic_field: reference_key`), before any capability check; no version or publication was created. Evidence: `ultimacraft-artifacts/staging-evidence/questv2-m16-208/2026-12-08/X3-REFUSALS/run-output.log`. Possession and Escort still refuse with `unsupported_capability`, and Craft still fails authoring with `objective_type` code `inclusion`. The Slay refusal is not runtime or family-support evidence.
+
+For H1, a byte-identical retry meets the row. Recovery by reconcile also meets H1: two identical reconcile answers, no resend, one inventory removal, and one terminal consumption, as observed in H1 on 2026-10-28 and accepted by D-0305. These corrections describe accepted boundaries and recovery criteria; the template result cells remain `unrun, blocking`.
+
 ## Evidence keys
 
 | Key | Existing test reference |

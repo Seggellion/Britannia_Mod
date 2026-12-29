@@ -41,6 +41,7 @@ import java.util.function.UnaryOperator;
  */
 public final class QuestRewardDeliveryLedgerStore extends SavedData {
     public static final String DATA_NAME = "britannia_quest_reward_deliveries";
+    public static final String V2_DATA_NAME = "britannia_quest_v2_reward_deliveries";
     public static final int SCHEMA_VERSION = 1;
     public static final int MAX_ENTRIES_PER_PLAYER = 256;
     static final int MAX_COLLECTION_ENTRIES = 65_536;
@@ -48,6 +49,8 @@ public final class QuestRewardDeliveryLedgerStore extends SavedData {
     private static final String KEY_SCHEMA_VERSION = "SchemaVersion";
     private static final String KEY_ENTRIES = "Entries";
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static volatile Runnable legacyAccessObserverForTesting;
+    private static volatile Runnable v2AccessObserverForTesting;
 
     public enum RecordOutcome { CREATED, ALREADY_PRESENT, READ_ONLY_SCHEMA }
 
@@ -66,14 +69,46 @@ public final class QuestRewardDeliveryLedgerStore extends SavedData {
     private CompoundTag futureRoot;
 
     public static QuestRewardDeliveryLedgerStore get(MinecraftServer server) {
-        return get(server.overworld());
+        return get(server.overworld(), DATA_NAME);
     }
 
     public static QuestRewardDeliveryLedgerStore get(ServerLevel level) {
+        return get(level, DATA_NAME);
+    }
+
+    /** V2 deliveries are physically separate so retirement never opens the QuestV1 ledger. */
+    public static QuestRewardDeliveryLedgerStore getV2(MinecraftServer server) {
+        return get(server.overworld(), V2_DATA_NAME);
+    }
+
+    private static QuestRewardDeliveryLedgerStore get(ServerLevel level, String dataName) {
         ServerLevel overworld = level.getServer().overworld();
+        if (DATA_NAME.equals(dataName)) {
+            Runnable observer = legacyAccessObserverForTesting;
+            if (observer != null) observer.run();
+        } else if (V2_DATA_NAME.equals(dataName)) {
+            Runnable observer = v2AccessObserverForTesting;
+            if (observer != null) observer.run();
+        }
         return overworld.getDataStorage().computeIfAbsent(
             new SavedData.Factory<>(QuestRewardDeliveryLedgerStore::new, QuestRewardDeliveryLedgerStore::load),
-            DATA_NAME);
+            dataName);
+    }
+
+    public static void installLegacyAccessObserverForTesting(Runnable observer) {
+        legacyAccessObserverForTesting = observer;
+    }
+
+    public static void resetLegacyAccessObserverForTesting() {
+        legacyAccessObserverForTesting = null;
+    }
+
+    public static void installV2AccessObserverForTesting(Runnable observer) {
+        v2AccessObserverForTesting = observer;
+    }
+
+    public static void resetV2AccessObserverForTesting() {
+        v2AccessObserverForTesting = null;
     }
 
     public static QuestRewardDeliveryLedgerStore load(CompoundTag tag, HolderLookup.Provider provider) {

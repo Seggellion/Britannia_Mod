@@ -262,31 +262,36 @@ public class QuestJournalScreen extends Screen {
     }
 
     private void drawV2Journal(GuiGraphics graphics) {
-        graphics.fill(4, 4, this.width - 4, this.height - 4, 0xE6E8DCC8);
-        int y = 10;
-        int maxWidth = Math.max(1, this.width - 180);
+        QuestJournalLayout.V2Geometry geometry = QuestJournalLayout.v2Geometry(
+                this.width, this.height, this.font.lineHeight);
+        ScreenRect backdrop = geometry.backdrop();
+        graphics.fill(backdrop.x(), backdrop.y(), backdrop.right(), backdrop.bottom(),
+                QuestScreenDraw.JOURNAL_BACKDROP_COLOR);
+        int y = geometry.lines().y();
+        int maxWidth = geometry.lines().width();
         QuestV2JournalPresentation.Page page = v2Page();
         for (QuestV2JournalPresentation.Line line : page.lines()) {
             if (line.trailingStatus() == null) {
                 graphics.drawString(this.font,
                         QuestScreenDraw.fit(this.font, Component.literal(line.text()), maxWidth),
-                        10, y, QuestScreenDraw.TEXT_COLOR, false);
+                        geometry.lines().x(), y, QuestScreenDraw.TEXT_COLOR, false);
             } else {
                 Component status = Component.literal(line.trailingStatus());
                 int statusWidth = this.font.width(status);
                 int labelWidth = Math.max(0, maxWidth - statusWidth - this.font.width(" "));
                 graphics.drawString(this.font, QuestScreenDraw.fit(this.font,
                                 Component.literal(line.text()), labelWidth),
-                        10, y, QuestScreenDraw.TEXT_COLOR, false);
-                graphics.drawString(this.font, status, 10 + Math.max(0, maxWidth - statusWidth), y,
+                        geometry.lines().x(), y, QuestScreenDraw.TEXT_COLOR, false);
+                graphics.drawString(this.font, status,
+                        geometry.lines().x() + Math.max(0, maxWidth - statusWidth), y,
                         QuestScreenDraw.TEXT_COLOR, false);
             }
             y += v2RowHeight(line);
         }
         if (page.scrolls()) {
             String position = (page.firstLine() + 1) + "-" + page.lastLineExclusive() + " / " + page.totalLines();
-            graphics.drawString(this.font, Component.literal(position), 10, Math.max(8, this.height - 24),
-                    QuestScreenDraw.MUTED_COLOR, false);
+            graphics.drawString(this.font, Component.literal(position), geometry.footer().x(),
+                    geometry.footer().y(), QuestScreenDraw.MUTED_COLOR, false);
         }
     }
 
@@ -320,14 +325,15 @@ public class QuestJournalScreen extends Screen {
     }
 
     private void drawHeader(GuiGraphics graphics) {
-        ScreenRect header = layout.header();
-        if (header.isEmpty()) return;
-        Component title = layout.isEmpty()
-                ? QuestScreenDraw.text(QuestScreenText.JOURNAL_TITLE)
-                : QuestScreenDraw.text(QuestScreenText.JOURNAL_COUNT,
-                        layout.visibleRowCount(), layout.totalRowCount());
-        QuestScreenDraw.drawLine(graphics, this.font, QuestScreenDraw.fit(this.font, title, header.width()),
-                header.x(), header.y(), QuestScreenDraw.HEADING_COLOR);
+        // "Quest Journal" is already part of quest-journal.png. The old empty path drew it a
+        // second time, while the non-empty path put this count in the same top strip. Only the
+        // count belongs to the Java text layer, in the separate rectangle reserved below it.
+        ScreenRect count = layout.count();
+        if (layout.isEmpty() || count.isEmpty()) return;
+        Component text = QuestScreenDraw.text(QuestScreenText.JOURNAL_COUNT,
+                layout.visibleRowCount(), layout.totalRowCount());
+        QuestScreenDraw.drawLine(graphics, this.font, QuestScreenDraw.fit(this.font, text, count.width()),
+                count.x(), count.y(), QuestScreenDraw.HEADING_COLOR);
     }
 
     private void drawRows(GuiGraphics graphics) {

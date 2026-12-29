@@ -1,0 +1,369 @@
+{
+  "contract_version": 2,
+  "fixture_kind": "release1_observation_unions",
+  "identity": {
+    "scope": ["shard", "event_uuid"],
+    "digest_excludes": ["request_uuid"],
+    "exact_replay_precedes": ["capability", "activation"]
+  },
+  "canonicalization": {
+    "profile": "RFC 8785 JCS",
+    "float_observations": [
+      {
+        "name": "escort_arrived",
+        "canonical_request": "{\"contract_version\":2,\"event_uuid\":\"90000000-0000-4000-8000-000000000301\",\"objective_public_id\":\"70000000-0000-4000-8000-000000000102\",\"observation\":{\"activation_public_id\":\"a0000000-0000-4000-8000-000000000102\",\"binding_uuid\":\"b0000000-0000-4000-8000-000000000101\",\"destination_block\":{\"x\":100,\"y\":64,\"z\":200},\"destination_key\":\"trinsic\",\"dimension_key\":\"minecraft:overworld\",\"entity_uuid\":\"e0000000-0000-4000-8000-000000000101\",\"escort_position\":{\"x\":101,\"y\":64,\"z\":201},\"kind\":\"escort_arrived\",\"owner_player_uuid\":\"14000000-0000-4000-8000-000000000101\",\"player_position\":{\"x\":100.5,\"y\":64,\"z\":200.5}},\"occurred_at\":\"2026-12-15T14:02:00Z\",\"run_public_id\":\"40000000-0000-4000-8000-000000000102\"}",
+        "digest": "c262825a57f45b13796335386822abfcb1397ef28472f65e20f6d94436b93344",
+        "changed_canonical_request": "{\"contract_version\":2,\"event_uuid\":\"90000000-0000-4000-8000-000000000301\",\"objective_public_id\":\"70000000-0000-4000-8000-000000000102\",\"observation\":{\"activation_public_id\":\"a0000000-0000-4000-8000-000000000102\",\"binding_uuid\":\"b0000000-0000-4000-8000-000000000101\",\"destination_block\":{\"x\":101,\"y\":64,\"z\":200},\"destination_key\":\"trinsic\",\"dimension_key\":\"minecraft:overworld\",\"entity_uuid\":\"e0000000-0000-4000-8000-000000000101\",\"escort_position\":{\"x\":101,\"y\":64,\"z\":201},\"kind\":\"escort_arrived\",\"owner_player_uuid\":\"14000000-0000-4000-8000-000000000101\",\"player_position\":{\"x\":100.5,\"y\":64,\"z\":200.5}},\"occurred_at\":\"2026-12-15T14:02:00Z\",\"run_public_id\":\"40000000-0000-4000-8000-000000000102\"}",
+        "changed_digest": "971e46b4b67375fc5ba82710ff5f78544ce2b3f0ffea69563382f7b33025c1c1"
+      },
+      {
+        "name": "destroy",
+        "canonical_request": "{\"contract_version\":2,\"event_uuid\":\"90000000-0000-4000-8000-000000000501\",\"objective_public_id\":\"70000000-0000-4000-8000-000000000103\",\"observation\":{\"activation_public_id\":\"a0000000-0000-4000-8000-000000000103\",\"cause\":\"lava\",\"count\":1,\"destruction_uuid\":\"d0000000-0000-4000-8000-000000000103\",\"dimension_key\":\"minecraft:overworld\",\"grant_uuid\":\"c0000000-0000-4000-8000-000000000101\",\"item_entity_uuid\":\"e0000000-0000-4000-8000-000000000103\",\"item_id\":\"britannia_mod:one_ring\",\"kind\":\"destroy\",\"owner_player_uuid\":\"14000000-0000-4000-8000-000000000101\",\"position\":{\"x\":12900,\"y\":100,\"z\":8620}},\"occurred_at\":\"2026-12-15T14:04:00Z\",\"run_public_id\":\"40000000-0000-4000-8000-000000000101\"}",
+        "digest": "46374f78b7e122800d21eb6e47ae0773341b725b4e9fafa760451b0104c1b026",
+        "changed_canonical_request": "{\"contract_version\":2,\"event_uuid\":\"90000000-0000-4000-8000-000000000501\",\"objective_public_id\":\"70000000-0000-4000-8000-000000000103\",\"observation\":{\"activation_public_id\":\"a0000000-0000-4000-8000-000000000103\",\"cause\":\"lava\",\"count\":1,\"destruction_uuid\":\"d0000000-0000-4000-8000-000000000103\",\"dimension_key\":\"minecraft:overworld\",\"grant_uuid\":\"c0000000-0000-4000-8000-000000000101\",\"item_entity_uuid\":\"e0000000-0000-4000-8000-000000000103\",\"item_id\":\"britannia_mod:one_ring\",\"kind\":\"destroy\",\"owner_player_uuid\":\"14000000-0000-4000-8000-000000000101\",\"position\":{\"x\":12901,\"y\":100,\"z\":8620}},\"occurred_at\":\"2026-12-15T14:04:00Z\",\"run_public_id\":\"40000000-0000-4000-8000-000000000101\"}",
+        "changed_digest": "031fd77be9dcdd60d0e0458819ce6aa58320200ae1a974ec1570e6d8e9405d05"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "kill",
+      "original_request": {
+        "contract_version": 2,
+        "event_uuid": "90000000-0000-4000-8000-000000000101",
+        "request_uuid": "80000000-0000-4000-8000-000000000101",
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "objective_public_id": "70000000-0000-4000-8000-000000000101",
+        "occurred_at": "2026-12-15T14:00:00Z",
+        "observation": {
+          "kind": "kill",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000101",
+          "victim_uuid": "e0000000-0000-4000-8000-000000000111",
+          "entity_type_id": "britannia_mod:mongbat",
+          "credited_player_uuid": "14000000-0000-4000-8000-000000000101",
+          "death_uuid": "d0000000-0000-4000-8000-000000000101"
+        }
+      },
+      "original_response": {
+        "contract_version": 2,
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "event_uuid": "90000000-0000-4000-8000-000000000101",
+        "request_uuid": "80000000-0000-4000-8000-000000000101",
+        "result": "applied",
+        "run_revision": 4,
+        "replayed": false
+      },
+      "replay_request": {
+        "contract_version": 2,
+        "event_uuid": "90000000-0000-4000-8000-000000000101",
+        "request_uuid": "80000000-0000-4000-8000-000000000102",
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "objective_public_id": "70000000-0000-4000-8000-000000000101",
+        "occurred_at": "2026-12-15T14:00:00Z",
+        "observation": {
+          "kind": "kill",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000101",
+          "victim_uuid": "e0000000-0000-4000-8000-000000000111",
+          "entity_type_id": "britannia_mod:mongbat",
+          "credited_player_uuid": "14000000-0000-4000-8000-000000000101",
+          "death_uuid": "d0000000-0000-4000-8000-000000000101"
+        }
+      },
+      "replay_response": {
+        "contract_version": 2,
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "event_uuid": "90000000-0000-4000-8000-000000000101",
+        "request_uuid": "80000000-0000-4000-8000-000000000102",
+        "original_request_uuid": "80000000-0000-4000-8000-000000000101",
+        "result": "applied",
+        "run_revision": 4,
+        "replayed": true
+      },
+      "changed_reuse": {
+        "path": "observation.entity_type_id",
+        "value": "minecraft:zombie",
+        "http_status": 409,
+        "reason": "conflict"
+      },
+      "unknown_key_refusal": {
+        "path": "observation.assist_player_uuid",
+        "http_status": 400,
+        "reason": "invalid_request"
+      }
+    },
+    {
+      "name": "escort_spawned",
+      "original_request": {
+        "contract_version": 2,
+        "event_uuid": "90000000-0000-4000-8000-000000000201",
+        "request_uuid": "80000000-0000-4000-8000-000000000201",
+        "run_public_id": "40000000-0000-4000-8000-000000000102",
+        "objective_public_id": "70000000-0000-4000-8000-000000000102",
+        "occurred_at": "2026-12-15T14:01:00Z",
+        "observation": {
+          "kind": "escort_spawned",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000102",
+          "binding_uuid": "b0000000-0000-4000-8000-000000000101",
+          "entity_uuid": "e0000000-0000-4000-8000-000000000101",
+          "owner_player_uuid": "14000000-0000-4000-8000-000000000101"
+        }
+      },
+      "original_response": {
+        "contract_version": 2,
+        "run_public_id": "40000000-0000-4000-8000-000000000102",
+        "event_uuid": "90000000-0000-4000-8000-000000000201",
+        "request_uuid": "80000000-0000-4000-8000-000000000201",
+        "result": "applied",
+        "run_revision": 2,
+        "replayed": false
+      },
+      "replay_request": {
+        "contract_version": 2,
+        "event_uuid": "90000000-0000-4000-8000-000000000201",
+        "request_uuid": "80000000-0000-4000-8000-000000000202",
+        "run_public_id": "40000000-0000-4000-8000-000000000102",
+        "objective_public_id": "70000000-0000-4000-8000-000000000102",
+        "occurred_at": "2026-12-15T14:01:00Z",
+        "observation": {
+          "kind": "escort_spawned",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000102",
+          "binding_uuid": "b0000000-0000-4000-8000-000000000101",
+          "entity_uuid": "e0000000-0000-4000-8000-000000000101",
+          "owner_player_uuid": "14000000-0000-4000-8000-000000000101"
+        }
+      },
+      "replay_response": {
+        "contract_version": 2,
+        "run_public_id": "40000000-0000-4000-8000-000000000102",
+        "event_uuid": "90000000-0000-4000-8000-000000000201",
+        "request_uuid": "80000000-0000-4000-8000-000000000202",
+        "original_request_uuid": "80000000-0000-4000-8000-000000000201",
+        "result": "applied",
+        "run_revision": 2,
+        "replayed": true
+      },
+      "changed_reuse": {
+        "path": "observation.entity_uuid",
+        "value": "e0000000-0000-4000-8000-000000000199",
+        "http_status": 409,
+        "reason": "conflict"
+      },
+      "unknown_key_refusal": {
+        "path": "observation.display_name",
+        "http_status": 400,
+        "reason": "invalid_request"
+      }
+    },
+    {
+      "name": "escort_arrived",
+      "original_request": {
+        "contract_version": 2,
+        "event_uuid": "90000000-0000-4000-8000-000000000301",
+        "request_uuid": "80000000-0000-4000-8000-000000000301",
+        "run_public_id": "40000000-0000-4000-8000-000000000102",
+        "objective_public_id": "70000000-0000-4000-8000-000000000102",
+        "occurred_at": "2026-12-15T14:02:00Z",
+        "observation": {
+          "kind": "escort_arrived",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000102",
+          "binding_uuid": "b0000000-0000-4000-8000-000000000101",
+          "entity_uuid": "e0000000-0000-4000-8000-000000000101",
+          "owner_player_uuid": "14000000-0000-4000-8000-000000000101",
+          "destination_key": "trinsic",
+          "dimension_key": "minecraft:overworld",
+          "destination_block": { "x": 100, "y": 64, "z": 200 },
+          "player_position": { "x": 100.5, "y": 64.0, "z": 200.5 },
+          "escort_position": { "x": 101.0, "y": 64.0, "z": 201.0 }
+        }
+      },
+      "original_response": {
+        "contract_version": 2,
+        "run_public_id": "40000000-0000-4000-8000-000000000102",
+        "event_uuid": "90000000-0000-4000-8000-000000000301",
+        "request_uuid": "80000000-0000-4000-8000-000000000301",
+        "result": "applied",
+        "run_revision": 3,
+        "replayed": false
+      },
+      "replay_request": {
+        "contract_version": 2,
+        "event_uuid": "90000000-0000-4000-8000-000000000301",
+        "request_uuid": "80000000-0000-4000-8000-000000000302",
+        "run_public_id": "40000000-0000-4000-8000-000000000102",
+        "objective_public_id": "70000000-0000-4000-8000-000000000102",
+        "occurred_at": "2026-12-15T14:02:00Z",
+        "observation": {
+          "kind": "escort_arrived",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000102",
+          "binding_uuid": "b0000000-0000-4000-8000-000000000101",
+          "entity_uuid": "e0000000-0000-4000-8000-000000000101",
+          "owner_player_uuid": "14000000-0000-4000-8000-000000000101",
+          "destination_key": "trinsic",
+          "dimension_key": "minecraft:overworld",
+          "destination_block": { "x": 100, "y": 64, "z": 200 },
+          "player_position": { "x": 100.5, "y": 64.0, "z": 200.5 },
+          "escort_position": { "x": 101.0, "y": 64.0, "z": 201.0 }
+        }
+      },
+      "replay_response": {
+        "contract_version": 2,
+        "run_public_id": "40000000-0000-4000-8000-000000000102",
+        "event_uuid": "90000000-0000-4000-8000-000000000301",
+        "request_uuid": "80000000-0000-4000-8000-000000000302",
+        "original_request_uuid": "80000000-0000-4000-8000-000000000301",
+        "result": "applied",
+        "run_revision": 3,
+        "replayed": true
+      },
+      "changed_reuse": {
+        "path": "observation.destination_block.x",
+        "value": 101,
+        "http_status": 409,
+        "reason": "conflict"
+      },
+      "unknown_key_refusal": {
+        "path": "observation.player_position.yaw",
+        "http_status": 400,
+        "reason": "invalid_request"
+      }
+    },
+    {
+      "name": "escort_died",
+      "original_request": {
+        "contract_version": 2,
+        "event_uuid": "90000000-0000-4000-8000-000000000401",
+        "request_uuid": "80000000-0000-4000-8000-000000000401",
+        "run_public_id": "40000000-0000-4000-8000-000000000103",
+        "objective_public_id": "70000000-0000-4000-8000-000000000102",
+        "occurred_at": "2026-12-15T14:03:00Z",
+        "observation": {
+          "kind": "escort_died",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000104",
+          "binding_uuid": "b0000000-0000-4000-8000-000000000102",
+          "entity_uuid": "e0000000-0000-4000-8000-000000000102",
+          "owner_player_uuid": "14000000-0000-4000-8000-000000000102"
+        }
+      },
+      "original_response": {
+        "contract_version": 2,
+        "run_public_id": "40000000-0000-4000-8000-000000000103",
+        "event_uuid": "90000000-0000-4000-8000-000000000401",
+        "request_uuid": "80000000-0000-4000-8000-000000000401",
+        "result": "applied",
+        "run_revision": 3,
+        "replayed": false
+      },
+      "replay_request": {
+        "contract_version": 2,
+        "event_uuid": "90000000-0000-4000-8000-000000000401",
+        "request_uuid": "80000000-0000-4000-8000-000000000402",
+        "run_public_id": "40000000-0000-4000-8000-000000000103",
+        "objective_public_id": "70000000-0000-4000-8000-000000000102",
+        "occurred_at": "2026-12-15T14:03:00Z",
+        "observation": {
+          "kind": "escort_died",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000104",
+          "binding_uuid": "b0000000-0000-4000-8000-000000000102",
+          "entity_uuid": "e0000000-0000-4000-8000-000000000102",
+          "owner_player_uuid": "14000000-0000-4000-8000-000000000102"
+        }
+      },
+      "replay_response": {
+        "contract_version": 2,
+        "run_public_id": "40000000-0000-4000-8000-000000000103",
+        "event_uuid": "90000000-0000-4000-8000-000000000401",
+        "request_uuid": "80000000-0000-4000-8000-000000000402",
+        "original_request_uuid": "80000000-0000-4000-8000-000000000401",
+        "result": "applied",
+        "run_revision": 3,
+        "replayed": true
+      },
+      "changed_reuse": {
+        "path": "observation.binding_uuid",
+        "value": "b0000000-0000-4000-8000-000000000199",
+        "http_status": 409,
+        "reason": "conflict"
+      },
+      "unknown_key_refusal": {
+        "path": "observation.cleanup_reason",
+        "http_status": 400,
+        "reason": "invalid_request"
+      }
+    },
+    {
+      "name": "destroy",
+      "original_request": {
+        "contract_version": 2,
+        "event_uuid": "90000000-0000-4000-8000-000000000501",
+        "request_uuid": "80000000-0000-4000-8000-000000000501",
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "objective_public_id": "70000000-0000-4000-8000-000000000103",
+        "occurred_at": "2026-12-15T14:04:00Z",
+        "observation": {
+          "kind": "destroy",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000103",
+          "grant_uuid": "c0000000-0000-4000-8000-000000000101",
+          "item_entity_uuid": "e0000000-0000-4000-8000-000000000103",
+          "destruction_uuid": "d0000000-0000-4000-8000-000000000103",
+          "item_id": "britannia_mod:one_ring",
+          "count": 1,
+          "owner_player_uuid": "14000000-0000-4000-8000-000000000101",
+          "dimension_key": "minecraft:overworld",
+          "position": { "x": 12900.0, "y": 100.0, "z": 8620.0 },
+          "cause": "lava"
+        }
+      },
+      "original_response": {
+        "contract_version": 2,
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "event_uuid": "90000000-0000-4000-8000-000000000501",
+        "request_uuid": "80000000-0000-4000-8000-000000000501",
+        "result": "applied",
+        "run_revision": 5,
+        "replayed": false
+      },
+      "replay_request": {
+        "contract_version": 2,
+        "event_uuid": "90000000-0000-4000-8000-000000000501",
+        "request_uuid": "80000000-0000-4000-8000-000000000502",
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "objective_public_id": "70000000-0000-4000-8000-000000000103",
+        "occurred_at": "2026-12-15T14:04:00Z",
+        "observation": {
+          "kind": "destroy",
+          "activation_public_id": "a0000000-0000-4000-8000-000000000103",
+          "grant_uuid": "c0000000-0000-4000-8000-000000000101",
+          "item_entity_uuid": "e0000000-0000-4000-8000-000000000103",
+          "destruction_uuid": "d0000000-0000-4000-8000-000000000103",
+          "item_id": "britannia_mod:one_ring",
+          "count": 1,
+          "owner_player_uuid": "14000000-0000-4000-8000-000000000101",
+          "dimension_key": "minecraft:overworld",
+          "position": { "x": 12900.0, "y": 100.0, "z": 8620.0 },
+          "cause": "lava"
+        }
+      },
+      "replay_response": {
+        "contract_version": 2,
+        "run_public_id": "40000000-0000-4000-8000-000000000101",
+        "event_uuid": "90000000-0000-4000-8000-000000000501",
+        "request_uuid": "80000000-0000-4000-8000-000000000502",
+        "original_request_uuid": "80000000-0000-4000-8000-000000000501",
+        "result": "applied",
+        "run_revision": 5,
+        "replayed": true
+      },
+      "changed_reuse": {
+        "path": "observation.position.x",
+        "value": 12901.0,
+        "http_status": 409,
+        "reason": "conflict"
+      },
+      "unknown_key_refusal": {
+        "path": "observation.item_stamp",
+        "http_status": 400,
+        "reason": "invalid_request"
+      }
+    }
+  ]
+}

@@ -22,10 +22,16 @@ public final class ServerCredentialsTestFactory {
 
     public static ServerCredentials create(URI origin, UUID serverKey, boolean questV2Enabled,
                                            Set<UUID> questV2Players) {
+        return create(origin, serverKey, questV2Enabled, questV2Players, false);
+    }
+
+    public static ServerCredentials create(URI origin, UUID serverKey, boolean questV2Enabled,
+                                           Set<UUID> questV2Players, boolean questV1Retired) {
         return new ServerCredentials(
             "Britannia", "test-only-secret-sentinel", origin,
             ServerCredentials.Source.SERVER_FILE, false, false,
-            serverKey == null ? null : serverKey.toString(), questV2Enabled, questV2Players
+            serverKey == null ? null : serverKey.toString(), questV2Enabled, questV2Players,
+            questV1Retired
         );
     }
 }
