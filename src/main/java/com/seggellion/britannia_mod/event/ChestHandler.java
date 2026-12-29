@@ -55,15 +55,26 @@ private static final BlockPos FISHING_BARREL_POS = new BlockPos(5213, 66, 8912);
         }
     }
 
-@SubscribeEvent
-public void onServerTickPre(ServerTickEvent.Pre event) {
-    ServerLevel serverLevel = event.getServer().getLevel(ServerLevel.OVERWORLD);
-    if (serverLevel != null) {
-        CHEST_CONFIGURATIONS.forEach((pos, chestConfig) -> ensureChestContainsItem(serverLevel, pos, chestConfig.itemStack));
-    ensureBarrelContainsItem(serverLevel, FISHING_BARREL_POS, createFishingRod());
-    }
-}
+    @SubscribeEvent
+    public void onServerTickPre(ServerTickEvent.Pre event) {
+        ServerLevel level = event.getServer().getLevel(ServerLevel.OVERWORLD);
+        if (level == null) return;
 
+        // A block entity lookup can synchronously load an otherwise idle chunk.
+        // Recheck on the next tick after the chunk becomes available.
+        CHEST_CONFIGURATIONS.forEach((pos, config) -> {
+            if (isLoaded(level, pos)) {
+                ensureChestContainsItem(level, pos, config.itemStack);
+            }
+        });
+        if (isLoaded(level, FISHING_BARREL_POS)) {
+            ensureBarrelContainsItem(level, FISHING_BARREL_POS, createFishingRod());
+        }
+    }
+
+    private static boolean isLoaded(ServerLevel level, BlockPos pos) {
+        return level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null;
+    }
 
     private static void setupChest(ServerLevel serverLevel, BlockPos chestPos, ChestConfig chestConfig) {
         serverLevel.setBlock(chestPos, Blocks.CHEST.defaultBlockState(), 3);
