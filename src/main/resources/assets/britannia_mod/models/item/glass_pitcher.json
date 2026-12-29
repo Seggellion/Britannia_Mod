@@ -1,4 +1,3 @@
 {
-    "parent": "britannia_mod:block/pitcher"
-  }
-  
+  "parent": "britannia_mod:block/pitcher_empty"
+}
